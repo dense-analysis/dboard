@@ -7,8 +7,9 @@ See [features](features.md) for verification status.
 
 ## Keyboard
 
-- **Theme** follows System by default. Light and Dark override the
-  device scheme for the keyboard and settings.
+- **Theme** defaults to Dark. Choose Light for a pale background
+  or Follow system to match Android's day and night mode. This applies
+  to settings and the keyboard. Updates keep your saved choice.
 - **Keyboard height** defaults to 100%. Choose 80, 90, 100, 110, 120 or
   130 percent. Short screens impose a cap to leave room for the editor.
 - **Number row** is off. Enable it for digits above QWERTY.

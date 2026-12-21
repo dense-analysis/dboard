@@ -3,13 +3,13 @@ package org.dboard.settings
 
 import org.dboard.models.Pack
 
-enum class Theme { SYSTEM, LIGHT, DARK }
+enum class Theme(val label: String) { SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark") }
 enum class Feedback { SYSTEM, SOFT, FIRM, OFF }
 enum class English { GB, US }
 
 data class Options(
     val language: English = English.GB,
-    val theme: Theme = Theme.SYSTEM,
+    val theme: Theme = Theme.DARK,
     val height: Int = 100,
     val numbers: Boolean = false,
     val feedback: Feedback = Feedback.SYSTEM,

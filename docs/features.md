@@ -105,8 +105,8 @@ for all selectable values and [checklist](checklist.md) for acceptance.
 - **Verified** — [System cleaning](features/link-cleaning.md).
   On by default. Toggle Remove tracking parameters from copied links
   in Clipboard independently of history. Android 11 standard paste tested.
-- **Implemented** — [Theme](features/appearance.md). System by
-  default with Light and Dark choices under Keyboard.
+- **Verified** — [Theme](features/appearance.md). Dark by default.
+  Select Light, Dark or Follow system under Keyboard → Theme.
 - **Implemented** — [Size](features/appearance.md). Height 100%,
   permanent number row off. Both configurable under Keyboard.
 - **Implemented** — [Haptics](features/appearance.md). System by

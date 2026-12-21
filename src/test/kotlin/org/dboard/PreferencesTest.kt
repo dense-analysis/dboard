@@ -12,12 +12,15 @@ class PreferencesTest {
         val options = Options.read(emptyMap<String, Any>())
         assertEquals(Options(), options)
         assertEquals(English.GB, options.language)
+        assertEquals(Theme.DARK, options.theme)
+        assertEquals(Theme.DARK, Options.read(mapOf("theme" to "unknown")).theme)
+        for (theme in Theme.entries) assertEquals(theme, Options.read(options.copy(theme = theme).values()).theme)
         assertTrue(options.clean)
         assertFalse(options.history || options.learn)
         assertEquals(options, Options.read(mapOf(
             "language" to "bad", "clean" to 1, "keep" to -1, "speech" to "SWIPE", "height" to 0,
         )))
-        val changed = Options(English.US, Theme.DARK, 120, true, Feedback.OFF,
+        val changed = Options(English.US, Theme.LIGHT, 120, true, Feedback.OFF,
             capitalise = false, correct = false, fullStop = false, swipe = false, predict = false,
             learn = true, clean = false, history = true, expiryMinutes = 5,
             speech = Pack.BASE, silenceSeconds = 0, keepSeconds = 300)

@@ -17,10 +17,10 @@ internal class SettingsScreen(
     title: String,
     back: (() -> Unit)?,
 ) {
-    private val body = LinearLayout(activity)
-    val scroll = ScrollView(activity)
     private val context = ContextThemeWrapper(activity, if (colours.dark)
         android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+    private val body = LinearLayout(context)
+    val scroll = ScrollView(context)
 
     init {
         val root = LinearLayout(context)
@@ -36,6 +36,7 @@ internal class SettingsScreen(
         }
         @Suppress("DEPRECATION")
         activity.window.run {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colours.board))
             statusBarColor = colours.board
             navigationBarColor = colours.board
             decorView.systemUiVisibility = if (colours.dark) 0 else

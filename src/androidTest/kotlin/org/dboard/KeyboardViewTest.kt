@@ -74,6 +74,27 @@ class KeyboardViewTest {
     private val Tile.centreX get() = (left + right) / 2f
     private val Tile.centreY get() = (top + bottom) / 2f
 
+    @Test fun keyboardThemeFollowsSystemAndCanBeOverridden() = onMain {
+        val app = runner.targetContext
+        for (night in listOf(false, true)) {
+            val config = Configuration(app.resources.configuration)
+            val mode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+            val keyboard = Keyboard(app.createConfigurationContext(config), Actions())
+            keyboard.configure(Field(), Options())
+            assertTrue(keyboard.colours.dark)
+            keyboard.configure(Field(), options.copy(theme = Theme.LIGHT))
+            val light = keyboard.colours
+            assertFalse(light.dark)
+            keyboard.configure(Field(), options.copy(theme = Theme.DARK))
+            val dark = keyboard.colours
+            assertTrue(dark.dark)
+            assertNotEquals(light.board, dark.board)
+            keyboard.configure(Field(), options.copy(theme = Theme.SYSTEM))
+            assertEquals(if (night) dark else light, keyboard.colours)
+        }
+    }
+
     @Test fun layoutsAndOverlayHeight() {
         val screens = listOf(
             screen(320, 480, 160, 1.5f), screen(412, 830, 420), screen(720, 360, 320),

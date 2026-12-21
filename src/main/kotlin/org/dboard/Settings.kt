@@ -156,7 +156,7 @@ class Settings : Activity() {
     }
 
     private fun appearance() = with(ui) {
-        choice("Theme", options.theme, Theme.entries, { it.name.lowercase().replaceFirstChar(Char::uppercase) }) {
+        choice("Theme", options.theme, Theme.entries, Theme::label) {
             app.configure(options.copy(theme = it))
         }
         choice("Keyboard height", options.height, Options.heights, { "$it%" }) { app.configure(options.copy(height = it)) }
