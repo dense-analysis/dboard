@@ -4,7 +4,6 @@ package org.dboard
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -15,6 +14,7 @@ import android.widget.*
 import org.dboard.keyboard.*
 import org.dboard.language.Vocabulary
 import org.dboard.models.Pack
+import org.dboard.models.Storage
 import org.dboard.settings.*
 import android.provider.Settings as SystemSettings
 
@@ -24,12 +24,12 @@ class Settings : Activity() {
     private val ime by lazy { getSystemService(InputMethodManager::class.java)!! }
     private lateinit var ui: SettingsScreen
     private var page = "home"
-    private var pending: Pack? = null
     private var progress: TextView? = null
+    private var meter: ProgressBar? = null
     private var working: Pack? = null
     private var showJob: () -> Unit = {
         if (page == "models") {
-            if (working != app.jobs.running) render() else progress?.text = app.jobs.message
+            if (working != app.jobs.running || !app.jobs.canPause) render(0) else updateProgress()
         }
     }
     private val observer: () -> Unit = { if (app.ready) render() }
@@ -37,7 +37,6 @@ class Settings : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         page = state?.getString("page") ?: intent.getStringExtra("section") ?: "home"
-        pending = Pack.entries.find { it.name == state?.getString("import") }
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
@@ -59,12 +58,16 @@ class Settings : Activity() {
     override fun onStop() {
         app.removeObserver(observer)
         app.jobs.removeObserver(showJob)
+        if (!isChangingConfigurations) pauseTransfer()
         super.onStop()
+    }
+
+    private fun pauseTransfer() {
+        if (page == "models") app.jobs.pause()
     }
 
     override fun onSaveInstanceState(state: Bundle) {
         state.putString("page", page)
-        state.putString("import", pending?.name)
         super.onSaveInstanceState(state)
     }
 
@@ -76,6 +79,7 @@ class Settings : Activity() {
     }
 
     private fun navigate(section: String) {
+        pauseTransfer()
         currentFocus?.let { ime.hideSoftInputFromWindow(it.windowToken, 0) }
         page = section
         render(0)
@@ -83,6 +87,8 @@ class Settings : Activity() {
 
     private fun render(offset: Int = if (::ui.isInitialized) ui.scroll.scrollY else 0) {
         progress = null
+        meter = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (page == "words") window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val name = when (page) {
@@ -125,14 +131,14 @@ class Settings : Activity() {
         if (!selected) button("Choose keyboard", "Select DBoard as your input method.", enabled) {
             ime.showInputMethodPicker()
         }
+        section("Recognition")
+        button("Local models", "Download swipe typing and offline dictation") { navigate("models") }
+        button("Voice input", options.engine(app.installed)?.title ?: "No speech model installed") { navigate("voice") }
         section("Preferences")
         button("Keyboard", "Layout, height, theme and haptics") { navigate("appearance") }
         button("Typing", "Language, gestures and corrections") { navigate("typing") }
         button("Personal dictionary", "${app.vocabulary.words.size} saved words") { navigate("words") }
         button("Clipboard", "Link cleaning and history") { navigate("clipboard") }
-        section("Recognition")
-        button("Local models", "Import swipe and speech files") { navigate("models") }
-        button("Voice input", options.engine(app.installed)?.title ?: "No speech model installed") { navigate("voice") }
         section("DBoard")
         button("About and licences", "Privacy, software and language data") { navigate("about") }
         if (selected) button("Choose keyboard") { ime.showInputMethodPicker() }
@@ -199,7 +205,7 @@ class Settings : Activity() {
         choice("Recognition engine", chosen, available, { it?.title ?: "Automatic · prefer Parakeet" }) {
             app.configure(options.copy(speech = it))
         }
-        button("Local models", options.engine(app.installed)?.title ?: "Import a speech model to start") { navigate("models") }
+        button("Local models", options.engine(app.installed)?.title ?: "Install a speech model to start") { navigate("models") }
         choice("Stop after silence", options.silenceSeconds, Options.silence,
             { if (it == 0) "Manual stop" else duration(it) }) { app.configure(options.copy(silenceSeconds = it)) }
         choice("Keep model in memory", options.keepSeconds, Options.retention,
@@ -210,62 +216,118 @@ class Settings : Activity() {
 
     private fun models() = with(ui) {
         working = app.jobs.running
-        val total = app.storage.values.sumOf { it.bytes }
-        note("Installed · ${size(total)}\nChoose a verified pack prepared on your computer. Files stay on this device.")
         if (app.jobs.message.isNotEmpty()) progress = note(app.jobs.message)
-        if (app.jobs.canCancel) button("Cancel import") { app.jobs.cancel() }
-        if (working != null) return@with
-        for (pack in Pack.entries) {
-            val storage = app.storage[pack] ?: continue
-            section(pack.title)
-            val active = if (pack == options.engine(app.installed)) " · Active" else ""
-            if (storage.bytes > 0) {
-                if (storage.installed) {
-                    button("Verify installation", "${size(storage.bytes)}$active") { app.jobs.verify(pack) }
-                    if (pack.isSpeech && active.isEmpty()) button("Use for voice input") {
-                        app.configure(options.copy(speech = pack))
-                    }
-                } else note("Incomplete installation · ${size(storage.bytes)}")
-                button("Remove model") {
-                    confirm("Remove ${pack.title}?", "You can import the files again later.", "Remove") {
-                        app.jobs.remove(pack)
-                    }
+        if (working != null) {
+            if (app.jobs.canPause) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                meter = progressBar()
+                updateProgress()
+                note("Keep this screen open. You can pause and resume later.")
+                button("Pause download") { app.jobs.pause() }
+            }
+            return@with
+        }
+        if (app.storage.isEmpty()) {
+            note("Checking device storage…")
+            return@with
+        }
+        val total = app.storage.values.sumOf { it.bytes + it.downloaded }
+        note("Download once from Hugging Face. Swipe and voice recognition run on this device.")
+        section("Swipe typing")
+        modelCard(Pack.SWIPE)
+        note("Powered by FUTO Swipe technology")
+        section("Voice input · choose one")
+        modelCard(Pack.ULTRA)
+        modelCard(Pack.SMALL)
+        val legacy = Pack.entries.filter { it !in Pack.featured && app.storage.getValue(it).bytes > 0 }
+        if (legacy.isNotEmpty()) section("Previously installed")
+        legacy.forEach(::modelCard)
+        note("Storage used · ${size(total)}\nTap an installed model to manage it.")
+    }
+
+    private fun updateProgress() {
+        progress?.text = app.jobs.message
+        val value = app.jobs.percent
+        meter?.isIndeterminate = value == null
+        if (value != null) meter?.progress = value
+    }
+
+    private fun modelCard(pack: Pack) = with(ui) {
+        val storage = app.storage.getValue(pack)
+        val active = options.engine(app.installed) == pack
+        if (storage.installed) {
+            val status = when {
+                active -> "Active for voice"
+                pack.isSpeech -> "Installed"
+                options.swipe -> "Swipe enabled"
+                else -> "Swipe off"
+            }
+            button(pack.title, "$status · ${size(storage.bytes)} · Manage") {
+                manage(pack, active)
+            }
+        } else {
+            if (storage.bytes > 0) button("Remove damaged ${pack.title}", size(storage.bytes)) { confirmRemoval(pack) }
+            if (pack in Pack.featured) {
+                val action = if (storage.downloaded > 0) "Resume" else "Download"
+                val detail = when (pack) {
+                    Pack.ULTRA -> " · Recommended"
+                    Pack.SMALL -> " · Slower on CPU"
+                    else -> ""
+                }
+                button("$action ${pack.title}", size(storage.expected) + detail, pack == Pack.SWIPE) {
+                    confirmDownload(pack, storage)
                 }
             }
-            val format = if (pack.isWhisper) "GGML .bin" else "ZIP"
-            val sizeHint = "$format · Needs ${size(storage.expected)} of storage"
-            button(if (storage.installed) "Replace model" else "Import model", sizeHint) {
-                pick(pack)
-            }
-            if (pack == Pack.SWIPE) note("Powered by FUTO Swipe technology. The FUTO Swipe Model has separate terms.")
         }
-        note("Use the prepareModel task in the source distribution. See the model guide for exact file versions and licences.")
+        if (storage.downloaded > 0) discard(pack, storage)
+    }
+
+    private fun confirmDownload(pack: Pack, storage: Storage) {
+        val terms = when (pack) {
+            Pack.SWIPE -> "FUTO Model Weights License 1.0 applies. Powered by FUTO Swipe technology."
+            Pack.ULTRA -> "NVIDIA Parakeet · Olicorne export · CC BY 4.0"
+            else -> "OpenAI Whisper · ggerganov export · MIT"
+        }
+        val resume = storage.downloaded > 0
+        val action = if (resume) "Resume" else "Download"
+        val amount = if (resume) "${size(storage.downloaded)} saved of " else ""
+        val detail = "$amount${size(storage.expected)} from Hugging Face. " +
+            "Mobile data may be used. DBoard checks each file before installation.\n\n$terms"
+        val dialog = android.app.AlertDialog.Builder(ui.scroll.context)
+            .setTitle("$action ${pack.title}?").setMessage(detail)
+            .setPositiveButton(action) { _, _ -> app.jobs.download(pack) }
+            .setNegativeButton("Cancel", null)
+        if (pack == Pack.SWIPE) dialog.setNeutralButton("Terms") { _, _ -> showNotice("FUTO Model Weights.txt") }
+        dialog.show()
+    }
+
+    private fun discard(pack: Pack, storage: Storage) = with(ui) {
+        button("Discard download", "${pack.title} · ${size(storage.downloaded)} saved") {
+            confirm("Discard ${pack.title}?", "This removes the partial download.", "Discard") {
+                app.jobs.discard(pack)
+            }
+        }
+    }
+
+    private fun manage(pack: Pack, active: Boolean) {
+        val actions = buildList<Pair<String, () -> Unit>> {
+            if (pack.isSpeech && !active) add("Use for voice input" to { app.configure(options.copy(speech = pack)) })
+            if (!pack.isSpeech) add("Swipe typing settings" to { navigate("typing") })
+            add("Verify installation" to { app.jobs.verify(pack) })
+            add("Remove model" to { confirmRemoval(pack) })
+        }
+        android.app.AlertDialog.Builder(ui.scroll.context).setTitle(pack.title)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmRemoval(pack: Pack) {
+        ui.confirm("Remove ${pack.title}?", "This deletes the model from this device.", "Remove") {
+            app.jobs.remove(pack)
+        }
     }
 
     private fun size(bytes: Long) = Formatter.formatShortFileSize(this, bytes)
-
-    @Suppress("DEPRECATION")
-    private fun pick(pack: Pack) {
-        pending = pack
-        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-        try {
-            startActivityForResult(picker, 30)
-        } catch (_: android.content.ActivityNotFoundException) {
-            pending = null
-            ui.note("Android's document picker is unavailable.")
-        }
-    }
-
-    @Deprecated("Native Storage Access Framework callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 30) return
-        val pack = pending ?: return
-        pending = null
-        val uri = data?.data ?: return
-        if (resultCode == RESULT_OK) app.jobs.install(pack, uri)
-    }
 
     private fun words() = with(ui) {
         val vocabulary = app.vocabulary
@@ -310,7 +372,8 @@ class Settings : Activity() {
     }
 
     private fun about() = with(ui) {
-        note("DBoard 0.1.0 by Dense Analysis · GPLv3\nAn offline keyboard with no network permission. " +
+        note("DBoard 0.1.2 by Dense Analysis · GPLv3\n" +
+            "Internet access is used only for downloads you request. " +
             "Only dictation needs microphone access. No telemetry or backups.")
         section("Acknowledgements")
         note("Powered by FUTO Swipe technology. Swipe and speech model weights are independently licensed.")
@@ -332,7 +395,7 @@ class Settings : Activity() {
             val text = assets.open("licenses/$name").bufferedReader().use { it.readText() }
             runOnUiThread {
                 if (!isDestroyed && !isFinishing) {
-                    android.app.AlertDialog.Builder(this).setTitle(name.removeSuffix(".txt")).setMessage(text)
+                    android.app.AlertDialog.Builder(ui.scroll.context).setTitle(name.removeSuffix(".txt")).setMessage(text)
                         .setPositiveButton("Close", null).show()
                 }
             }

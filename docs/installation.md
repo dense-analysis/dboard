@@ -1,41 +1,33 @@
 # Install and enable DBoard
 
-## DBoard v0.1 alpha
+## Install or update
 
-Use `build/alpha/DBoard-0.1-alpha.apk` for phone evaluation. It is a
-release build signed with a local Android debug key for testing. The
-package is org.dboard, version 0.1.0. Future builds need the same
-signing key to upgrade without losing settings and imported packs.
+Use `build/candidate/DBoard-0.1.2.apk` on Android 9 or later with
+an ARM64 or x86-64 CPU. This test release is signed with the same
+development key as the alpha and 0.1.1. Open the APK on your phone and
+tap Install or Update. Alternatively, with USB debugging enabled, run
 
-    adb install -r build/alpha/DBoard-0.1-alpha.apk
+    adb install -r build/candidate/DBoard-0.1.2.apk
 
-Alternatively transfer the APK to an ARM64 phone running Android 9
-or later and open it with Android's installer. If prompted, allow
-installs from that file manager and revoke that access afterwards.
-Review Android's keyboard warning. Input methods can see text sent
-to them. Try the alpha in a note with non-sensitive text first.
+Update in place to retain your models, words and settings. There is
+one APK. It requests internet access for model downloads you initiate.
+This applies to upgrades from both 0.1.1 packages. See
+[privacy](privacy.md) before using the keyboard for sensitive input.
 
-1. Open DBoard. Choose Enable DBoard and turn it on in Android settings.
-2. Return to the launcher and choose DBoard in Choose keyboard.
-3. Open a message or note. English (UK) typing works immediately.
-4. Import [optional models](features/model-management.md) for swipe
-   and voice input. Grant microphone permission only when dictating.
+## Enable the keyboard
 
-## Optional packs for this alpha
+1. Open DBoard. Tap Enable DBoard and turn it on in Android settings.
+2. Return to DBoard and tap Choose keyboard. Select DBoard.
+3. Open a note to try English (UK) typing. If Android changes your
+   default input method on update, reselect DBoard.
+4. In **DBoard → Local models**, download English swipe and your
+   preferred voice model. Parakeet Ultra is recommended. Each
+   download needs confirmation. See [model setup][packs].
+5. Tap the microphone to start dictation and grant microphone access
+   when prompted. Recognition runs locally.
 
-The prepared files are separate from the app and its source patch.
-Transfer only the files you want. Keep the archives zipped.
-
-    adb push build/models/SWIPE.zip /sdcard/Download/
-    adb push build/models/ggml-tiny.en.bin /sdcard/Download/
-
-Open **DBoard → Local models**. Tap **Import model** for the matching
-model, then select the transferred file in Downloads. Let validation
-finish. Select **English swipe** for SWIPE.zip. Whisper tiny.en is the
-smallest prepared speech pack. Optional PARAKEET.zip and ULTRA.zip
-require more space. Select a speech engine in **Voice input**.
-The app cannot download files. See [model sources and licences][packs]
-to prepare another copy. See [testing](testing.md) for alpha limits.
+Dark is the default. For Light or Follow system, open **Keyboard →
+Theme**. Upgrading keeps any theme you already saved.
 
 [packs]: features/model-management.md
 
@@ -47,5 +39,5 @@ For an emulator or dedicated test phone, the equivalent setup is
     adb shell ime set org.dboard/.Board
     adb shell settings put secure show_ime_with_hard_keyboard 1
 
-To switch back, select another keyboard in Android's picker. Removing
-the app clears its private settings, dictionary and imported copies.
+To switch back, select another keyboard in Android's picker. Uninstalling
+DBoard clears its private settings, dictionary and installed models.

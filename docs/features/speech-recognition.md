@@ -1,6 +1,6 @@
 # Local dictation
 
-[Import a model](model-management.md) in DBoard. In an ordinary text
+[Install a model](model-management.md) in DBoard. In an ordinary text
 field, place the cursor where you want the words and tap the microphone
 at the upper right. Android may ask for microphone permission. Return
 to the field and tap the microphone again after granting access.
@@ -14,11 +14,12 @@ editor once. Start with a collapsed cursor. A selection is protected.
 
 ## Options
 
-Under Voice input, Automatic prefers Parakeet-TDT 0.6B v3. Select
-Parakeet Ultra or Whisper tiny.en, base.en or small.en if installed.
+Under Voice input, Automatic prefers Parakeet Ultra. The downloads
+screen also offers Whisper small.en. Manual choices take priority.
+Previously installed Parakeet v3 and Whisper tiny.en or base.en work.
 The model provides punctuation and capitalisation. Check the result
-for missed words, punctuation and names. For a smaller download try
-Whisper tiny.en. See [benchmarks](../benchmarks.md) for CPU results.
+for missed words, punctuation and names. See
+[benchmarks](../benchmarks.md) for CPU results.
 
 Default automatic stop is four seconds of silence, or fifteen seconds
 if no speech is detected. Choose Manual stop for extended pauses.
@@ -37,6 +38,8 @@ The [audio pipeline](../technical/audio-processing.md) splits long
 speech into windows and updates a running draft. Pauses and quiet
 sounds can still be mistaken for a boundary. A device unable to keep
 up can stop the session. Try a smaller engine and shorter dictations.
+Parakeet v3 processes each window independently to reduce errors at
+cuts. Capitalisation and word boundaries can still change at a cut.
 See [inference](../technical/speech-inference.md) and
 [model recovery](model-management.md).
 

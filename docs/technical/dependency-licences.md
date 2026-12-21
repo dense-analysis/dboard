@@ -27,7 +27,7 @@ Both debug and release builds reject changes until they are reviewed.
   Inference sources and JNI match the e8ade0e0 Linux checkout used
   for benchmarking. The tag includes build and publishing changes.
   The library embeds its GPL project scoring defaults. The additional
-  model-specific scoring file is imported with the external model.
+  model-specific scoring file downloads with the external model.
 
 ## Native dependencies
 
@@ -114,7 +114,7 @@ for the code.futo.org v0.5.2 tar.gz without submodules.
 ## External packs
 
 All weights are optional. See the [publisher links][packs], [file
-catalogue][files] and the model preparation task for exact paths.
+catalogue][files] and HuggingFace.kt for exact paths.
 No model file is embedded in the app. Use and attribution conditions
 are described in the [licensing guide](../licensing.md).
 

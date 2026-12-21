@@ -49,7 +49,8 @@ class IntegrationTest {
 
     @Test fun packagedPermissions() {
         val pkg = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
-        assertEquals(setOf(android.Manifest.permission.RECORD_AUDIO), pkg.requestedPermissions.orEmpty().toSet())
+        val expected = setOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.INTERNET)
+        assertEquals(expected, pkg.requestedPermissions.orEmpty().toSet())
         assertEquals(0, app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
     }
 

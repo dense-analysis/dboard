@@ -13,6 +13,7 @@ No image downloads, custom fonts, network permissions or suggestions
 from other services are involved.
 
 The host editor test includes deletion of joined families, flags and
-combining marks. Device rendering checks are listed in [testing][tests].
+combining marks. On Android 11 the emoji panel opened and inserted
+a selection into the separate editor. See [testing][tests].
 
 [tests]: ../testing.md

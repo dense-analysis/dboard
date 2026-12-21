@@ -33,6 +33,9 @@ class PreferencesTest {
         assertNull(Options().engine(setOf(Pack.SWIPE)))
         assertEquals(Pack.SMALL, Options(speech = Pack.SMALL).engine(several))
         assertEquals(Pack.PARAKEET, Options(speech = Pack.TINY).engine(several))
+        assertEquals(Pack.ULTRA, Options().engine(Pack.entries.toSet()))
+        assertEquals(Pack.SMALL, Options().engine(setOf(Pack.BASE, Pack.SMALL, Pack.TINY)))
+        assertEquals(Pack.SMALL, Options(speech = Pack.SMALL).engine(Pack.entries.toSet()))
     }
 
     @Test fun wordsAndVetoesHaveDifferentLifetimes() {

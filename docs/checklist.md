@@ -5,6 +5,41 @@ item only with evidence. An unchecked item includes partial work. The
 [plan](../PLAN.md) records active engineering work. The [feature
 inventory](features.md) distinguishes implementation from verification.
 
+## 0.1.2
+
+- [x] Use one application with user-initiated downloads and no imports.
+- [x] Verify the exact permission list, signed APK and upgrade path.
+
+## Historical 0.1.1 candidate
+
+The v0.1 alpha below remains available for comparison. Current work
+continues from the Dense Analysis attribution commit d7d6751.
+
+- [x] Follow system by default. Checked forced Light and Dark modes.
+- [x] Download English swipe, Ultra and small.en from fixed revisions
+  only on explicit request.
+- [x] Verify all 13 hashes and recover from interruptions on the host.
+  Confirm automatic and manual engine choices in PreferencesTest.
+- [x] Exercise Android download confirmation, English swipe setup and
+  speech pause and resume. Install both speech packs. The emulator
+  used a debug-only proxy CA. Check the scope in [testing](testing.md).
+- [ ] Check downloads from a real phone through normal Android TLS.
+
+- [x] Verify the recorded cross-app gesture including insertion and
+  backspace with the imported pack. Keep the language worker free
+  during model opening. Check one time limit for queued taps.
+- [x] Test predictions, delayed edits and compound punctuation.
+- [x] Exercise five display configurations and accessibility commands
+  in the Android view tests. Device screenshots are separate checks.
+- [x] Test engine-specific resets and final transcript delivery with
+  the host audio library and installed local models.
+- [x] Inspect the emoji panel, verify theme overrides and exercise
+  sensitive clip filtering. Private editor switching on a physical
+  device still needs review.
+- [x] Build and verify the signed update without changing the alpha.
+- [x] Upgrade between the two previous packages. The single APK
+  in 0.1.2 supersedes that workflow.
+
 ## v0.1 alpha
 
 This is the evaluation build of 21 December 2026. The original
@@ -69,16 +104,18 @@ not imply hardware validation. Use [installation](installation.md) and
 - [x] Investigate compatible alternatives for unsuitable dependencies.
 - [x] Audit versions, provenance and obligations for every shipped component.
 - [x] Cover code, runtimes, data, artwork, dictionaries and cleaning rules.
-- [x] Cover benchmark data and each separately imported model.
+- [x] Cover benchmark data and each separately installed model.
 - [x] Preserve copyright notices, attribution, licences and source access.
 - [x] Ship GPLv3 application source with no required proprietary runtime.
 
 ## Privacy and exclusions
 
-- [x] Verify no INTERNET permission in merged and packaged manifests.
-- [x] Automate network permission rejection in future builds.
+- [x] Gate both debug and release on the exact permissions INTERNET
+  and RECORD_AUDIO. The user superseded the original INTERNET ban
+  by selecting in-app downloads for every build.
 - [ ] Audit packaged libraries, minimal permissions and exported components.
-- [ ] No network, analytics, telemetry, remote crashes or Play services.
+- [ ] Restrict requests to explicit downloads. No analytics, telemetry,
+  remote crashes or Play services.
 - [ ] No typed, copied or dictated content in logs or diagnostics.
 - [x] No audio persistence. Release recorder promptly on every exit.
 - [x] No password learning. Respect private, sensitive and incognito input.
@@ -169,12 +206,12 @@ not imply hardware validation. Use [installation](installation.md) and
 
 ## Model management
 
-- [x] Simple offline settings and Storage Access Framework import.
+- [x] Download models through Local models. No external file selection.
 - [x] Validate formats, compatibility, sizes and integrity.
-- [x] Limit archive expansion, prevent traversal and reject unexpected files.
-- [x] Atomic install, interrupted import cleanup and corruption recovery.
+- [x] Write only pinned paths and limit each response to the approved size.
+- [x] Atomic install, resume, partial file cleanup and corruption recovery.
 - [x] Show installed models, storage, active choice and removal controls.
-- [x] Handle insufficient space, memory and malformed imports.
+- [x] Handle insufficient space, memory and invalid downloads.
 - [x] Usable typing when models are absent with clear setup instructions.
 - [x] Document compatible sources, versions, licences and offline install.
 - [x] Keep weights out of the application and GPL source distribution.

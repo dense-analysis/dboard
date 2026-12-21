@@ -61,8 +61,8 @@ explains the limits.
 ## Voice input
 
 - **Recognition engine** defaults to Automatic · prefer Parakeet.
-  Choose any installed speech model. Automatic checks Parakeet-TDT
-  0.6B v3, Parakeet Ultra, Whisper tiny.en, base.en and small.en in
+  Choose any installed speech model. Automatic checks Parakeet Ultra,
+  Parakeet-TDT 0.6B v3, Whisper small.en, base.en and tiny.en in
   that order. Removing the preferred engine selects an installed one.
 - **Stop after silence** defaults to 4 seconds. Choose 2, 4, 8 or 15
   seconds, or Manual stop. Automatic modes also stop after 15 seconds
@@ -74,7 +74,12 @@ explains the limits.
 
 ## Local models
 
-There are no installed models by default. Import, replace, verify and
-remove a pack here. Use for voice input selects an installed engine.
-The app checks contents against its catalogue. Importing uses storage
-for a private copy. See [installation](features/model-management.md).
+There are no installed models by default. Choose English swipe,
+Parakeet Ultra or Whisper small.en. Confirm each download.
+Pause download keeps partial files. Resume continues a transfer.
+Discard download deletes the partial copy. Completed downloads
+are available offline.
+
+Use for voice input selects an installed engine. Verify installation
+checks sizes and hashes. Remove model deletes the private copy.
+See [installation](features/model-management.md).

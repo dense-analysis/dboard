@@ -6,15 +6,12 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 class ModelStoreTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -23,22 +20,14 @@ class ModelStoreTest {
     private val sha = MessageDigest.getInstance("SHA-256").digest(good.toByteArray())
         .joinToString("") { "%02x".format(it) }
     private val catalog = Catalog(
-        "SWIPE\ta/b\t9\t$sha\nSWIPE\tc\t9\t$sha\nTINY\tmodel.bin\t9\t$sha".byteInputStream()
+        "SWIPE\ta/b\t9\t$sha\nSWIPE\tc\t9\t$sha\nSMALL\tmodel.bin\t9\t$sha".byteInputStream()
     )
 
-    private fun zip(vararg entries: Pair<String, String>) = ByteArrayOutputStream().apply {
-        ZipOutputStream(this).use { archive ->
-            for ((name, value) in entries) {
-                archive.putNextEntry(ZipEntry(name))
-                archive.write(value.toByteArray())
-                archive.closeEntry()
-            }
-        }
-    }.toByteArray().inputStream()
+    private val source = ModelSource { _, _, offset -> Body(offset, good.drop(offset.toInt()).byteInputStream()) }
 
     @Test fun validInstallOpenAndRemove() {
         val store = ModelStore(root, catalog)
-        store.install(Pack.SWIPE, zip("a/b" to good, "c" to good))
+        store.download(Pack.SWIPE, source)
         assertTrue(store.installed(Pack.SWIPE))
         assertEquals(18, store.usage(Pack.SWIPE))
         assertEquals(good, store.open(Pack.SWIPE) { it.resolve("c").readText() })
@@ -46,54 +35,49 @@ class ModelStoreTest {
         assertFalse(store.installed(Pack.SWIPE))
     }
 
-    @Test fun rejectUnexpectedOrMissingPartsAndKeepPrevious() {
+    @Test fun staleFilesCannotBePublishedWithAResume() {
         val store = ModelStore(root, catalog)
-        store.install(Pack.SWIPE, zip("a/b" to good, "c" to good))
-        for (bad in listOf(
-            zip("../escape" to good), zip("/absolute" to good), zip("a/b" to good),
-            zip("a/b" to "X".repeat(2000000)), zip("a/b" to good, "c" to "123456789"),
-            zip("a/b" to good, "c" to good, "lib.so" to good), "not a zip".byteInputStream()
-        )) {
-            assertThrows(IOException::class.java) { store.install(Pack.SWIPE, bad) }
-            assertEquals(good, store.open(Pack.SWIPE) { it.resolve("a/b").readText() })
-            assertFalse(root.resolve("escape").exists())
-            assertFalse(root.resolve(".install-SWIPE").exists())
-        }
+        val temp = root.resolve(".download-SWIPE").apply { mkdirs() }
+        temp.resolve("lib.so").writeText(good)
+        temp.resolve("c").writeText("stale, too large")
+        store.download(Pack.SWIPE, source)
+        assertEquals(18L, store.usage(Pack.SWIPE))
+        store.open(Pack.SWIPE) { assertFalse(it.resolve("lib.so").exists()) }
     }
 
     @Test fun insufficientSpaceAndCorruption() {
         assertThrows(NoSpace::class.java) {
-            ModelStore(root, catalog) { 8 }.install(Pack.TINY, good.byteInputStream())
+            ModelStore(root, catalog) { 8 }.download(Pack.SMALL, source)
         }
         val store = ModelStore(root, catalog)
-        store.install(Pack.TINY, good.byteInputStream())
-        root.resolve("TINY/model.bin").writeText("123456789")
-        assertThrows(BadModel::class.java) { store.open(Pack.TINY) { fail() } }
-        assertFalse(store.installed(Pack.TINY))
-        store.install(Pack.TINY, good.byteInputStream())
-        assertTrue(store.installed(Pack.TINY))
+        store.download(Pack.SMALL, source)
+        root.resolve("SMALL/model.bin").writeText("123456789")
+        assertThrows(BadModel::class.java) { store.open(Pack.SMALL) { fail() } }
+        assertFalse(store.installed(Pack.SMALL))
+        store.download(Pack.SMALL, source)
+        assertTrue(store.installed(Pack.SMALL))
     }
 
     @Test fun interruptedReplacementDoesNotAffectInstalledCopy() {
         val store = ModelStore(root, catalog)
-        store.install(Pack.SWIPE, zip("a/b" to good, "c" to good))
+        store.download(Pack.SWIPE, source)
         assertThrows(IOException::class.java) {
-            store.install(Pack.SWIPE, zip("a/b" to good, "c" to good)) { throw IOException() }
+            store.download(Pack.SWIPE, source) { _, _ -> throw IOException() }
         }
         assertTrue(store.installed(Pack.SWIPE))
         store.open(Pack.SWIPE) { assertTrue(it.isDirectory) }
-        assertFalse(root.resolve(".install-SWIPE").exists())
+        assertEquals(0L, store.downloaded(Pack.SWIPE))
     }
 
-    @Test fun importingSpeechNeverBlocksOpeningSwipe() {
+    @Test fun downloadingSpeechNeverBlocksOpeningSwipe() {
         val store = ModelStore(root, catalog)
-        store.install(Pack.SWIPE, zip("a/b" to good, "c" to good))
+        store.download(Pack.SWIPE, source)
         val pool = Executors.newFixedThreadPool(2)
         val installing = CountDownLatch(1)
         val resume = CountDownLatch(1)
         try {
             val speech = pool.submit {
-                store.install(Pack.TINY, good.byteInputStream()) {
+                store.download(Pack.SMALL, source) { _, _ ->
                     installing.countDown()
                     assertTrue(resume.await(5, TimeUnit.SECONDS))
                 }
@@ -103,7 +87,7 @@ class ModelStoreTest {
             assertEquals(good, swipe.get(2, TimeUnit.SECONDS))
             resume.countDown()
             speech.get(2, TimeUnit.SECONDS)
-            assertTrue(store.installed(Pack.TINY))
+            assertTrue(store.installed(Pack.SMALL))
         } finally {
             resume.countDown()
             pool.shutdownNow()
@@ -111,11 +95,13 @@ class ModelStoreTest {
     }
 
     @Test fun interruptedInstallRecoversOnRestart() {
-        root.resolve(".install-TINY").mkdirs()
+        root.resolve(".install-TINY").apply { mkdirs() }.resolve("model.bin").writeText("stale")
         root.resolve(".old-TINY").mkdirs()
         root.resolve(".old-TINY/model.bin").writeText(good)
-        val store = ModelStore(root, catalog)
+        val previous = Catalog("TINY\tmodel.bin\t9\t$sha".byteInputStream())
+        val store = ModelStore(root, previous)
         assertTrue(store.installed(Pack.TINY))
+        store.open(Pack.TINY) { assertEquals(good, it.resolve("model.bin").readText()) }
         assertFalse(root.resolve(".install-TINY").exists())
     }
 
@@ -125,5 +111,65 @@ class ModelStoreTest {
             assertTrue(catalog.size(pack) > 0)
             assertEquals(catalog[pack].size, catalog[pack].distinctBy { it.path }.size)
         }
+    }
+
+    @Test fun partialFilesSurviveRestartAndFullResponsesRestartCleanly() {
+        for (range in listOf(false, true)) {
+            val store = ModelStore(root, catalog)
+            assertThrows(IOException::class.java) {
+                store.download(Pack.SWIPE, { _, _, _ -> Body(0, good.take(3).byteInputStream()) })
+            }
+            assertFalse(store.installed(Pack.SWIPE))
+            assertEquals(3L, store.downloaded(Pack.SWIPE))
+            val next = ModelStore(root, catalog)
+            next.download(Pack.SWIPE, { _, part, offset ->
+                assertEquals(if (part.path == "c") 0L else 3L, offset)
+                val from = if (range) offset else 0L
+                Body(from, good.drop(from.toInt()).byteInputStream())
+            })
+            assertEquals(0L, next.downloaded(Pack.SWIPE))
+            next.open(Pack.SWIPE) { assertEquals(good, it.resolve("a/b").readText()) }
+            next.remove(Pack.SWIPE)
+        }
+    }
+
+    @Test fun damagedOrOversizedDownloadKeepsPreviousAndDropsOnlyBadFile() {
+        val store = ModelStore(root, catalog)
+        for (wrong in listOf("tampering", "way too many bytes")) {
+            store.download(Pack.SWIPE, source)
+            assertThrows(BadModel::class.java) {
+                store.download(Pack.SWIPE, { _, part, _ ->
+                    Body(0, (if (part.path == "c") wrong else good).byteInputStream())
+                })
+            }
+            assertEquals(9L, store.downloaded(Pack.SWIPE))
+            store.open(Pack.SWIPE) { assertEquals(good, it.resolve("c").readText()) }
+            store.download(Pack.SWIPE, { _, part, _ ->
+                assertEquals("c", part.path)
+                Body(0, good.byteInputStream())
+            })
+            assertTrue(store.installed(Pack.SWIPE))
+        }
+    }
+
+    @Test fun stopBeforePublishRechecksSavedPartsAndAllowsDiscard() {
+        val store = ModelStore(root, catalog)
+        var stop = false
+        assertThrows(java.io.InterruptedIOException::class.java) {
+            store.download(Pack.SWIPE, source, { stop }) { bytes, verifying ->
+                stop = bytes == 18L && verifying
+            }
+        }
+        assertEquals(18L, store.downloaded(Pack.SWIPE))
+        assertFalse(store.installed(Pack.SWIPE))
+        root.resolve(".download-SWIPE/a/b").writeText("tampering")
+        assertThrows(BadModel::class.java) { store.download(Pack.SWIPE, source) }
+        assertFalse(store.installed(Pack.SWIPE))
+        store.discard(Pack.SWIPE)
+        assertEquals(0L, store.downloaded(Pack.SWIPE))
+        assertThrows(NoSpace::class.java) {
+            ModelStore(root, catalog) { 1 }.download(Pack.SWIPE, source)
+        }
+        assertThrows(IllegalArgumentException::class.java) { store.download(Pack.TINY, source) }
     }
 }

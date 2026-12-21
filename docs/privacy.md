@@ -2,10 +2,24 @@
 
 DBoard works without an account or a network connection. Typing,
 correction and local suggestions work immediately. Swipe and voice
-use [separate files](features/model-management.md). You can prepare
-them on another computer and transfer them over USB. Select local
-storage in Android's picker. A cloud-backed document provider can
-use its own network access if you choose a remote file.
+use [separate files](features/model-management.md).
+
+## Network access
+
+DBoard requests [INTERNET][network] for model downloads. Android grants
+it to the whole application, including the keyboard process. The code
+limits requests to model setup. This also applies when updating from a
+version that previously lacked this permission. Recognition works
+without a connection once the chosen models are installed.
+
+Only confirming a model download or resume initiates a request. The
+fixed HTTPS hosts see your IP address, requested model files, timing,
+DBoard user agent and, when resuming, byte offsets. No account, keyboard
+data, device identifier, audio or telemetry is sent. Leaving the model
+page pauses the transfer. A pending read may take time to return.
+There is no update polling, automatic retry or network recognition.
+
+[network]: https://developer.android.com/reference/android/Manifest.permission
 
 ## What leaves the keyboard
 
@@ -16,9 +30,9 @@ use its own network access if you choose a remote file.
   with cleaned text. Apps with clipboard access may see that change.
   To stop automatic reads entirely, turn off both options in
   [Clipboard](configuration.md#clipboard).
-- Android controls the input method, file picker, system settings,
+- Android controls the input method, system settings,
   spoken accessibility feedback, microphone and OS clipboard prompts.
-  There is no keyboard network client, cloud sync or analytics service.
+  There is no cloud sync or analytics service.
   The app does not log typing, voice, clipboard contents or predictions.
 
 ## What stays on the device
@@ -30,13 +44,14 @@ use its own network access if you choose a remote file.
 | Learning evidence and vetoes | Memory | Clear words and learning |
 | History | Memory, up to 24 entries | Clipboard → Clear history |
 | Model files | Private, excluded from backup | Local models → Remove model |
+| Partial files | Private until resumed or discarded | Discard download |
 | Audio | Active capture and bounded work queue | Stop or cancel |
 | Drafts | Current recognition job and panel | Cancel or leave editor |
 
 Learning and history start **off**. A process restart clears memory
 history and evidence. Clearing history does not clear the Android
 clipboard. Clearing app storage removes settings, saved words and
-imported models. Copies outside the app, such as Downloads, remain.
+installed and partial models.
 The manifest disables backups. The Android 12 extraction rules also
 exclude app files, preferences and databases from cloud backup and
 device transfer. The dictionary screen requests secure window mode.
@@ -56,9 +71,8 @@ access is suspended in private fields. Previously copied eligible links
 may be cleaned on a later access. See [clip handling][clip] for the
 limits of access, timing, metadata and concurrent copies.
 
-Voice input requests RECORD_AUDIO on demand. No other permission is
-requested in the keyboard APK. Audio, text and model state can remain
-temporarily in process memory. Cancellation invalidates the destination
+Voice input requests RECORD_AUDIO on demand. Audio, text and model state
+can remain temporarily in memory. Cancellation invalidates the destination
 and releases capture. It cannot guarantee immediate zeroing of all
 copies in the OS, virtual machine or native runtimes.
 

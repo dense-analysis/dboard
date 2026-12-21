@@ -1,6 +1,6 @@
 # Feature inventory
 
-This is the user-facing inventory for DBoard 0.1.0. All features require
+This is the user-facing inventory for DBoard 0.1.2. All features require
 Android 9 or later on a supported ABI. Unless specified, a feature is
 fixed and needs no permission or external model. **Implemented** means
 code is connected. **Verified** means the listed behaviour was exercised.
@@ -38,7 +38,7 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   Drag on space. Hold then drag to select. Needs editor support.
 - **Implemented** — [Delete words](features/gestures.md).
   Drag left on backspace to preview a count, then release.
-- **Implemented** — [Emoji](features/emoji.md). Smile key opens
+- **Verified** — [Emoji](features/emoji.md). Smile key opens
   categories and skin-tone choices. Android provides glyphs.
 - **Partially implemented** — [Accessibility](features/accessibility.md).
   Labels, focus and activation are available. Action menus include
@@ -57,7 +57,8 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   accept. Optional neural context reuses next-word suggestions.
   Disabled in literal and sensitive editors.
 - **Verified** — [Next word](features/predictions.md). Local
-  counts plus the optional swipe pack. Tap successive predictions to
+  counts plus the optional swipe pack. The top choice appears in
+  the centre and follows Shift. Tap successive predictions to
   append separated words. On by default. Toggle in Typing.
 - **Implemented** — [Personal dictionary](features/personalisation.md).
   Empty initially. Hold a suggestion or open Personal dictionary to add,
@@ -74,23 +75,31 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   default with the external FUTO Swipe Model. Toggle in Typing.
   Follows the finger, inserts the first result and offers alternatives.
   The dictionaries include names, technical terms and compounds.
-  [Measurements](benchmarks.md) cover the decoder. Cold model loads
-  can time out in the emulator. See [alpha checks](testing.md).
+  Model opening leaves the dictionary worker available. Gestures
+  can time out when taps follow. See [measurements](benchmarks.md)
+  and [alpha checks](testing.md).
 - **Implemented** — [Local dictation](features/speech-recognition.md).
   Tap microphone to start. Stop to insert or cancel to discard.
   Requires RECORD_AUDIO and one speech pack.
 - **Implemented** — [Speech engines](features/speech-recognition.md).
-  Automatic mode prefers Parakeet-TDT 0.6B v3. Parakeet Ultra and
-  Whisper tiny.en, base.en or small.en are selectable under Voice input.
-  Separate weights required.
+  Automatic mode prefers Parakeet Ultra. Whisper small.en is the
+  alternative download. Select any installed model under Voice input,
+  including existing Parakeet v3 and Whisper tiny.en or base.en.
 - **Implemented** — [Silence and drafts](features/speech-recognition.md).
   Speech detection, preview and segmentation run during dictation.
-  Stop after silence defaults to 4 seconds in Voice input.
+  Stop after silence defaults to 4 seconds in Voice input. Parakeet
+  v3 resets its decoder between windows while keeping the transcript.
 - **Implemented** — [Model retention](features/speech-recognition.md).
   Keep the speech engine for 1 minute by default. Adjust in Voice input.
-- **Implemented** — [Models](features/model-management.md). No installed
-  packs by default. Import, verify, replace, select and remove under
-  Local models. Android's system picker grants access to the chosen file.
+- **Verified** — [Downloads](features/model-management.md).
+  Local models offers English swipe, Ultra and small.en. INTERNET
+  is required. Confirm to start, pause or resume a transfer,
+  discard partial data and manage installed models. No automatic fetch.
+  All three packs verified on the host. Android setup was exercised
+  on an emulator with a test proxy. See [coverage](testing.md).
+- **Implemented** — [Model files](features/model-management.md). No
+  packs installed by default. Verify, select or remove in Local models.
+  Updates keep previously installed models and voice preferences.
 
 ## Clipboard and appearance
 

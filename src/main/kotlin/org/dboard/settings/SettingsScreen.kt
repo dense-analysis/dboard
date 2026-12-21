@@ -84,6 +84,12 @@ internal class SettingsScreen(
         })
     }
 
+    fun progressBar() = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+        progressTintList = ColorStateList.valueOf(colours.accent)
+        indeterminateTintList = progressTintList
+        add(this)
+    }
+
     fun add(view: View) {
         body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(5) })
     }

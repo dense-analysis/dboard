@@ -1,5 +1,59 @@
 # DBoard implementation plan
 
+## 0.1.2 single APK
+
+The user selected built-in downloads for every build. This supersedes
+the previous two-build strategy and manual file installation.
+
+- [x] Remove the build switch, file picker and pack preparation task.
+- [x] Test download integrity, pause, recovery and upgrades.
+- [x] Sign one APK, inspect permissions and confirm the saved models.
+  See [test results](docs/testing.md). Keep the original alpha archive.
+
+## Model setup and appearance in 0.1.1
+
+Historical checks for the previous version follow. The signed alpha
+remains available for comparison.
+
+- [x] Check pinned revisions for English swipe, Parakeet Ultra and
+  Whisper small.en. All 13 files accepted an HTTPS range request.
+- [x] Make Follow system explicit. Tested both overrides and night
+  mode on the Android 11 emulator.
+- [x] Offer only these three downloads. Display size, source, terms,
+  progress and recovery. Retain access to existing installations.
+- [x] Check length and SHA-256 before publishing. Test interruption,
+  damage, insufficient space, resume and real HTTPS transfers.
+- [x] Install English swipe in Android settings. Pause Ultra, restart
+  the Android process and resume. Both voice packs installed. The
+  test used a proxy overlay. See [test scope](docs/testing.md).
+- [x] Verify signatures and upgrade paths for the 0.1.1 candidates.
+- [ ] Check the unchanged signed APK on a phone with ordinary network
+  access. Confirm phone connectivity, microphone quality and memory
+  use with Ultra and small.en. No further model variants are planned
+  for the download screen.
+
+## Post-alpha phone evaluation
+
+Keep the signed v0.1 alpha intact. Work on a separate candidate against
+d7d6751 and prioritise any phone feedback that arrives during the hour.
+
+- [x] Free the spelling worker while loading and cancel expired
+  gestures. The single recorded cross-app replay passed including
+  deletion. The view suite passed with matching debug APKs.
+- [x] Fix delayed spelling answers erasing newer suggestions, Shift
+  case and spacing after compound punctuation. All 22 editing tests
+  passed with the preferred choice in the centre.
+- [x] Exercise the Android view suite and inspect different layouts.
+- [ ] Check rapid typing, correction undo, punctuation and field
+  switching on a phone. The emulator passed the focused input,
+  theme, permission and sensitive clipboard checks.
+- [x] Reset v3 between disjoint windows. Ten VoiceTest cases passed
+  with real Parakeet, Ultra and tiny.en, then again with small.en
+  replacing tiny.en in the host pipeline.
+  Android microphone speech verification remains open.
+- [x] Verify both signed builds, documentation and the patch. Signed
+  offline typing produced “Hi” and predictions in the separate editor.
+
 ## v0.1 alpha handoff
 
 The 21 December 2026 alpha request supersedes the full release gate
@@ -76,8 +130,8 @@ remaining verification. Do not package weights or user data.
   Copy from a separate test app and use Android's own paste with and
   without sensitivity. See [device procedure](docs/testing.md).
 - [x] Diagnose missing suggestions on device. aapt stripped .gz names.
-  Switch to .gzip, verify byte identity and import the swipe pack using
-  the Android file picker. Five instrumentation tests passed, including
+  Switch to .gzip, verify byte identity and install the swipe pack.
+  Five instrumentation tests passed, including
   neural recognition on 32 real traces, VAD and BaseInputConnection.
 
 ## Integration, tuning and release
@@ -102,7 +156,7 @@ remaining verification. Do not package weights or user data.
 
 Software emulation is available without KVM. Keep model-dependent tests
 on a dedicated profile. Gradle connected tests may uninstall the target.
-Use direct instrumentation after imports as described in the test guide.
+Use direct instrumentation after model setup as in the test guide.
 Do not extrapolate host times to ARM devices or claim parity with Gboard.
 
 ### Latest device findings
@@ -115,10 +169,10 @@ Do not extrapolate host times to ARM devices or claim parity with Gboard.
 
 - [x] Fix misleading pack sizes, paging controls and per-pack locking.
   Regression tests reproduced and fixed same-size corruption status
-  and swipe blocked by an unrelated speech import.
+  and swipe blocked by an unrelated speech transfer.
 - [x] Reproduce a negative sample length at a fading pause across the
   12-second cut. Preserve bounded windows in all 34 shorter pauses.
-- [x] Import Whisper tiny.en. Isolate microphone permission task.
+- [x] Exercise Whisper tiny.en. Isolate microphone permission task.
   Exercise grant, listening and stop after silence with no inserted
   text. Check denial again and real reference PCM in instrumentation.
 - [x] Verify ONNX graph contracts, release runtime hashes, manifests,

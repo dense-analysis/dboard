@@ -27,7 +27,7 @@ data class Options(
     val keepSeconds: Int = 60,
 ) {
     fun engine(installed: Set<Pack>): Pack? = speech?.takeIf { it.isSpeech && it in installed }
-        ?: Pack.entries.firstOrNull { it.isSpeech && it in installed }
+        ?: engines.firstOrNull { it in installed }
 
     fun values() = mapOf(
         "language" to language.name,
@@ -50,6 +50,7 @@ data class Options(
     )
 
     companion object {
+        private val engines = listOf(Pack.ULTRA, Pack.PARAKEET, Pack.SMALL, Pack.BASE, Pack.TINY)
         val heights = listOf(80, 90, 100, 110, 120, 130)
         val expiry = listOf(5, 15, 60, 240, 1440)
         val silence = listOf(0, 2, 4, 8, 15)

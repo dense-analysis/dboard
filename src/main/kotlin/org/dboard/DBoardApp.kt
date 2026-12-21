@@ -59,14 +59,17 @@ class DBoardApp : Application() {
         inspectModels()
     }
 
-    fun inspectModels() {
+    fun inspectModels(complete: () -> Unit = {}) {
         modelWorker.execute {
             val inventory = runCatching {
-                Pack.entries.associateWith { Storage(models.usage(it), models.catalog.size(it), models.installed(it)) }
+                Pack.entries.associateWith {
+                    Storage(models.usage(it), models.catalog.size(it), models.installed(it), models.downloaded(it))
+                }
             }.getOrDefault(emptyMap())
             main.post {
                 storage = inventory
                 installed = inventory.filterValues { it.installed }.keys
+                complete()
                 changed()
             }
         }

@@ -21,6 +21,8 @@ flowchart TD
     Voice --> Engines[Parakeet or Whisper]
     Voice -->|One final commit| Session
     Settings --> App[DBoardApp]
+    Settings -->|User confirms download| HTTPS[Fixed model URLs]
+    HTTPS --> Models
     App --> Models[Private model store]
     Models --> Swipe
     Models --> Engines
@@ -41,6 +43,9 @@ filesystem access or model inference. The strip updates separately.
 - A serial language worker owns the native dictionary, predictions
   and swipe calls. A second worker opens the optional decoder so
   ordinary suggestions can start before the weights are ready.
+  The callback for a waiting gesture runs on the serial worker
+  only once loading finishes. It checks session and model identity
+  before using the dictionary, even if the engine has been replaced.
 - Capture, speech inference and recorder stop use distinct workers.
   Recording starts while a model opens. Progress returns to the main
   thread. [Dictation](technical/speech-inference.md) has its own
@@ -55,6 +60,10 @@ filesystem access or model inference. The strip updates separately.
   worker. Each pack has its own publication lock. Settings recreation
   reattaches to the same job. The bundled catalogue fixes the contents
   of each pack. Rechecking unrelated models need not reload the decoder.
+  The [download worker](features/model-management.md) writes partial
+  files in private storage without holding the model lock. Only
+  verified packs enter the publication step. The keyboard never
+  initiates a transfer.
 
 ## Boundaries and lifetime
 

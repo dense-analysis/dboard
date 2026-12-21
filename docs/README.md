@@ -1,10 +1,11 @@
 # DBoard documentation
 
 - [Binary assets and Git LFS](git-lfs.md)
-- [Install the v0.1 alpha](installation.md)
+- [Install DBoard](installation.md)
 - [Alpha status and limitations](checklist.md#v01-alpha)
 - [Acceptance checklist](checklist.md)
-- [Model files](features/model-management.md)
+- [Model downloads](features/model-management.md)
+- [Choose a theme](features/appearance.md)
 - [Swipe](features/swipe-typing.md)
 - [Dictation](features/speech-recognition.md)
 - [Build](building.md)

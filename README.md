@@ -3,24 +3,25 @@
 DBoard is a GPLv3 Android keyboard by Dense Analysis for British and
 American English. Type with local correction and predictions, edit with
 gestures, pick emoji and clean tracking parameters from copied links.
-DBoard has no internet permission. Learning and clipboard history are
-opt-in.
+Learning and clipboard history are opt-in. DBoard uses internet access
+only for model downloads you request. All recognition runs locally.
 
 Swipe typing and dictation need [separate models][packs]. Swipe uses
 the FUTO Swipe Model, powered by FUTO Swipe technology. Dictation uses
-Parakeet TDT v3, Parakeet Ultra or Whisper on the CPU. You can use
+Parakeet Ultra or Whisper small.en on the CPU. You can use
 ordinary typing without installing any models.
 
 ## Try it
 
 Use an ARM64 Android 9+ device or x86-64 emulator. For the signed
-v0.1 alpha, see [installation and optional packs](docs/installation.md).
+0.1.2 APK, see [installation and optional packs](docs/installation.md).
 To build from source, follow the [SDK setup](docs/building.md) and run
 
     ./gradlew :assembleDebug
     adb install -r build/outputs/apk/debug/DBoard-debug.apk
 
 Open DBoard, enable the keyboard and select it in Android's picker.
+Choose Local models for downloads and Keyboard → Theme for dark mode.
 See [installation](docs/installation.md) for details. This is a
 development build. Check [verification and limits](docs/testing.md)
 before using it for sensitive input. Link cleaning changes the system

@@ -3,12 +3,11 @@ package org.dboard.models
 
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FilterInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStream
+import java.io.InterruptedIOException
 import java.security.MessageDigest
-import java.util.zip.ZipInputStream
 
 enum class Pack(val title: String) {
     SWIPE("English swipe"),
@@ -20,6 +19,10 @@ enum class Pack(val title: String) {
 
     val isSpeech get() = this != SWIPE
     val isWhisper get() = this == TINY || this == BASE || this == SMALL
+
+    companion object {
+        val featured = listOf(SWIPE, ULTRA, SMALL)
+    }
 }
 
 data class Part(val path: String, val bytes: Long, val hash: String)
@@ -41,22 +44,39 @@ class Catalog(input: InputStream) {
 class BadModel : IOException("Wrong model, format or checksum")
 class NoSpace : IOException("Insufficient storage")
 
-// Bound both the compressed stream and the expanded file lengths. A DEFLATE
-// stream can consume arbitrarily many empty blocks without producing a byte.
-private class ArchiveInput(input: InputStream, limit: Long) : FilterInputStream(input) {
-    private var remaining = limit
-    override fun read(): Int {
-        if (remaining <= 0) throw BadModel()
-        return super.read().also { if (it >= 0) remaining-- }
-    }
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (remaining <= 0) throw BadModel()
-        val allowed = minOf(remaining, length.toLong()).toInt()
-        return super.read(buffer, offset, allowed).also { if (it > 0) remaining -= it }
+/** The server may ignore a Range request and return the whole file. */
+internal data class Body(val offset: Long, val input: InputStream)
+
+internal fun interface ModelSource {
+    fun open(pack: Pack, part: Part, offset: Long): Body
+}
+
+private fun savePart(
+    body: Body, file: File, part: Part, offset: Long,
+    checkActive: () -> Unit, progress: (Long) -> Unit,
+) {
+    body.input.use { input ->
+        checkActive()
+        if (body.offset != offset && body.offset != 0L) throw BadModel()
+        FileOutputStream(file, body.offset > 0).use { output ->
+            val block = ByteArray(128 * 1024)
+            var written = body.offset
+            while (true) {
+                checkActive()
+                val n = input.read(block)
+                if (n < 0) break
+                if (n == 0 || n > part.bytes - written) throw BadModel()
+                output.write(block, 0, n)
+                written += n
+                progress(written)
+            }
+            if (written != part.bytes) throw IOException("Incomplete transfer")
+            output.fd.sync()
+        }
     }
 }
 
-private fun InputStream.checkedCopy(part: Part, output: OutputStream? = null, progress: (Long) -> Unit = {}) {
+private fun InputStream.verify(part: Part, checkActive: () -> Unit = {}) {
     val digest = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(128 * 1024)
     var count = 0L
@@ -65,9 +85,8 @@ private fun InputStream.checkedCopy(part: Part, output: OutputStream? = null, pr
         if (n < 0) break
         count += n
         if (count > part.bytes || n == 0) throw BadModel()
-        output?.write(buffer, 0, n)
         digest.update(buffer, 0, n)
-        progress(count)
+        checkActive()
     }
     if (count != part.bytes || digest.digest().joinToString("") { "%02x".format(it) } != part.hash) {
         throw BadModel()
@@ -80,7 +99,7 @@ class ModelStore(
     val catalog: Catalog,
     private val available: () -> Long = { root.usableSpace },
 ) {
-    // A long speech import or verification must not hold up the swipe engine.
+    // A long speech download or verification must not hold up the swipe engine.
     private class Slot {
         @Volatile var damaged = false
     }
@@ -88,14 +107,15 @@ class ModelStore(
     init {
         if (!root.isDirectory && !root.mkdirs()) throw IOException("Cannot create model directory")
         for (pack in Pack.entries) {
-            stage(pack).deleteRecursively()
+            // Reclaim abandoned staging files on upgrades from the alpha.
+            File(root, ".install-${pack.name}").deleteRecursively()
             val backup = backup(pack)
             if (!folder(pack).exists() && backup.exists()) move(backup, folder(pack))
             backup.deleteRecursively()
         }
     }
 
-    private fun stage(pack: Pack) = File(root, ".install-${pack.name}")
+    private fun partial(pack: Pack) = File(root, ".download-${pack.name}")
     private fun backup(pack: Pack) = File(root, ".old-${pack.name}")
     private fun folder(pack: Pack) = File(root, pack.name)
 
@@ -109,11 +129,19 @@ class ModelStore(
 
     fun usage(pack: Pack): Long = folder(pack).walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
+    fun downloaded(pack: Pack) = catalog[pack].sumOf { part ->
+        File(partial(pack), part.path).length().coerceAtMost(part.bytes)
+    }
+
+    fun discard(pack: Pack) {
+        if (!partial(pack).deleteRecursively()) throw IOException("Cannot remove download")
+    }
+
     fun <T> open(pack: Pack, load: (File) -> T): T = synchronized(slots.getValue(pack)) {
         val dir = folder(pack)
         try {
             for (part in catalog[pack]) {
-                File(dir, part.path).inputStream().use { it.checkedCopy(part) }
+                File(dir, part.path).inputStream().use { it.verify(part) }
             }
         } catch (e: IOException) {
             slots.getValue(pack).damaged = true
@@ -129,66 +157,67 @@ class ModelStore(
         slots.getValue(pack).damaged = false
     }
 
-    fun install(pack: Pack, input: InputStream, progress: (Int) -> Unit = {}) =
-        synchronized(slots.getValue(pack)) { publish(pack, input, progress) }
-
-    private fun publish(pack: Pack, input: InputStream, progress: (Int) -> Unit) {
-        val bytes = catalog.size(pack)
-        if (available() < bytes + 16L * 1024 * 1024) throw NoSpace()
-        val tmp = stage(pack)
-        tmp.deleteRecursively()
-        if (!tmp.mkdir()) throw IOException("Cannot create import directory")
-        var done = 0L
-        var last = -1
-        fun write(part: Part, source: InputStream) {
-            val file = File(tmp, part.path)
-            file.parentFile!!.mkdirs()
-            file.outputStream().use { output ->
-                source.checkedCopy(part, output) {
-                    val percent = ((done + it) * 100 / bytes).toInt()
-                    if (percent != last) {
-                        progress(percent)
-                        last = percent
-                    }
-                }
-                output.fd.sync()
-            }
-            done += part.bytes
+    // Only ModelJobs writes the private partial folder. Existing models can
+    // still be opened while the network is slow or an update is paused.
+    internal fun download(
+        pack: Pack,
+        source: ModelSource,
+        cancelled: () -> Boolean = { false },
+        progress: (bytes: Long, verifying: Boolean) -> Unit = { _, _ -> },
+    ) {
+        require(pack in Pack.featured)
+        val tmp = partial(pack)
+        val parts = catalog[pack].associateBy { it.path }
+        for (file in tmp.walkTopDown().filter { it.isFile }) {
+            val part = parts[file.relativeTo(tmp).invariantSeparatorsPath]
+            if ((part == null || file.length() > part.bytes) && !file.delete()) throw BadModel()
         }
-        try {
-            if (pack.isWhisper) {
-                write(catalog[pack].single(), input)
-            } else {
-                val pending = catalog[pack].associateBy { it.path }.toMutableMap()
-                val dirs = pending.keys.filter { '/' in it }.map { it.substringBefore('/') + "/" }.toMutableSet()
-                ZipInputStream(ArchiveInput(input, bytes + bytes / 50 + 1048576).buffered()).use { zip ->
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        if (entry.isDirectory && dirs.remove(entry.name)) {
-                            if (zip.read() != -1) throw BadModel()
-                            continue
-                        }
-                        // Paths come exclusively from the trusted packaged catalogue.
-                        val part = pending.remove(entry.name) ?: throw BadModel()
-                        if (entry.size >= 0 && entry.size != part.bytes) throw BadModel()
-                        write(part, zip)
+        val total = catalog.size(pack)
+        val margin = 16L * 1024 * 1024
+        var saved = downloaded(pack)
+        if (available() < total - saved + margin) throw NoSpace()
+        fun checkActive() {
+            if (cancelled()) throw InterruptedIOException()
+        }
+        for (part in parts.values) {
+            checkActive()
+            val file = File(tmp, part.path)
+            val offset = file.length()
+            try {
+                if (offset < part.bytes) {
+                    file.parentFile!!.mkdirs()
+                    progress(saved, false)
+                    val before = saved - offset
+                    savePart(source.open(pack, part, offset), file, part, offset, ::checkActive) {
+                        saved = before + it
+                        progress(saved, false)
                     }
                 }
-                if (pending.isNotEmpty()) throw BadModel()
-            }
-            val target = folder(pack)
-            val old = backup(pack)
-            if (target.exists()) move(target, old)
-            try {
-                move(tmp, target)
-            } catch (e: IOException) {
-                if (old.exists()) move(old, target)
+                checkActive()
+                progress(saved, true)
+                file.inputStream().use { it.verify(part, ::checkActive) }
+            } catch (e: BadModel) {
+                file.delete()
                 throw e
             }
-            slots.getValue(pack).damaged = false
-            old.deleteRecursively()
-        } finally {
-            tmp.deleteRecursively()
         }
+        synchronized(slots.getValue(pack)) {
+            checkActive()
+            activate(pack, tmp)
+        }
+    }
+
+    private fun activate(pack: Pack, tmp: File) {
+        val target = folder(pack)
+        val old = backup(pack)
+        if (target.exists()) move(target, old)
+        try {
+            move(tmp, target)
+        } catch (e: IOException) {
+            if (old.exists()) move(old, target)
+            throw e
+        }
+        slots.getValue(pack).damaged = false
+        old.deleteRecursively()
     }
 }

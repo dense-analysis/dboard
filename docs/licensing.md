@@ -30,26 +30,27 @@ local development key is unsuitable for a public release.
 ## Optional, independently installed models
 
 Weights stay outside the application build, source, APK and public
-release. [Preparing a pack](features/model-management.md) checks the
-published file bytes. Users obtain the weights from the model publisher.
-Review the terms for the selected revision. Preparing a local copy does
-not grant permission to relicense or redistribute it.
+release. [Downloading a model](features/model-management.md) checks
+the bytes against the signed catalogue. Users obtain weights from
+the publisher. Check the terms of the selected revision before any
+redistribution.
 
 - The [FUTO Swipe Model][model] uses the FUTO Model Weights License
   1.0. Its [terms] distinguish inference code, datasets and weights.
   Retain the visible “Powered by FUTO Swipe technology” attribution.
-  Use the model name in published measurements. The licence also
+  The download prompt offers the bundled terms from the pinned
+  revision in FUTO Model Weights.txt. Use the model name in published
+  measurements. The licence also
   contains conditions for derivative models and trademarks.
 - Both NVIDIA Parakeet exports are marked CC BY 4.0. Retain the
   creator, converter, licence and source links and identify changes
-  if redistributing. DBoard does not modify the imported weights.
+  if redistributing. DBoard does not modify the downloaded weights.
 - [OpenAI Whisper][whisper] and [the GGML conversion][ggml] specify
   MIT. Retain copyright and licence text if distributing weights.
 
 The generator scripts do not collect or submit any keyboard input.
-The workstation's network connection is used only for explicitly
-requested build dependencies and model preparation. DBoard has no
-network permission.
+DBoard contacts the listed model host after a user confirms a
+download or resume. See [privacy](privacy.md).
 
 [asf]: https://www.apache.org/licenses/GPL-compatibility.html
 [gpl]: https://spdx.org/licenses/GPL-3.0-only.html

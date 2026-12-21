@@ -1,58 +1,78 @@
-# Local model files
+# Local models
 
-ModelStore.kt stages imports in a private folder and verifies the
-length and SHA-256 of each file against assets/catalog.tsv. A directory
-rename publishes a complete model. Startup discards incomplete imports
-and restores a previous directory if publication was interrupted.
-Opening a model verifies the hashes again before native parsing.
+## Download in DBoard
 
-A model ZIP must contain exactly the files named by the catalogue.
-Unexpected members, embedded libraries, duplicate paths and excessive
-output fail validation. Extraction uses names from the application.
-Whisper accepts individual supported GGML files. Allow free space for
-the new copy plus 16 MiB. Re-import to recover a damaged model.
+Open **DBoard → Local models**. No
+account, computer, separate browser or file picker is needed. Choose
+the packs you want. Ordinary typing works without any of them.
 
-## Preparation on a separate computer
+[Model list](../images/models.png) ·
+[Progress and pause](../images/model-progress.png) ·
+[Ready offline](../images/models-ready.png)
 
-The optional Gradle task below fetches separately licensed weights on
-the development computer. No model is included in the application.
-Review the weight licence before selecting a pack.
+| Download | Approximate size | Purpose |
+| --- | ---: | --- |
+| English swipe | 10 MB | Swipe and word context |
+| Parakeet Ultra | 668 MB | Recommended dictation |
+| Whisper small.en | 488 MB | Alternative English dictation |
 
-    ./gradlew prepareModel -Pmodel=SWIPE
+Only one voice model is needed. In [host tests](../benchmarks.md)
+Ultra had the lowest error rate on the sampled clean audio and
+meeting speech. Small.en did better than the smaller Whisper models
+on the noisy meeting but ran more slowly. Results vary by device.
+Existing installations of earlier models remain selectable.
 
-Choose SWIPE, PARAKEET, ULTRA, TINY, BASE or SMALL. Copy the file from
-build/models to the phone. To use files already downloaded, add
-`-Pfrom=/path/to/files` with paths matching the catalogue. Do not
-redistribute these packs as part of the GPL source.
+1. Tap Download next to the model. Review the size and source. For
+   English swipe you can read the FUTO terms before confirming.
+2. Confirm Download. The transfer can use mobile data. Keep this page
+   open. It shows progress and checks each file before activation.
+3. To stop, tap Pause download or leave this page. Resume keeps
+   completed files and requests the missing bytes. If a server ignores
+   the range request, that file restarts. Discard download frees the
+   space. After a process restart, return here and tap Resume.
+4. Tap an installed entry to verify or remove it. Select Use for voice
+   input to override Automatic. The first installed voice engine works
+   immediately. Swipe can be toggled under Typing.
+
+### Recovery
+
+Free the listed storage plus 16 MiB. A partial file counts towards
+the total. Check connectivity if an operation stalls. If Android
+cannot verify the HTTPS connection, check the clock and try another
+network. Retry with the same button. An invalid file is rejected and
+must be fetched again. If the provider removes the pinned version, an
+updated catalogue and APK are needed. No alternate mirror is selected.
+See [privacy](../privacy.md) for request details. When changing phones,
+install the packs again on the new device.
+
+## How verification works
+
+HuggingFace.kt sets the model locations for DBoard. The
+public HTTPS addresses use the immutable revisions in the
+[licence register](../technical/dependency-licences.md). Redirects
+are checked against allowed Hugging Face hosts. Android validates
+TLS. ModelJobs owns the transfer across rotations. ModelStore keeps
+partial files in private, backup-excluded storage. It bounds writes,
+checks the length and SHA-256 of every file, including previously saved
+data, and publishes only the complete pack. A partial model is never
+passed to the native decoder. See [tests](../testing.md).
+
+Each model opens only after another full hash check. The inventory
+initially checks sizes for speed. If verification fails, remove
+the damaged model and download it again. The update keeps existing
+models until a replacement passes verification. Startup recovers
+interrupted publications and clears obsolete staging files. Locks
+are per pack so a speech transfer cannot delay opening swipe.
+
+## Model sources and licences
 
 - [FUTO Swipe Model][swipe] uses a separate [weights licence][terms].
   With this pack installed, swipe is powered by FUTO Swipe technology.
 - [Parakeet v3][v3] and [Ultra][ultra] exports use CC BY 4.0.
 - [Whisper models][ggml] are English tiny, base and small GGML files.
 
-Open DBoard → Local models. Choose Import model under the relevant
-name. Select the local file with Android’s document picker. Wait for
-verification. Verify installation rechecks every file. Replace model
-keeps the original until publication. Remove model deletes the private
-copy. A system picker or process interruption can require a retry.
-Switch engines under Voice input. Storage figures show uncompressed
-files. No broad file access permission is required.
-
 [swipe]: https://huggingface.co/futo-org/futo-swipe
 [terms]: https://huggingface.co/futo-org/futo-swipe/blob/main/LICENSE.md
 [v3]: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 [ultra]: https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx
 [ggml]: https://huggingface.co/ggerganov/whisper.cpp
-
-Android 11's system picker successfully installed SWIPE.zip and
-ggml-tiny.en.bin in the emulator. The pack card shows required space
-even when the pack is absent. The total at the top counts existing
-files. The quick inventory checks lengths first. Verification marks
-damaged files unavailable for this process until repaired. Every
-fresh load still checks the full hash. Use Remove model to clear an
-incomplete installation.
-
-The import caps the compressed stream at expected bytes plus 2%
-and 1 MiB, in addition to checking the exact uncompressed file sizes.
-Locks are per pack. A slow speech import cannot delay opening a
-different, installed swipe pack. ModelStoreTest exercises this race.

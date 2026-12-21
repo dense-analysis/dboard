@@ -12,6 +12,14 @@ Debug builds are signed with a local debug key. Find the APK at
 build/outputs/apk/debug/DBoard-debug.apk. The default release build
 is unsigned. Keep release keys outside the repository.
 
+## Application permissions
+
+Debug and release include the same in-app downloader. Both builds
+check that the merged manifest and APK request exactly INTERNET and
+RECORD_AUDIO. The release also requires standard Android certificate
+trust. There is no build flag for model setup. See [privacy](privacy.md)
+and [testing](testing.md) before installing.
+
 ## Native language tests
 
 On Linux install CMake, Ninja, a C++17 compiler and zlib development

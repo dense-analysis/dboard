@@ -1,81 +1,107 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.models
 
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.format.Formatter
 import org.dboard.DBoardApp
-import java.io.IOException
-import java.io.InterruptedIOException
-import java.util.zip.ZipException
+import java.util.concurrent.Executors
 
-data class Storage(val bytes: Long, val expected: Long, val installed: Boolean)
+data class Storage(val bytes: Long, val expected: Long, val installed: Boolean, val downloaded: Long)
 
-/** Process-scoped work survives activity recreation. Results never include provider paths. */
+/** Process-scoped work survives activity recreation. */
 class ModelJobs(private val app: DBoardApp) {
     private val main = Handler(Looper.getMainLooper())
     private val listeners = mutableSetOf<() -> Unit>()
+    // A transfer must not delay the IME's emoji or dictionary work.
+    private val transfers = Executors.newSingleThreadExecutor()
     var running: Pack? = null
         private set
     var message = ""
         private set
+    var percent: Int? = null
+        private set
     @Volatile private var cancelled = false
-    var canCancel = false
+    var canPause = false
         private set
 
-    fun cancel() { if (canCancel) cancelled = true }
+    fun pause() {
+        if (!canPause) return
+        cancelled = true
+        canPause = false
+        message = "Pausing download…"
+        changed()
+    }
 
     fun observe(listener: () -> Unit) { listeners.add(listener) }
     fun removeObserver(listener: () -> Unit) { listeners.remove(listener) }
     private fun changed() { listeners.toList().forEach { it() } }
 
-    fun install(pack: Pack, source: Uri) = run(pack, "Importing", "Installed") {
-        if (source.scheme != "content") throw BadModel()
-        val stream = app.contentResolver.openInputStream(source) ?: throw IOException()
-        stream.use {
-            app.models.install(pack, it) { percent ->
-                if (cancelled) throw InterruptedIOException()
-                main.post {
-                    message = "Verifying ${pack.title} · $percent%"
-                    changed()
+    private fun report(progress: Int, label: String) {
+        main.post {
+            if (!cancelled) {
+                percent = progress
+                message = label
+                changed()
+            }
+        }
+    }
+
+    fun download(pack: Pack) {
+        if (pack !in Pack.featured) return
+        run(pack, "Connecting for", "Ready offline", download = true) {
+            val total = app.models.catalog.size(pack)
+            val size = Formatter.formatShortFileSize(app, total)
+            var last = -1
+            var checking = false
+            app.models.download(pack, HuggingFace, { cancelled }) { saved, verifying ->
+                val progress = (saved * 100 / total).toInt()
+                if (last != progress || checking != verifying) {
+                    last = progress
+                    checking = verifying
+                    val label = if (checking) "Checking SHA-256" else "Downloading"
+                    val done = Formatter.formatShortFileSize(app, saved)
+                    report(progress, "$label · ${pack.title}\n$done of $size · $progress%")
                 }
             }
         }
     }
 
+    fun discard(pack: Pack) = run(pack, "Discarding", "Download discarded") { app.models.discard(pack) }
     fun remove(pack: Pack) = run(pack, "Removing", "Removed") { app.models.remove(pack) }
     fun verify(pack: Pack) = run(pack, "Checking", "Verified") { app.models.open(pack) {} }
 
-    private fun run(pack: Pack, status: String, success: String, work: () -> Unit) {
+    private fun run(
+        pack: Pack, status: String, success: String,
+        download: Boolean = false, work: () -> Unit,
+    ) {
         if (running != null) return
         running = pack
-        canCancel = status == "Importing"
+        canPause = download
         cancelled = false
         message = "$status ${pack.title}…"
         changed()
-        app.modelWorker.execute {
+        transfers.execute {
             val result = try {
                 work()
                 "$success · ${pack.title}"
             } catch (_: NoSpace) {
                 "Not enough storage. Free space and try again."
             } catch (_: BadModel) {
-                "Files do not match ${pack.title}. Check the version and import again."
-            } catch (_: ZipException) {
-                "Invalid or damaged archive."
-            } catch (_: InterruptedIOException) {
-                "Import cancelled."
-            } catch (_: SecurityException) {
-                "File unavailable. Select a local copy."
+                "Verification failed for ${pack.title}. The file was rejected. Try again."
             } catch (_: OutOfMemoryError) {
-                "Not enough memory to import."
-            } catch (_: Exception) {
-                "File operation failed. Check free space and try again."
+                "Not enough memory. Close other apps and try again."
+            } catch (error: Exception) {
+                when {
+                    cancelled -> "Download paused · ${pack.title}. Resume when ready."
+                    download -> HuggingFace.failure(error)
+                    else -> "File operation failed. Check the file and free space, then try again."
+                }
             }
-            app.inspectModels()
-            main.post {
+            app.inspectModels {
                 running = null
-                canCancel = false
+                canPause = false
+                percent = null
                 message = result
                 changed()
             }

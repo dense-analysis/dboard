@@ -6,7 +6,7 @@
   remove them. Slide back to zero to cancel. A subsequent backspace
   can restore the deleted text.
 - Slide through letters for [swipe typing](swipe-typing.md) after
-  importing its model. Pause on one key for alternative characters.
+  downloading its model. Pause on one key for alternative characters.
   An interrupted touch discards its unfinished action.
 
 Selection and word deletion need an editor that supplies surrounding

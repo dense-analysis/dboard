@@ -1,5 +1,27 @@
 # Testing
 
+## Single APK in 0.1.2
+
+Debug and release include the same downloader. On 21 December 2026
+the default build passed both APK audits and 77 JVM tests, including
+all three network downloads and the host speech checks with real
+models. Only the opt-in speech benchmark was skipped. Debug lint
+reported zero errors and seven warnings about available dependency
+versions, storage estimation and the launcher icon.
+
+    ./gradlew --offline :assembleDebug :assembleDebugAndroidTest \
+        :assembleRelease :testDebugUnitTest :lintDebug \
+        -PtestModels=.ignored/downloads -PverifyDownloads=all
+
+Both APKs contained the model host and no document picker action.
+The signed release passed signature and alignment checks. Updating
+from 0.1.1 without internet access to 0.1.2 on Android 11 kept DBoard
+selected. Local models listed all four existing installations, with
+Whisper small.en still selected. Android granted INTERNET on update.
+The only other requested permission was RECORD_AUDIO.
+
+## General checks
+
 See [building](building.md) for the required SDK and native toolchains.
 
     ./gradlew testDebugUnitTest assembleDebug assembleRelease lint
@@ -18,13 +40,13 @@ Verify permissions on each APK with the installed SDK.
 
 The wrapper, Android Gradle plugin, debug, unsigned release, JVM tests
 and lint were exercised during migration. The manifest gate caught
-network permissions in a trial ONNX AAR. With ONNX Runtime 1.28.0
-and voice input enabled the only allowed application permission is
-RECORD_AUDIO. The Android runner APK has its own permissions. Inspect
+network permissions in a trial ONNX AAR. DBoard requires exactly
+INTERNET and RECORD_AUDIO in both debug and release builds.
+The Android runner APK has its own permissions. Inspect
 the installable keyboard separately.
 
-The Kotlin tests cover URL examples and archive validation, unexpected
-paths, expansion limits, corruption, storage and recovery. Host native
+The Kotlin tests cover URL examples, pinned downloads, partial files,
+corruption, storage and recovery. Host native
 tests exercise GB and US dictionary data. Use the [benchmarks](benchmarks.md)
 instructions to run optional tests against real model files.
 
@@ -73,7 +95,7 @@ the fix. Recheck the corrected Android input path with the fixture.
 ## Instrumentation with a real model
 
 Use a dedicated test profile. Install both debug APKs and follow
-[the import procedure](features/model-management.md) for SWIPE.zip.
+[the download procedure](features/model-management.md) for English swipe.
 Do this after any Gradle connected tests, which can uninstall the target.
 
     ./gradlew :assembleDebug :assembleDebugAndroidTest
@@ -103,9 +125,9 @@ the same two installed APKs as the swipe test. For example, run
 
     runner=androidx.test.runner.AndroidJUnitRunner
     adb shell am instrument -w -r -e class org.dboard.DictationTest \
-        -e speech TINY org.dboard.test/$runner
+        -e speech ULTRA org.dboard.test/$runner
 
-Substitute BASE, SMALL, PARAKEET or ULTRA. This uses a test-only
+Substitute SMALL to test Whisper small.en. This uses a test-only
 LibriSpeech clip with the real detector, windowing, model validation,
 JNI, inference, UI dispatch and stop-on-silence logic. The test checks
 one completion, a draft, microphone-source release and recognition of
@@ -113,7 +135,7 @@ at least three of five expected words. Its elapsed times include
 emulation overhead. The separate microphone permission flow uses
 live Android AudioRecord. No PCM enters the release APK.
 
-On API 30 the system document picker imported Whisper tiny.en.
+An earlier API 30 run used Whisper tiny.en.
 An initial denial revealed that Android returned to DBoard settings.
 The permission activity now has no task affinity. Granting permission
 returned to the test editor, another mic tap displayed Listening,
@@ -122,7 +144,7 @@ The emulator has no live microphone. [Recording panel](images/voice.png).
 
 ModelStoreTest now covers an interrupted replacement, detecting
 same-length corruption after verification and opening swipe while
-speech import is held in progress. The latter two tests failed with
+a speech transfer is in progress. The latter two tests failed with
 the original size-only inventory and global lock. Both now pass.
 OnnxModelsTest verifies graph names, types and shapes against both
 actual INT8 exports with -PtestModels set to the benchmark model root.
@@ -151,7 +173,7 @@ sharing links and 1,200 seeded repeated-field and idempotence cases.
 Use only a dedicated test device or profile with DBoard selected.
 These tests replace the system clipboard, inject touches and switch
 editor flags. They require the English layout, automatic case and
-correction on, and an imported English swipe model for gesture replay.
+correction on, and an installed English swipe model for gesture replay.
 
     ./gradlew :fixture:assembleDebug :fixture:assembleDebugAndroidTest
     adb install -r -t fixture/build/outputs/apk/debug/*.apk
@@ -215,3 +237,126 @@ packaging. Its instrumentation exit reflects a deliberate force-stop.
 The emulator has no live microphone. Host results for the engines
 do not verify end-to-end recording and insertion on a phone.
 See [alpha limits](checklist.md#v01-alpha).
+
+## 0.1.1 candidate
+
+The Android 11 software emulator ran all four KeyboardViewTest cases
+successfully with matching debug app and test APKs. The test exercises
+five portrait and landscape screens, height limits, hit centres, long
+clipboard lists, overlapping taps, cancellation, batched gesture
+samples and accessibility commands. The initial run mixed a release
+app with Kotlin debug test method names. It also assumed a detached
+view's node would have fields populated by a window. Use matching APKs
+and explicitly initialise the action list for the unattached grid.
+These checks do not replace TalkBack or feedback from a phone.
+
+    ./gradlew :testDebugUnitTest --tests '*VoiceTest*' \
+        -PtestModels=.ignored/downloads
+
+All ten voice tests passed on the Linux host. Use the catalogue layout
+with both Parakeet models and whisper/ggml-small.en.bin plus the host
+audio library. VoiceTest reuses the Android LibriSpeech clip through
+the real VAD, recording queue and decoder, then checks one final
+delivery for each engine. Another case repeats the clip with a
+counting decoder to verify model state at cuts. No live microphone
+participates in these tests.
+
+The existing KeyboardTest.swipeFromRecordedTrajectory passed against
+the 0.1.1 debug IME on Android 11 with the imported swipe pack. The
+separate editor received “The” and backspace cleared it. This single
+regression replay measures neither phone speed nor recognition rates.
+
+TypingTest reproduced stale suggestion removal, prediction case after
+Shift and spacing after consecutive punctuation. All three initially
+failed. After the fixes all 22 editing tests passed, including a new
+case for prediction and correction positions in the suggestion strip.
+
+On the same emulator, system night mode changed the visible keyboard.
+Keyboard → Theme → Dark with Android light and Light with Android dark
+both changed the settings palette. Follow system restored the dark
+palette. The symbols pages, emoji insertion, landscape keyboard and
+settings at 1.65 font scale were also inspected. LinksTest reproduced
+the signed fragment regression before the fix and passed afterwards.
+
+### Download checks
+
+The following host check makes explicit external HTTPS requests. The
+Gradle offline option governs build dependencies only. Omit
+verifyDownloads for network-free tests. Choose SWIPE, ULTRA, SMALL
+or all. Allow about 1.17 GB of data for all.
+
+    ./gradlew --offline -PverifyDownloads=all \
+        :testDebugUnitTest --tests '*ModelHttpTest*'
+
+On 21 December 2026 all four initial tests passed. The downloader
+verified and reopened 10,436,156 bytes of English swipe, 667,868,786
+bytes of Parakeet Ultra and 487,614,201 bytes of Whisper small.en.
+All 13 pinned files passed. Separate small range requests returned
+HTTP 206 on every file. The current suite checks redirects, range
+headers and agreement with the documented revisions.
+
+A follow-up run with SWIPE passed all five HTTP tests, including
+failure messages that hide URL details. It interrupted the first
+file, resumed at byte 141,686 and rechecked the whole pack.
+
+All ten ModelStoreTest cases passed. Checks include stopping before
+publication, retry after process recreation, ignored ranges, damaged
+saved parts, overlong files, storage limits and retaining an installed
+copy after a failed replacement.
+
+In the main JVM run, 76 tests passed with local integration models
+enabled. The benchmark and live download tests were skipped in that
+run. The latter was run explicitly as described above. The final
+focused rerun passed 10 storage and 5 HTTP tests. Debug lint finished
+with zero errors and six warnings about dependency versions and the
+storage estimate. Retrying serially resolved a stale filesystem
+handle in a third-party example directory.
+
+### Emulator network
+
+The x86-64 Android 11 emulator could not reach the model host with
+its normal settings in this sandbox. No model was published. For
+the transfer test only, a local Gradle init script overlaid a debug
+network configuration for the sandbox proxy CA. The emulator was
+configured to use the sandbox proxy. This overlay is outside the
+project sources. It does not disable certificate or hostname checks.
+The release gate rejects a custom TLS configuration.
+
+The debug test installed English swipe from scratch. The screen
+showed progress, then Ready offline. Pausing Parakeet Ultra preserved
+29 MB. After force-stopping DBoard the app offered Resume with the
+saved size. The transfer continued past that point. Changing the
+system from dark to light during the transfer rebuilt the screen
+and retained progress. Ultra passed verification and became active
+for voice input automatically. Whisper small.en downloaded and
+verified on the same emulator. Automatic mode continued using Ultra.
+These checks used the debug overlay before the final file-copy
+extraction and error message updates. The host reran the affected
+storage and HTTP tests after those changes. A public-host test on
+a phone with normal Android TLS remains open.
+
+After the download checks, the emulator returned to the original
+proxy settings and the standard debug APK replaced the test build.
+Four focused instrumentation cases passed. KeyboardViewTest applied
+Light, Dark and Follow system with Android configured for day and
+night. IntegrationTest checked the installed permissions, real
+InputConnection edits and sensitive clip filtering.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    kb=org.dboard.KeyboardViewTest
+    it=org.dboard.IntegrationTest
+    checks="$kb#keyboardThemeFollowsSystemAndCanBeOverridden"
+    checks="$checks,$it#packagedPermissions,$it#actualInputConnection"
+    checks="$checks,$it#clipboardFormatAndSensitivity"
+    adb shell am instrument -w -e class "$checks" org.dboard.test/$runner
+
+### Historical 0.1.1 candidates
+
+The 0.1.1 upgrade checks on Android 11 verified preservation of the
+selected speech model. The two-package setup was retired in 0.1.2.
+Tapping H, I and space on 0.1.1 entered “Hi” in the separate Android
+editor and displayed next-word suggestions.
+
+Physical ARM64 testing is still needed for microphone quality, speed,
+memory limits and the unmodified signed build's HTTPS connection on
+a regular network. The emulator's audio input is unavailable.

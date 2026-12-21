@@ -12,6 +12,8 @@ plugins {
     kotlin("android") version "2.1.20"
 }
 
+val expectedPermissions = listOf("android.permission.INTERNET", "android.permission.RECORD_AUDIO")
+
 android {
     namespace = "org.dboard"
     compileSdk = 35
@@ -22,8 +24,8 @@ android {
         applicationId = "org.dboard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.1.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             cmake {
@@ -53,6 +55,7 @@ android {
         it.workingDir = projectDir
         it.systemProperty("java.library.path", file("build/host").absolutePath)
         it.systemProperty("dboard.models", providers.gradleProperty("testModels").orNull.orEmpty())
+        it.systemProperty("dboard.verifyDownloads", providers.gradleProperty("verifyDownloads").orNull.orEmpty())
         it.systemProperty("dboard.speech", providers.gradleProperty("speechData").orNull.orEmpty())
         it.systemProperty("dboard.meeting", providers.gradleProperty("meeting").orNull.orEmpty())
         it.systemProperty("dboard.engine", providers.gradleProperty("engine").orNull.orEmpty())
@@ -98,11 +101,14 @@ fun checkManifest(file: File, release: Boolean) {
         return List(nodes.length) { nodes.item(it) as Element }
     }
     val permissions = elements("*").filter { it.tagName.startsWith("uses-permission") }
-    check(permissions.map { it.android("name") } == listOf("android.permission.RECORD_AUDIO"))
+    check(permissions.map { it.android("name") }.sorted() == expectedPermissions)
     val app = elements("application").single()
     check(app.android("allowBackup") == "false" && app.android("fullBackupContent") == "false")
     check(app.android("dataExtractionRules") == "@xml/no_backup" && app.android("usesCleartextTraffic") == "false")
-    if (release) check(app.android("debuggable") != "true")
+    if (release) {
+        check(app.android("debuggable") != "true")
+        check(app.android("networkSecurityConfig").isEmpty()) { "Release must use system certificate trust" }
+    }
     val ime = elements("service").single()
     check(ime.android("name") == "org.dboard.Board" && ime.android("exported") == "true")
     check(ime.android("permission") == "android.permission.BIND_INPUT_METHOD")
@@ -130,6 +136,7 @@ androidComponents.onVariants { variant ->
     val runtime = configurations.named("${variant.name}RuntimeClasspath")
     val checksums = file("gradle/runtime.sha256")
     val privacyCheck = tasks.register("check${name}Privacy") {
+        inputs.property("permissions", expectedPermissions)
         inputs.file(merged)
         inputs.file(checksums)
         inputs.files(runtime)
@@ -147,6 +154,7 @@ androidComponents.onVariants { variant ->
     val dictionaries = layout.projectDirectory.dir("src/main/assets/dictionaries")
     val sdk = androidComponents.sdkComponents.sdkDirectory
     val audit = tasks.register("audit${name}Apk") {
+        inputs.property("permissions", expectedPermissions)
         inputs.dir(apks)
         inputs.dir(dictionaries)
         doLast {
@@ -165,7 +173,7 @@ androidComponents.onVariants { variant ->
                 runTool("zipalign", "-c", "-P", "16", "4")
                 val output = runTool("aapt", "dump", "permissions")
                 val permissions = output.lines().filter { it.startsWith("uses-permission") }
-                check(permissions == listOf("uses-permission: name='android.permission.RECORD_AUDIO'")) {
+                check(permissions.sorted() == expectedPermissions.map { "uses-permission: name='$it'" }) {
                     "Unexpected permissions $permissions"
                 }
                 ZipFile(apk).use { archive ->
@@ -194,5 +202,3 @@ androidComponents.onVariants { variant ->
         dependsOn(audit)
     }
 }
-
-apply(from = "gradle/models.gradle.kts")

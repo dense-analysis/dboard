@@ -5,10 +5,15 @@ the cursor. Tap an alternative above the keys to replace that word or
 press backspace to remove it. Swipe the next word without pressing
 space. A following comma or full stop attaches to the previous word.
 
-Swipe typing is enabled by default under Typing. [Import the English
+Swipe typing is enabled by default under Typing. [Install the English
 pack](model-management.md) once. Until then a swipe offers setup and
 ordinary taps work normally. With the pack, recognition is powered by
-FUTO Swipe technology. No microphone or network permission is needed.
+FUTO Swipe technology. Recognition runs offline without the microphone.
+
+The first gesture may show “Opening swipe model…” while the pack
+is verified. If several gestures are outstanding, a following tap
+gives them a shared 350 ms to resolve. Expired gestures are skipped
+so typing can resume. The dictionary can still respond during loading.
 
 Both English layouts use the FUTO Swipe Model with local dictionary
 constraints and up to eight preceding words. Add unusual spellings to
