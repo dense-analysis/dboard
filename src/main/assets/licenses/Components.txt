@@ -1,4 +1,4 @@
-DBoard 0.1.0
+DBoard 0.1.0 by Dense Analysis
 GPL-3.0-only, no warranty. See GPL-3.0.txt.
 
 FUTO standalone Swipe library 0.5.2 (GPLv3)

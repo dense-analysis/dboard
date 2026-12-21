@@ -1,7 +1,8 @@
 # Licensing and distribution
 
-DBoard is distributed under [GNU GPL version 3](../LICENSE) only,
-without warranty. Original icons, styling, code and independent link
+DBoard is a project by Dense Analysis. It is distributed under
+[GNU GPL version 3](../LICENSE) only, without warranty. Original icons,
+styling, code and independent link
 predicates are part of DBoard. [Notices](../THIRD_PARTY_NOTICES.md)
 and the [register](technical/dependency-licences.md) cover upstream
 material. Several elements are aggregated data files with their own

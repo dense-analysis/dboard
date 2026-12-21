@@ -310,7 +310,7 @@ class Settings : Activity() {
     }
 
     private fun about() = with(ui) {
-        note("DBoard 0.1.0 · GPLv3\nAn offline keyboard with no network permission. " +
+        note("DBoard 0.1.0 by Dense Analysis · GPLv3\nAn offline keyboard with no network permission. " +
             "Only dictation needs microphone access. No telemetry or backups.")
         section("Acknowledgements")
         note("Powered by FUTO Swipe technology. Swipe and speech model weights are independently licensed.")
