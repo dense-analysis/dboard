@@ -5,11 +5,15 @@ import org.dboard.models.Pack
 import java.io.File
 
 internal interface Decoder : AutoCloseable {
-    /** Start a new recording with no text or recurrent state from the previous one. */
+    /** Clear the model's context without discarding the transcript. */
     fun reset()
     fun decode(audio: FloatArray, finalSegment: Boolean = true): String
     fun cancel()
 }
+
+// On the same disjoint 12 s windows, v3 made more errors
+// with carried state. Ultra and Whisper retain context across cuts.
+internal val Pack.resetOnCut get() = this == Pack.PARAKEET
 
 internal fun loadDecoder(pack: Pack, folder: File, threads: Int = 3): Decoder = when (pack) {
     Pack.PARAKEET, Pack.ULTRA -> Parakeet(folder, threads)

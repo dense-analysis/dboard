@@ -32,7 +32,8 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
     private var words = -1L
     private var enabled = false
     private var lexicon: Lexicon? = null
-    private var decoder: CompletableFuture<Swipe?>? = null
+    @Volatile private var decoder: CompletableFuture<Swipe?>? = null
+    val openingSwipe get() = decoder?.isDone != true
     private var previousContext: List<String> = emptyList()
     private var predictions: Array<String>? = null
     @Volatile private var retry = false
@@ -96,20 +97,30 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
 
     override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) {
         val id = session.get()
+        fun complete(words: List<String>) {
+            main.post { if (id == session.get()) done(words) }
+        }
         worker.execute {
             if (id != session.get()) return@execute
-            val result = safely {
-                val engine = decoder?.get()
-                if (id != session.get()) return@execute
-                lexicon?.let { engine?.recognize(it, personal, path, history) }
-            }.orEmpty()
-            main.post { if (id == session.get()) done(result) }
+            val opening = decoder ?: return@execute complete(emptyList())
+            // Free the dictionary queue until the pack is ready. A deferred
+            // callback may run after releaseDecoder has closed this handle.
+            opening.whenCompleteAsync({ engine, _ ->
+                if (id != session.get()) return@whenCompleteAsync
+                if (opening !== decoder || engine == null) {
+                    complete(emptyList())
+                } else {
+                    complete(safely { lexicon?.let { engine.recognize(it, personal, path, history) } }.orEmpty())
+                }
+            }, worker)
         }
     }
 
+    fun cancelSwipe() { session.incrementAndGet() }
+
     fun cancel() {
         request.incrementAndGet()
-        session.incrementAndGet()
+        cancelSwipe()
         worker.execute(::forgetContext)
     }
 

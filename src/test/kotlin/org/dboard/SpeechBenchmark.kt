@@ -219,7 +219,7 @@ class SpeechBenchmark {
 
     private fun transcribe(
         decoder: Decoder, chunks: List<FloatArray>, stats: Stats,
-        windowSeconds: Int = 12, reset: Boolean = false, previews: Boolean = true,
+        windowSeconds: Int = 12, reset: Boolean = Pack.valueOf(selected).resetOnCut, previews: Boolean = true,
     ): String {
         val start = System.nanoTime()
         var first = -1.0

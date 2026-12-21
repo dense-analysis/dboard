@@ -129,8 +129,10 @@ class KeyboardViewTest {
         board.arrange()
         grid.case(true, false)
         val e = grid.tiles.first { it.key.label == "e" }
+        // Unattached views have no window to populate the default node fields.
+        assertEquals(Button::class.java.name, e.accessibilityClassName)
         val node = e.createAccessibilityNodeInfo()
-        assertEquals(Button::class.java.name, node.className)
+        e.onInitializeAccessibilityNodeInfo(node)
         val accent = node.actionList.first { it.label == "Type É" }
         assertTrue(e.performAccessibilityAction(accent.id, null))
         assertTrue(grid.tiles.first { it.key.action == Action.SHIFT }.performAccessibilityAction(R.id.lock_shift, null))

@@ -134,7 +134,7 @@ internal class Dictation(
                                 emit { level(volume) }
                             }
                             val segment = parts.append(frame, vad.speech(frame))
-                            if (segment != null) enqueue(segment, true, parts.atPause)
+                            if (segment != null) enqueue(segment, true, parts.atPause || pack.resetOnCut)
                             if (parts.shouldStop) break
                             if (engine != null && pending.get() == 0) {
                                 parts.preview()?.let { enqueue(it, false, false) }
@@ -235,7 +235,7 @@ internal class Dictation(
             } catch (_: OutOfMemoryError) {
                 fail("Not enough memory. Try a smaller model.")
             } catch (_: BadModel) {
-                fail("Model damaged. Import it again.")
+                fail("Model damaged. Check Local models.")
             } catch (_: LinkageError) {
                 fail("Recognition library unavailable.")
             } catch (_: Exception) {

@@ -2,28 +2,33 @@
 package org.dboard.editor
 
 /** A tap normally runs inline. Only work following an unfinished swipe has to wait. */
-class InputOrder(private val setTimeout: (Long, () -> Unit) -> Unit, private val stopTimer: () -> Unit) {
+class InputOrder(
+    private val setTimeout: (Long, () -> Unit) -> Unit,
+    private val stopTimer: () -> Unit,
+    private val millis: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
     private val pending = ArrayDeque<() -> Unit>()
     private var generation = 0L
     private var waiting = false
     private var expire: (() -> Unit)? = null
-    private var waitingTap = false
+    private val tapDeadlines = ArrayDeque<Long>()
 
     fun tap(edit: () -> Unit) {
         if (!waiting) {
             edit()
             return
         }
-        pending.addLast(edit)
-        if (!waitingTap) {
-            waitingTap = true
-            expire?.let { setTimeout(350, it) }
+        tapDeadlines.addLast(millis() + 350)
+        pending.addLast {
+            tapDeadlines.removeFirst()
+            edit()
         }
+        if (tapDeadlines.size == 1) expire?.let { setTimeout(350, it) }
     }
 
-    fun swipe(start: (done: () -> Unit) -> Unit, timedOut: () -> Unit) {
+    fun swipe(start: (done: () -> Unit) -> Unit, timedOut: () -> Unit, loading: Boolean = false) {
         if (waiting) {
-            pending.addLast { swipe(start, timedOut) }
+            pending.addLast { swipe(start, timedOut, loading) }
             return
         }
         waiting = true
@@ -35,7 +40,10 @@ class InputOrder(private val setTimeout: (Long, () -> Unit) -> Unit, private val
             }
         }
         expire = abort
-        setTimeout(if (waitingTap) 350 else 8000, abort)
+        // Multiple outstanding swipes must share the first delayed tap's budget.
+        val delay = tapDeadlines.firstOrNull()?.let { (it - millis()).coerceAtLeast(0) }
+            ?: if (loading) 30_000L else 8_000L
+        setTimeout(delay, abort)
         start { finish(token) }
     }
 
@@ -45,14 +53,13 @@ class InputOrder(private val setTimeout: (Long, () -> Unit) -> Unit, private val
         waiting = false
         expire = null
         while (pending.isNotEmpty() && !waiting) pending.removeFirst().invoke()
-        if (pending.isEmpty()) waitingTap = false
     }
 
     fun clear() {
         generation++
         pending.clear()
         waiting = false
-        waitingTap = false
+        tapDeadlines.clear()
         expire = null
         stopTimer()
     }

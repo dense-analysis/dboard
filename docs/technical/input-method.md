@@ -17,6 +17,13 @@ same guards. Android does not provide atomic conditional updates.
 An editor that rewrites text can invalidate a pending result. Prefer
 leaving its text intact over applying a delayed change at a new cursor.
 
+InputOrder queues edits made after an unfinished gesture. A cold
+model has up to 30 seconds to open, and a ready model gets eight
+seconds. Once a tap is pending, each previous gesture uses only the
+remaining portion of the tap's 350 ms budget. An expiry invalidates
+the gesture before replaying later work. Cursor changes invalidate
+both the ordered edits and the recogniser callback.
+
 Unit tests exercise asynchronous callbacks, correction reversal, invalid
 connections, selection replacement, cursor movement, emoji, password
 fields and incognito input. Verify lifecycle wiring with the emulator.

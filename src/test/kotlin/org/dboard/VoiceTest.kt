@@ -7,6 +7,8 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -86,6 +88,7 @@ class VoiceTest {
         val terminal = CountDownLatch(1)
         val ready = CountDownLatch(1)
         var complete = 0
+        var result = ""
         var failures = 0
         var drafts = 0
         override fun listening() = ready.countDown()
@@ -93,6 +96,7 @@ class VoiceTest {
         override fun transcribing() = Unit
         override fun draft(text: String) { drafts++ }
         override fun complete(text: String) {
+            result = text
             complete++
             terminal.countDown()
         }
@@ -117,6 +121,69 @@ class VoiceTest {
     }
 
     private fun requireNative() = assumeTrue(File("build/host/libdboard_audio.so").isFile)
+
+    private class ReferenceAudio(copies: Int) : AudioStream {
+        private val file = File("src/androidTest/assets/4446-2275-0004.f32")
+        private val data = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        private var remaining = copies
+        override fun read(frame: ShortArray): Boolean {
+            for (i in frame.indices) {
+                frame[i] = if (remaining > 0) (data.get() * 32767).toInt().toShort() else 0
+                if (remaining > 0 && !data.hasRemaining()) {
+                    remaining--
+                    data.rewind()
+                }
+            }
+            return true
+        }
+        override fun stop() = Unit
+        override fun close() = Unit
+    }
+
+    @Test fun continuousWindowsRespectEngineContextAndDeliverOnce() {
+        requireNative()
+        for (pack in listOf(Pack.PARAKEET, Pack.ULTRA, Pack.SMALL)) {
+            val events = Events()
+            val decoder = object : Decoder {
+                var count = 0
+                override fun reset() { count = 0 }
+                override fun decode(audio: FloatArray, finalSegment: Boolean): String {
+                    if (!finalSegment) return "preview"
+                    return (++count).toString()
+                }
+                override fun cancel() = Unit
+                override fun close() = Unit
+            }
+            Dictation({ decoder }, { ReferenceAudio(7) }, { it() }).use { session ->
+                session.start(pack, 2, 0, events)
+                assertTrue(events.terminal.await(4, TimeUnit.SECONDS))
+                assertEquals(1, events.complete)
+                assertEquals(pack.name, if (pack == Pack.PARAKEET) "1 1" else "1 2", events.result)
+            }
+        }
+    }
+
+    @Test fun recordedSpeechReachesFinalCallbackWithEachEngine() {
+        requireNative()
+        val root = System.getProperty("dboard.models").orEmpty()
+        assumeTrue(root.isNotEmpty())
+        for (pack in listOf(Pack.PARAKEET, Pack.ULTRA, Pack.SMALL)) {
+            val events = Events()
+            val folder = if (pack.isWhisper) "whisper" else pack.name.lowercase()
+            Dictation({
+                val path = File(root, folder)
+                if (pack.isWhisper) Whisper(path.resolve("ggml-small.en.bin"), 3)
+                else loadDecoder(pack, path)
+            }, { ReferenceAudio(1) }, { it() }).use { session ->
+                session.start(pack, 2, 0, events)
+                assertTrue(pack.name, events.terminal.await(90, TimeUnit.SECONDS))
+                assertEquals(pack.name, 1, events.complete)
+                val words = events.result.lowercase().split(Regex("[^a-z]+")).toSet()
+                val target = setOf("alexander", "did", "not", "sit", "down")
+                assertTrue(pack.name, words.intersect(target).size >= 3)
+            }
+        }
+    }
 
     @Test fun cancelWhileDecodingReleasesAndNeverCommits() {
         requireNative()

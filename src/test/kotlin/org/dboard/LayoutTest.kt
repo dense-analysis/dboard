@@ -65,4 +65,28 @@ class LayoutTest {
         complete!!()
         assertFalse(actions.contains(5))
     }
+
+    @Test fun coldModelDoesNotMultiplyTapDelay() {
+        var now = 0L
+        var delay = 0L
+        var release = {}
+        var expire = {}
+        val order = InputOrder({ ms, action -> delay = ms; expire = action }, {}, { now })
+        val actions = mutableListOf<String>()
+        order.swipe({ release = it }, { fail() }, loading = true)
+        assertEquals(30_000L, delay)
+        order.swipe({ release = it }, { actions += "timeout" })
+        order.tap { actions += "a" }
+        assertEquals(350L, delay)
+        now += 280
+        order.tap { actions += "b" }
+        release()
+        assertEquals(70L, delay)
+        expire()
+        release()
+        assertEquals(listOf("timeout", "a", "b"), actions)
+        order.swipe({ release = it }, { fail() })
+        assertEquals(8000L, delay)
+        order.clear()
+    }
 }

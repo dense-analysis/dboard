@@ -156,8 +156,10 @@ for separately licensed files. Use the published catalogue revisions.
 
 Use libsndfile1-dev and libsamplerate0-dev on Debian. MODEL_DIR has
 parakeet, ultra and whisper subdirectories with the unpacked files
-named in src/main/assets/catalog.tsv. For example, extract ULTRA.zip
-into ultra and put the three English .bin files in whisper.
+named in src/main/assets/catalog.tsv. Use the pinned revisions
+in the [register](technical/dependency-licences.md). Place Ultra's
+INT8 files and vocabulary directly in ultra with nemo128.onnx.
+Put the three English .bin files in whisper.
 
 SHA-256 checksums in the same order as the downloads above, followed
 by pcm/labels.tsv for this sample, are
@@ -176,7 +178,7 @@ model, three inference threads, ONNX Runtime 1.28.0 or whisper.cpp
 2eeeba56. Development builds and emulator shared the machine. This
 measures the application decoders with WebRTC VAD and Segments before
 the fix for fading pauses spanning a full window. No live microphone,
-Android UI, import verification or phone measurements are included.
+Android UI, model verification or phone measurements are included.
 
 Within each set, sort utterance IDs and sample floor(i × N / 40)
 for i = 0 through 39. Resample mono audio to 16 kHz using libsamplerate.
@@ -501,3 +503,8 @@ unstable results can dominate WER. In a separate -Pprobe=libri run
 with v3 on all 40 midpoint book clips, there were 22 errors over
 877 words with the original windowing versus 14 on entire utterances.
 Adding noise at 60, 40 or 25 dB gave 14, 15 or 17 errors respectively.
+
+The 0.1.1 candidate uses the 12 s reset condition for Parakeet v3.
+Earlier production-path measurements are for the original carry
+condition. Ultra and Whisper retain their previous behaviour. Use
+the same windows probe for direct comparisons of the two settings.

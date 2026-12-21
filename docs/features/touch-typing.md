@@ -8,6 +8,8 @@ after 385 ms and accelerates after twelve deletions.
 
 Two quick spaces after a letter or number insert a full stop and space.
 Backspace can reverse a correction, a double-space stop or a swipe.
+After accepting a suggestion you can type punctuation such as `?!`.
+The next letter starts a new word with a space and sentence case.
 The keyboard commits ordinary taps without waiting for language work.
 If fingers overlap, the older tap is resolved first. Vertical and
 horizontal key offsets feed the spelling ranker. See [autocorrection]

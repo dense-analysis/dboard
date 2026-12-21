@@ -74,3 +74,8 @@ the following word. Tap that to append it with a space. Punctuation
 still attaches directly. Immediately after a swipe, the strip first
 offers replacements. Accepting one switches to next-word suggestions.
 TypingTest exercises both sequences, including repeated acceptance.
+
+The highest-ranked next word occupies the centre of the strip, as
+does the first alternative after a swipe. Shift and caps lock update
+the case of next-word predictions immediately. The ranker does not
+run again for this display change.

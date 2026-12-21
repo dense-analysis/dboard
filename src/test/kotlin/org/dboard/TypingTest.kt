@@ -287,6 +287,59 @@ class TypingTest {
         assertEquals("Teh a own ", editor.text)
     }
 
+    @Test fun lateCorrectionDoesNotDiscardNewerSuggestions() {
+        val typing = open()
+        source.delay = true
+        typing.typeAll("teh a")
+        val old = source.requests.last { it.first == "teh" }.second
+        val current = source.requests.last { it.first == "a" }.second
+        current(Candidates(true, words = listOf("and", "apple")))
+        val choices = typing.choices
+        old(Candidates(false, "the"))
+        assertEquals(listOf("a", "and", "apple"), choices)
+        assertEquals(choices, typing.choices)
+        typing.choose("apple")
+        assertEquals("Teh apple", editor.text)
+    }
+
+    @Test fun shiftChangesPredictionsWithoutAnotherQuery() {
+        val typing = open()
+        assertEquals("One", typing.choices.first())
+        typing.shift(100)
+        assertEquals("one", typing.choices.first())
+        typing.shift(180)
+        assertEquals("ONE", typing.choices.first())
+        assertEquals(1, source.requests.size)
+        typing.choose("ONE")
+        assertEquals("ONE", editor.text)
+        typing.caps()
+        assertEquals("one", typing.choices.first())
+    }
+
+    @Test fun consecutivePunctuationKeepsAnAcceptedWordsSpace() {
+        val typing = open()
+        typing.choose("One")
+        typing.typeAll("?!now")
+        assertEquals("One?! Now", editor.text)
+    }
+
+    @Test fun strongestPredictionAndCorrectionOccupyTheCentre() {
+        val typing = open()
+        fun visible() = (0..2).map(typing::suggestionAt)
+        assertEquals(listOf("Two", "One", "Three"), visible())
+        typing.typeAll("teh")
+        assertEquals(listOf("Teh", "The", "Tech"), visible())
+        typing.typeAll(" ")
+        source.delay = true
+        typing.typeAll("a")
+        assertEquals(listOf("", "a", ""), visible())
+        source.requests.last().second(Candidates(true, words = listOf("an", "and")))
+        assertEquals(listOf("an", "a", "and"), visible())
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("word", "work", "worm", "world"))
+        assertEquals(listOf("worm", "work", "world"), visible())
+    }
+
     @Test fun noDelayedCorrectionAfterDeadlineOrSelectionChange() {
         val typing = open()
         source.delay = true

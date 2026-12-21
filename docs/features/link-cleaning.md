@@ -69,7 +69,8 @@ q, id, v, source and ref intact. It skips
 malformed hosts, credentials, broken escapes, ambiguous separators,
 nested redirects and links over 16,384 code units or 256 fields.
 Signature, token, key, code, authentication, reset, invitation, invoice
-and payment markers protect the entire URL. That includes common cloud
+and payment markers protect the entire URL. DBoard checks credential
+fields in fragments and path parameters too. That includes common cloud
 file access keys, email verification links, meeting invitations and
 payment domains such as PayPal, Stripe, Venmo and Square Link. Encoded
 path separators cannot turn a search URL into an X post. Detection is

@@ -98,8 +98,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         val words = session.choices
         suggestions.visibility = if (words.isEmpty()) INVISIBLE else VISIBLE
         labels.forEachIndexed { i, label ->
-            val word = if (words.size == 1 && i == 1) words.first()
-                else if (words.size == 1) "" else words.getOrNull(i).orEmpty()
+            val word = session.suggestionAt(i)
             if (label.text != word) label.text = word
             label.isEnabled = word.isNotEmpty()
         }

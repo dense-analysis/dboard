@@ -117,6 +117,17 @@ class LinksTest {
         )) clean(url)
     }
 
+    @Test fun accessParametersInFragmentRoutesAndPathParameters() {
+        for (tail in listOf(
+            "#code=xyz", "#/finish?state=abc", "#sig=123&other=2", "#file?%6Bey=xyz",
+            "#/open?x=1&Expires=abc", "#part;hmac=x", "#?X-Amz-Date=123", "#%73ig%3Dz",
+        )) clean("https://example.org/doc?gclid=x$tail")
+        clean("https://example.org/file;sig=q?utm_medium=x")
+        clean("https://example.org/reader;key=xyz?utm_medium=x")
+        clean("https://example.org/read?utm_medium=x#key-points", "https://example.org/read#key-points")
+        clean("https://example.org/read?utm_medium=x#q=key&part=one", "https://example.org/read#q=key&part=one")
+    }
+
     @Test fun protectedRoutesSignaturesAndMalformedText() {
         for (key in listOf("Signature", "X-Amz-Signature", "X-Goog-Credential", "auth", "access_token",
             "code", "token", "key", "api_key", "authuser", "sig", "sig%6Eature", "Policy", "code_challenge",

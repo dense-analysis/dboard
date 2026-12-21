@@ -183,6 +183,7 @@ class Board : InputMethodService(), BoardActions {
         end = newSelEnd
         if (typing?.selectionChanged(newSelStart, newSelEnd) == true) {
             order.clear()
+            language.cancelSwipe()
             if (voice.active) closePanel()
             typing?.let { keyboard?.render(it) }
         }
@@ -250,13 +251,17 @@ class Board : InputMethodService(), BoardActions {
             view.message("Set up swipe typing") { open("models") }
             return
         }
-        order.swipe(start = { done ->
+        order.swipe(loading = language.openingSwipe, start = { done ->
             val session = typing
+            val loading = language.openingSwipe
+            if (loading) view.message("Opening swipe model…")
             if (session == null) done() else session.wordSwipe(path) { ok ->
+                if (loading && typing === session) view.clearNotice()
                 if (!ok && typing === session) view.message("Try again or check swipe model") { open("models") }
                 done()
             }
         }, timedOut = {
+            language.cancelSwipe()
             typing?.cancelPending()
             view.message("Swipe took too long")
         })

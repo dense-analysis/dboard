@@ -33,6 +33,7 @@ class Typing(
     private var answer: Candidates? = null
     private var typed = ""
     private var prior = emptyList<String>()
+    private var predictions = emptyList<String>()
     var choices: List<String> = emptyList()
         private set
     var locked = false
@@ -58,6 +59,7 @@ class Typing(
     }
 
     fun shift(time: Long) {
+        if (!active) return
         if (shiftAt >= 0 && time - shiftAt in 0..360) {
             locked = true
             forced = null
@@ -67,6 +69,7 @@ class Typing(
             locked = false
             shiftAt = time
         }
+        updatePredictionCase()
         changed()
     }
 
@@ -75,6 +78,7 @@ class Typing(
         locked = !locked
         forced = null
         shiftAt = -1
+        updatePredictionCase()
         changed()
     }
 
@@ -83,6 +87,7 @@ class Typing(
         pending = null
         answer = null
         choices = emptyList()
+        predictions = emptyList()
         typed = ""
         prior = emptyList()
         automatic = false
@@ -151,6 +156,8 @@ class Typing(
 
     private fun request() {
         val token = ++version
+        pending = null
+        predictions = emptyList()
         answer = null
         choices = listOf(typed)
         val taps = offsets.copyOf(2 * typed.count { it.isLetter() })
@@ -170,15 +177,33 @@ class Typing(
 
     private fun predict() {
         val token = ++version
+        predictions = emptyList()
         choices = emptyList()
         if (!active || !doc.hasContext || !field.words || !options.predict || doc.selection ||
             (accepted == null && doc.before.lastOrNull()?.joined() == true) ||
             doc.after.firstOrNull()?.joined() == true) return
         source.suggest("", doc.before.history(), floatArrayOf(), field.personal) { suggestions ->
             if (!active || version != token) return@suggest
-            choices = suggestions.words.take(3).map { it.formatted(upper, locked) }
+            predictions = suggestions.words.take(3)
+            updatePredictionCase()
             changed()
         }
+    }
+
+    private fun updatePredictionCase() {
+        if (predictions.isEmpty()) return
+        val capital = upper
+        choices = predictions.map { it.formatted(capital, locked) }.distinct()
+    }
+
+    /** Keep a proposed correction in the centre and the original on the left.
+     * For a recognised word, next word or swipe alternative, rank one goes in the centre. */
+    fun suggestionAt(slot: Int): String {
+        val ranked = answer
+        val originalFirst = typed.isNotEmpty() && choices.size > 1 &&
+            (ranked?.known == false || !ranked?.replacement.isNullOrEmpty())
+        val index = if (!originalFirst && slot < 2) 1 - slot else slot
+        return choices.getOrNull(index).orEmpty()
     }
 
     private fun mayCorrect(word: String) =
@@ -205,7 +230,7 @@ class Typing(
 
     private fun separator(separator: String, time: Long) {
         val space = separator == " "
-        val addGap = accepted != null && separator.single() in ".,?!:;"
+        val addGap = (accepted != null || gapAfterPunctuation) && separator.single() in ".,?!:;"
         val double = space && options.fullStop && field.words && spaceAt >= 0 &&
             time - spaceAt in 0..700 && doc.before.endsWith(" ") &&
             doc.before.getOrNull(doc.before.length - 2)?.isLetterOrDigit() == true

@@ -39,8 +39,11 @@ byte arrays across JNI. No user-supplied library is loaded.
 
 ## Text and model lifespan
 
-Preview text does not advance saved state. A pause resets the decoder
-after the previous segment. The keyboard retains the final transcript
+Preview text does not advance saved state. A pause resets all engines.
+Since 0.1.1, a continuous cut also resets Parakeet v3. The same model
+state failed on several disjoint windows in the [cut trials][cuts].
+Ultra and Whisper still carry context over these cuts. The transcript
+survives a decoder reset. The keyboard retains the final transcript
 in memory and displays a recent tail plus provisional text. Stop drains
 final windows. The UI commits once through Typing.dictation after
 checking session, cursor revision and surrounding text. Movement,
@@ -55,6 +58,7 @@ See [capture](audio-processing.md) and [measurements](../benchmarks.md).
 
 [models]: ../features/model-management.md
 [prefs]: ../configuration.md
+[cuts]: ../benchmarks.md#segment-boundaries
 
 A load failure can coincide with a microphone error. A per-recording
 atomic flag selects a single error, suppresses waiting drafts and

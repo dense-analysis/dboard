@@ -96,12 +96,22 @@ internal object ProtectedLinks {
         "wa.me", "signal.group", "groupme.com", "calendly.com", "calendar.google.com",
     )
 
+    // Fragment routers and semicolon-delimited path parameters can carry
+    // the same credentials as a conventional query. Match field names only.
+    private val field = Regex("""(?:^|[?;&])([^?;&=/]+)=""")
+
+    private fun hasAccessFields(value: String) = '=' in value && field.findAll(value).any {
+        val name = it.groupValues[1]
+        name in protectedKeys || specialName.containsMatchIn(name)
+    }
+
     fun protected(host: String, path: String, fragment: String, keys: Set<String>): Boolean {
         if (protectedHosts.any { TrackingRules.hostMatches(host, it) }) return true
         if (host == "open.spotify.com" && "pt" in keys) return true
         if (host == "t.me" && path.startsWith("/+")) return true
         if (protectedRoute.containsMatchIn(host) || protectedRoute.containsMatchIn(path)) return true
         if (protectedRoute.containsMatchIn(fragment) || specialName.containsMatchIn(fragment)) return true
+        if (hasAccessFields(fragment) || hasAccessFields(path)) return true
         return keys.any { key -> key in protectedKeys || specialName.containsMatchIn(key) ||
             protectedRoute.containsMatchIn(key) }
     }

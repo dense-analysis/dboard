@@ -48,6 +48,11 @@ focus change or expiry. Backspace also undoes a late correction.
 TypingTest reproduces the original missed correction and verifies
 these conditions with a controllable clock.
 
+The next letter drops the previous token's pending correction. Even
+if the old answer arrives last, the current suggestions remain
+selectable. A recognised spelling normally appears in the centre.
+With a proposed replacement, the original stays on the left.
+
 With both Swipe typing and Next-word suggestions enabled, the local
 swipe model can help rank a partly typed word. It supplies likely
 spellings once per context. DBoard still requires a plausible match
