@@ -15,9 +15,22 @@ without a connection once the chosen models are installed.
 Only confirming a model download or resume initiates a request. The
 fixed HTTPS hosts see your IP address, requested model files, timing,
 DBoard user agent and, when resuming, byte offsets. No account, keyboard
-data, device identifier, audio or telemetry is sent. Leaving the model
-page pauses the transfer. A pending read may take time to return.
-There is no update polling, automatic retry or network recognition.
+data, device identifier, audio or telemetry is sent. There is no
+update polling, automatic retry or network recognition.
+
+### Model downloads in other apps
+
+A private service uses FOREGROUND_SERVICE and FOREGROUND_SERVICE_DATA_SYNC
+to keep a confirmed transfer running when you switch apps. It stops
+after completion, pause or failure. It never monitors clipboard events
+or uses the microphone.
+
+DBoard requests POST_NOTIFICATIONS on Android 13 and later when you
+start a download. The quiet notification shows the model name and
+progress and can appear on the lock screen per your Android settings.
+You can decline. Use Local models to see progress or pause if Android
+hides the notification. See [Android permissions][network] and
+[model controls](features/model-management.md).
 
 [network]: https://developer.android.com/reference/android/Manifest.permission
 

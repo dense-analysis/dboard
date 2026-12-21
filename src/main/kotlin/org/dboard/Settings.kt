@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard
 
+import android.Manifest
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -13,10 +15,13 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import org.dboard.keyboard.*
 import org.dboard.language.Vocabulary
+import org.dboard.models.DownloadService
 import org.dboard.models.Pack
 import org.dboard.models.Storage
 import org.dboard.settings.*
 import android.provider.Settings as SystemSettings
+
+private const val NOTIFICATION_REQUEST = 41
 
 class Settings : Activity() {
     private val app get() = application as DBoardApp
@@ -25,6 +30,7 @@ class Settings : Activity() {
     private lateinit var ui: SettingsScreen
     private var page = "home"
     private var model: Pack? = null
+    private var awaitingPermission: Pack? = null
     private var notice: String? = null
     private var listOffset = 0
     private var noticeOffset = 0
@@ -46,6 +52,7 @@ class Settings : Activity() {
         super.onCreate(state)
         page = state?.getString("page") ?: intent.getStringExtra("section") ?: "home"
         model = Pack.entries.find { it.name == state?.getString("model") }
+        awaitingPermission = Pack.featured.find { it.name == state?.getString("notificationFor") }
         notice = state?.getString("notice")
         listOffset = state?.getInt("listOffset") ?: 0
         noticeOffset = state?.getInt("noticeOffset") ?: 0
@@ -70,17 +77,21 @@ class Settings : Activity() {
     override fun onStop() {
         app.removeObserver(observer)
         app.jobs.removeObserver(showJob)
-        if (!isChangingConfigurations) pauseTransfer()
         super.onStop()
     }
 
-    private fun pauseTransfer() {
-        if (page == "models") app.jobs.pause()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getStringExtra("section") == "models") {
+            setIntent(intent)
+            navigate("models")
+        }
     }
 
     override fun onSaveInstanceState(state: Bundle) {
         state.putString("page", page)
         state.putString("model", model?.name)
+        state.putString("notificationFor", awaitingPermission?.name)
         state.putString("notice", notice)
         state.putInt("listOffset", listOffset)
         state.putInt("noticeOffset", noticeOffset)
@@ -107,18 +118,16 @@ class Settings : Activity() {
     }
 
     private fun navigate(section: String) {
-        pauseTransfer()
         currentFocus?.let { ime.hideSoftInputFromWindow(it.windowToken, 0) }
         model = null
         notice = null
         page = section
-        render(0)
+        if (app.ready) render(0)
     }
 
     private fun render(offset: Int = if (::ui.isInitialized) ui.scroll.scrollY else 0) {
         progress = null
         meter = null
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (page == "words") window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val name = when {
@@ -260,11 +269,12 @@ class Settings : Activity() {
         if (app.jobs.message.isNotEmpty()) progress = note(app.jobs.message)
         if (working != null) {
             if (app.jobs.canPause) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 meter = progressBar()
                 updateProgress()
-                note("Keep this screen open. You can pause and resume later.")
-                button("Pause download") { app.jobs.pause() }
+                val enabled = DownloadService.notificationsEnabled(this@Settings)
+                note(if (enabled) "You can switch apps. Check progress or pause from the notification."
+                    else "You can switch apps. Notifications are off, so return here to check progress.")
+                primary("Pause download") { app.jobs.pause() }
             }
             return@with
         }
@@ -359,7 +369,7 @@ class Settings : Activity() {
             if (storage.bytes > 0) note("The installed files are damaged. Download again to repair them.")
             note("This download may use mobile data. DBoard checks every file before installation.")
             val action = if (resume) "Resume download" else "Download"
-            primary("$action · ${size(storage.expected)}") { app.jobs.download(pack) }
+            primary("$action · ${size(storage.expected)}") { startDownload(pack) }
             secondary("Cancel") { back() }
         } else note("This older model is damaged. Choose another model in Local models.")
         if (storage.bytes > 0) {
@@ -373,6 +383,25 @@ class Settings : Activity() {
             confirmButton("Discard download", warning = "Delete ${size(storage.downloaded)} of saved progress?",
                 actionLabel = "Discard") { app.jobs.discard(pack) }
         }
+    }
+
+    private fun startDownload(pack: Pack) {
+        if (awaitingPermission != null || app.jobs.running != null) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            awaitingPermission = pack
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+        } else app.jobs.download(pack)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode != NOTIFICATION_REQUEST) return
+        val pack = awaitingPermission ?: return
+        awaitingPermission = null
+        // This permission controls notification visibility, not the confirmed transfer.
+        if (page == "models" && model == pack && !isFinishing && !isDestroyed) app.jobs.download(pack)
     }
 
     private fun size(bytes: Long) = Formatter.formatShortFileSize(this, bytes)

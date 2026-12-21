@@ -15,10 +15,12 @@ is unsigned. Keep release keys outside the repository.
 ## Application permissions
 
 Debug and release include the same in-app downloader. Both builds
-check that the merged manifest and APK request exactly INTERNET and
-RECORD_AUDIO. The release also requires standard Android certificate
-trust. There is no build flag for model setup. See [privacy](privacy.md)
-and [testing](testing.md) before installing.
+check for exactly INTERNET, RECORD_AUDIO, POST_NOTIFICATIONS,
+FOREGROUND_SERVICE and FOREGROUND_SERVICE_DATA_SYNC. The manifest gate
+requires a private dataSync service and a permission-protected IME.
+Release builds require standard Android certificate trust. There is
+no build flag for model setup. See [privacy](privacy.md) and
+[testing](testing.md) before installing.
 
 ## Native language tests
 

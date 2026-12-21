@@ -1,9 +1,9 @@
 # Application architecture
 
 DBoard has one Android application with a custom InputMethodService,
-one settings activity and a non-exported microphone permission activity.
-A separate fixture module installs a text editor for cross-process
-testing. The keyboard does not depend on that module.
+a settings activity, a private microphone permission activity and a
+private download service. A separate fixture module installs a text
+editor for cross-process testing. The keyboard can run independently.
 
 ```mermaid
 flowchart TD
@@ -21,7 +21,10 @@ flowchart TD
     Voice --> Engines[Parakeet or Whisper]
     Voice -->|One final commit| Session
     Settings --> App[DBoardApp]
-    Settings -->|User confirms download| HTTPS[Fixed model URLs]
+    Settings -->|Download or Resume| Transfer[DownloadService]
+    Transfer -->|Foreground| Job[ModelJobs]
+    Job --> HTTPS[Fixed model URLs]
+    Job -->|Progress| Transfer
     HTTPS --> Models
     App --> Models[Private model store]
     Models --> Swipe
@@ -64,6 +67,25 @@ filesystem access or model inference. The strip updates separately.
   files in private storage without holding the model lock. Only
   verified packs enter the publication step. The keyboard never
   initiates a transfer.
+
+## Background downloads
+
+Settings reserves one ModelJobs transfer after an explicit tap.
+Only the non-exported DownloadService can release that transfer to
+its worker after Android accepts a foreground dataSync notification.
+The service receives a transfer identifier. Model choice and network
+locations stay in process. An immutable Pause action is bound to the
+current job. The main thread limits notification updates to twice per
+second. Tapping the notification opens Local models.
+
+The service stops when the job ends. Local verification and deletion
+do not start it. If Android interrupts a transfer, DBoard keeps the
+partial files and waits for the user to resume. The service requests
+no restart. On Android 15, a [foreground time limit][t] can also
+end a data transfer. The timeout handler requests a pause and stops
+the service immediately.
+
+[t]: https://developer.android.com/develop/background-work/services/fgs/timeout
 
 ## Boundaries and lifetime
 

@@ -2,12 +2,13 @@
 
 ## Download in DBoard
 
-Open **DBoard → Local models**. No
-account, computer, separate browser or file picker is needed. Choose
-the packs you want. Ordinary typing works without any of them.
+Open **DBoard → Local models** and choose the packs you want. No
+account, computer, browser or file picker is needed. Ordinary typing
+works without any of them.
 
 [Model list](../images/models.png) ·
-[Progress and pause](../images/model-progress.png) ·
+[Progress](../images/model-progress.png) ·
+[Notification](../images/notification.png) ·
 [Ready offline](../images/models-ready.png)
 
 | Download | Approximate size | Purpose |
@@ -27,18 +28,28 @@ Existing installations of earlier models remain selectable.
    [dark](../images/parakeet-dark.png) mode. For English swipe,
    tap Read model terms and use Back to return. Viewing details or
    reading a licence never starts a transfer.
-2. Tap Download. The transfer can use mobile data. Keep this page
-   open. It shows progress and checks each file before activation.
-3. To stop, tap Pause download or leave this page. Resume keeps
-   completed files and requests the missing bytes. If a server ignores
-   the range request, that file restarts. Discard download frees the
-   space. After a process restart, return here and tap Resume.
+2. Tap Download. Transfers can use mobile data. On Android 13 or
+   newer, allow notifications for a quiet progress bar. You can
+   decline and still download. Switch apps whenever you like.
+3. Tap the notification to reopen Local models. Expand it for Pause,
+   or tap Pause download in DBoard. The notification goes away when
+   the job ends. Look in Local models for the result.
 4. Tap an installed entry to verify or remove it. Confirm removal
-   inline or use Back to cancel. Select Use for voice
-   input to override Automatic. The first installed voice engine works
+   inline or use Back to cancel. Select **Use for voice input** to
+   override Automatic. The first installed voice engine works
    immediately. Swipe can be toggled under Typing.
 
 ### Recovery
+
+After a pause, lost connection or process restart, open the model
+and tap Resume download. DBoard keeps completed files and requests
+the missing bytes. If a server ignores the range request, that file
+restarts. Discard download frees the space. A pending read can take
+a moment to stop. There is no automatic restart after a force stop.
+
+If progress is hidden, check Android's notification settings for DBoard
+and the Model downloads channel. Local models always shows progress.
+Android and some battery savers may interrupt long transfers.
 
 Free the listed storage plus 16 MiB. A partial file counts towards
 the total. Check connectivity if an operation stalls. If Android

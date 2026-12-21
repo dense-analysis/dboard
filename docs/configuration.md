@@ -76,11 +76,19 @@ explains the limits.
 
 There are no installed models by default. Choose English swipe,
 Parakeet Ultra or Whisper small.en. Open model details to review the
-licence and size, then tap Download.
-Pause download keeps partial files. Resume continues a transfer.
+licence and size, then tap Download. You can switch apps.
+Pause download keeps partial files. Resume download continues a transfer.
 Discard download deletes the partial copy. Completed downloads
 are available offline.
 
 Use for voice input selects an installed engine. Verify installation
 checks sizes and hashes. Remove model deletes the private copy.
 See [installation](features/model-management.md).
+
+### Model downloads in Android settings
+
+Under **Apps → DBoard → Notifications**, enable Model downloads to
+see a quiet progress bar with a Pause action. On Android 13 or later
+new installs need permission to show it. Allow or decline when
+starting a download. You can change this later. Turning notifications
+off hides progress outside DBoard and leaves downloads running.

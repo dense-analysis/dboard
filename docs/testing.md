@@ -3,7 +3,7 @@
 ## Single APK in 0.1.2
 
 Debug and release include the same downloader. On 21 December 2026
-the default build passed both APK audits and 77 JVM tests, including
+the initial build passed both APK audits and 77 JVM tests, including
 all three network downloads and the host speech checks with real
 models. Only the opt-in speech benchmark was skipped. Debug lint
 reported zero errors and seven warnings about available dependency
@@ -18,7 +18,87 @@ The signed release passed signature and alignment checks. Updating
 from 0.1.1 without internet access to 0.1.2 on Android 11 kept DBoard
 selected. Local models listed all four existing installations, with
 Whisper small.en still selected. Android granted INTERNET on update.
-The only other requested permission was RECORD_AUDIO.
+This upgrade used the first 0.1.2 build before the notification change.
+
+The five proposed patches start at d7d6751. An isolated Git index
+accepted them in order and matched the working files. Each intermediate
+snapshot compiled with its Kotlin unit and Android test sources.
+The combined changes were built as debug and release APKs.
+
+### Dark by default
+
+The default changed to Dark during the final review. The three
+PreferencesTest cases passed with an empty store, invalid values,
+explicit Light, Dark and Follow system round trips and voice choices.
+On Android 11, the updated KeyboardViewTest confirmed the dark default
+in both system modes and checked Light, Dark and Follow system. The
+settings test also passed after opening the selector and going Back
+without changing the saved value. With Android set to day mode and
+the test preferences moved aside, the [selector](images/theme.png)
+opened with Dark checked. The original app preferences, installed
+models and system proxy were restored before installing the signed
+release. After a force stop and the APK switch the emulator was using
+LatinIME. DBoard was still enabled and could be selected again.
+The signed APK opened with the existing light appearance in day mode.
+[Local models](images/models-ready.png) showed all four installations
+with Whisper small.en still selected. In the separate editor fixture,
+tapping Y, E, S and space committed “Yes ” and refreshed the three
+next-word suggestions on the signed build.
+
+    ./gradlew :testDebugUnitTest --tests org.dboard.PreferencesTest
+    checks=org.dboard.KeyboardViewTest
+    checks="$checks#keyboardThemeFollowsSystemAndCanBeOverridden"
+    checks="$checks,org.dboard.SettingsViewTest#choiceAndBackStayInsideThePage"
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class "$checks" org.dboard.test/$runner
+
+### Model pages and background transfers
+
+The final release and debug builds passed the updated component and
+[permission checks](building.md). Neither had the emulator's test
+trust configuration. The signed release matched the signing certificate
+of both earlier builds and passed the 16 KiB alignment check.
+
+Six focused instrumentation checks passed on Android 11. SettingsViewTest
+covered reading model terms without starting a transfer, cancelling an
+inline deletion and pressing Back in a choice list. DownloadServiceTest
+checked the private dataSync service, progress, tap destination and
+distinct Pause actions. IntegrationTest checked packaged permissions.
+One test originally compared a set with a list. It passed after using
+a list snapshot. To repeat on a test device with a matching debug pair
+
+    checks=org.dboard.SettingsViewTest,org.dboard.DownloadServiceTest
+    checks="$checks,org.dboard.IntegrationTest#packagedPermissions"
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class "$checks" org.dboard.test/$runner
+
+The [emulator setup](#emulator-network) used a temporary debug proxy
+configuration for live transfers. On Android 11, switching to Home
+during a Parakeet Ultra download left DownloadService in the foreground.
+The private transfer directory grew from 10,972 to 31,452 KiB. Tapping
+the notification returned to Local models. Pause in the expanded shade
+kept 90 MB and removed the service and notification. On the narrow
+display Android clipped the full size string. The final notification
+uses just the percentage next to the model name. The notification
+test passed with the shorter text. After updating the app and resuming,
+the editor fixture stayed in front while usage rose from 93,368 to
+105,296 KiB. The [expanded notice](images/notification.png) showed 18%
+and Pause without clipping.
+
+On an Android 13 x86-64 emulator the English swipe download opened the
+Android notification prompt. After Don't allow, the permission remained
+denied. The app still started the transfer, displayed Pause and showed
+where to check progress. Both virtual network interfaces remained down
+and the app displayed a recoverable connection error. Completing a
+transfer with notifications denied still needs a networked device.
+This used the debug test build before the shorter progress label and
+dark default. The emulated system UI sometimes stopped responding.
+
+For a manual check, open Parakeet Ultra and start the download. Switch
+to another app. Check the progress bar, tap to return and expand the
+notification to pause. Check that the notification disappears, resume
+in Local models and confirm that the byte count grows again. Repeat
+with notifications denied on Android 13 or later.
 
 ## General checks
 
@@ -40,8 +120,8 @@ Verify permissions on each APK with the installed SDK.
 
 The wrapper, Android Gradle plugin, debug, unsigned release, JVM tests
 and lint were exercised during migration. The manifest gate caught
-network permissions in a trial ONNX AAR. DBoard requires exactly
-INTERNET and RECORD_AUDIO in both debug and release builds.
+network permissions in a trial ONNX AAR. The current builds enforce
+the [permission list](building.md#application-permissions) exactly.
 The Android runner APK has its own permissions. Inspect
 the installable keyboard separately.
 

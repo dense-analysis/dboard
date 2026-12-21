@@ -2,11 +2,25 @@
 
 ## Settings and background transfers
 
+- [x] Default to Dark with Light and Follow system available under
+  Keyboard → Theme. Retain existing saved choices on update.
 - [x] Replace stock dialogs with model detail screens, inline choices,
   inline confirmations and a licence reader. Keep Back predictable.
-- [ ] Continue confirmed transfers in other apps. Show a quiet progress
-  notification with Pause, and return to Local models on tap.
-- [ ] Test the combined APK and prepare ordered patches with messages.
+- [x] Continue confirmed transfers in other apps. On Android 11, tap
+  the notification to return to Local models and Pause to save progress.
+  Resume after relaunch. Check progress with another app in front.
+- [x] Check settings navigation and cancellations on Android 11.
+- [x] Sign the combined build and check its manifest and APK contents.
+- [x] Prepare five patches with matching Conventional Commit messages.
+  The series in `.ignored/0.1.2/` starts at d7d6751. It replaces
+  the earlier combined 0.1.1 patch. Apply in filename order.
+  The real index remains untouched. See [checks](docs/testing.md).
+- [x] Deny notifications on Android 13. The app attempted a transfer
+  and handled the offline error. See [tests](docs/testing.md).
+- [ ] On a phone finish a download after denying notifications.
+  The Android 13 emulator had no working network interface.
+- [ ] On a physical phone check OEM power limits, notification settings
+  and resumption after interruption. Test Android 15 service timeout.
 
 ## 0.1.2 single APK
 

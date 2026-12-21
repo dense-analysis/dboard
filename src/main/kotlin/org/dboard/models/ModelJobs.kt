@@ -3,6 +3,7 @@ package org.dboard.models
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.format.Formatter
 import org.dboard.DBoardApp
 import java.util.concurrent.Executors
@@ -24,6 +25,9 @@ class ModelJobs(private val app: DBoardApp) {
     @Volatile private var cancelled = false
     var canPause = false
         private set
+    internal var downloadId: Long? = null
+        private set
+    private var pendingDownload: Runnable? = null
 
     fun pause() {
         if (!canPause) return
@@ -81,7 +85,7 @@ class ModelJobs(private val app: DBoardApp) {
         cancelled = false
         message = "$status ${pack.title}…"
         changed()
-        transfers.execute {
+        val task = Runnable {
             val result = try {
                 work()
                 "$success · ${pack.title}"
@@ -98,13 +102,39 @@ class ModelJobs(private val app: DBoardApp) {
                     else -> "File operation failed. Check the file and free space, then try again."
                 }
             }
-            app.inspectModels {
-                running = null
-                canPause = false
-                percent = null
-                message = result
-                changed()
-            }
+            app.inspectModels { finish(result) }
         }
+        if (!download) return transfers.execute(task)
+
+        // Reserve the job on the main thread before starting the service.
+        // Network work only begins after Android accepts foreground status.
+        pendingDownload = task
+        val id = SystemClock.elapsedRealtimeNanos()
+        downloadId = id
+        try {
+            if (app.startForegroundService(DownloadService.request(app, id)) == null) foregroundUnavailable()
+        } catch (_: RuntimeException) {
+            foregroundUnavailable()
+        }
+    }
+
+    internal fun foregroundReady() {
+        val task = pendingDownload ?: return
+        pendingDownload = null
+        transfers.execute(task)
+    }
+
+    internal fun foregroundUnavailable() {
+        pendingDownload = null
+        finish("Android couldn’t start the download. Reopen Local models and try again.")
+    }
+
+    private fun finish(result: String) {
+        downloadId = null
+        running = null
+        canPause = false
+        percent = null
+        message = result
+        changed()
     }
 }

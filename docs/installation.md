@@ -9,6 +9,10 @@ tap Install or Update. Alternatively, with USB debugging enabled, run
 
     adb install -r build/candidate/DBoard-0.1.2.apk
 
+You can check the APK from the repository root with
+
+    (cd build/candidate && sha256sum -c SHA256SUMS)
+
 Update in place to retain your models, words and settings. There is
 one APK. It requests internet access for model downloads you initiate.
 This applies to upgrades from both 0.1.1 packages. See
@@ -22,7 +26,8 @@ This applies to upgrades from both 0.1.1 packages. See
    default input method on update, reselect DBoard.
 4. In **DBoard → Local models**, download English swipe and your
    preferred voice model. Parakeet Ultra is recommended. Each
-   download needs confirmation. See [model setup][packs].
+   download needs confirmation. Allow notifications to track progress
+   in other apps, or check Local models at any time. See [setup][packs].
 5. Tap the microphone to start dictation and grant microphone access
    when prompted. Recognition runs locally.
 

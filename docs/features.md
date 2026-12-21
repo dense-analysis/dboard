@@ -97,6 +97,11 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   discard partial data and manage installed models. No automatic fetch.
   All three packs verified on the host. Android setup was exercised
   on an emulator with a test proxy. See [coverage](testing.md).
+- **Verified** — [Background downloads](features/model-management.md).
+  Confirmed transfers continue while using other apps. The temporary
+  foreground service shows quiet progress with Pause. Allow notifications
+  in Android settings for visibility. Verified on Android 11.
+  See [permissions](building.md) and [coverage](testing.md).
 - **Implemented** — [Model files](features/model-management.md). No
   packs installed by default. Verify, select or remove in Local models.
   Updates keep previously installed models and voice preferences.

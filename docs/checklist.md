@@ -7,10 +7,17 @@ inventory](features.md) distinguishes implementation from verification.
 
 ## 0.1.2
 
+- [x] Default to Dark when no preference exists. Keep Light and
+  Follow system as choices. Preserve all three saved values.
 - [x] Replace stock dialogs throughout DBoard settings.
-- [ ] Exercise model details, terms, choices, confirmations and Back.
-- [ ] Let confirmed downloads continue outside settings. Test progress,
-  notification actions and recovery without notification permission.
+- [x] Exercise model details, terms, choices, confirmations and Back.
+- [x] Run confirmed downloads in a temporary dataSync service.
+- [x] Check progress, notification actions and recovery in another app.
+  An Android 11 transfer resumed after restarting DBoard.
+- [x] Check Android 13 permission denial. Local models kept its
+  controls and handled a failed connection. See [tests](testing.md).
+- [ ] On a phone finish a transfer with notifications denied. Check
+  permission grants and channel changes on Android 13 or later.
 - [x] Use one application with user-initiated downloads and no imports.
 - [x] Verify the exact permission list, signed APK and upgrade path.
 
@@ -91,8 +98,8 @@ not imply hardware validation. Use [installation](installation.md) and
 - [ ] Keep dependencies small and boundaries explicit. Remove obsolete code.
 - [ ] Avoid unnecessary abstractions, complex branches and redundant comments.
 - [ ] Review each change against documentation and add regression tests.
-- [ ] Keep Markdown lines within 80 columns and check internal links.
-- [ ] Provide checked patches and Conventional Commit messages in .ignored.
+- [x] Keep Markdown lines within 80 columns and check internal links.
+- [x] Provide checked patches and Conventional Commit messages in .ignored.
 - [ ] Review all original requirements independently before handoff.
 
 ## Research and licensing
@@ -114,9 +121,9 @@ not imply hardware validation. Use [installation](installation.md) and
 
 ## Privacy and exclusions
 
-- [x] Gate both debug and release on the exact permissions INTERNET
-  and RECORD_AUDIO. The user superseded the original INTERNET ban
-  by selecting in-app downloads for every build.
+- [x] Gate debug and release on the [five permissions](building.md).
+  The user superseded the INTERNET ban by selecting in-app downloads.
+  Only a confirmed transfer may start the private download service.
 - [ ] Audit packaged libraries, minimal permissions and exported components.
 - [ ] Restrict requests to explicit downloads. No analytics, telemetry,
   remote crashes or Play services.
@@ -130,7 +137,7 @@ not imply hardware validation. Use [installation](installation.md) and
 - [ ] Verify all features without network after local installation.
 - [x] Exclude GIFs, stickers, ads, promotion, accounts and cloud sync.
 - [x] Exclude chatbots, online translation, integrations and excess UI.
-- [x] No persistent service, accessibility privilege, root or extra alerts.
+- [x] No always-on service, accessibility privilege, root or extra alerts.
 
 ## Layout and everyday input
 

@@ -12,7 +12,13 @@ plugins {
     kotlin("android") version "2.1.20"
 }
 
-val expectedPermissions = listOf("android.permission.INTERNET", "android.permission.RECORD_AUDIO")
+val expectedPermissions = listOf(
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    "android.permission.INTERNET",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.RECORD_AUDIO",
+)
 
 android {
     namespace = "org.dboard"
@@ -109,9 +115,14 @@ fun checkManifest(file: File, release: Boolean) {
         check(app.android("debuggable") != "true")
         check(app.android("networkSecurityConfig").isEmpty()) { "Release must use system certificate trust" }
     }
-    val ime = elements("service").single()
-    check(ime.android("name") == "org.dboard.Board" && ime.android("exported") == "true")
+    val services = elements("service")
+    check(services.size == 2)
+    val ime = services.single { it.android("name") == "org.dboard.Board" }
+    check(ime.android("exported") == "true")
     check(ime.android("permission") == "android.permission.BIND_INPUT_METHOD")
+    val downloads = services.single { it.android("name") == "org.dboard.models.DownloadService" }
+    check(downloads.android("exported") == "false" && downloads.android("foregroundServiceType") == "dataSync")
+    check(downloads.getElementsByTagName("intent-filter").length == 0)
     check(listOf("provider", "receiver", "activity-alias").all { elements(it).isEmpty() })
     check(elements("activity").associate { it.android("name") to it.android("exported") } == mapOf(
         "org.dboard.Settings" to "true", "org.dboard.voice.MicrophonePermission" to "false"

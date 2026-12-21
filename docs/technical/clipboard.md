@@ -26,7 +26,7 @@ or an app with focus on recent systems. The OS can stop the service
 when the keyboard is hidden. Apps can mark clips sensitive. The system
 can show [clipboard feedback][feedback] even without any app toast.
 Background delivery and OEM restrictions require on-device verification.
-No foreground service or accessibility permission is used.
+Clipboard handling uses no foreground service or accessibility privilege.
 
 [api]: https://developer.android.com/reference/android/content/ClipboardManager
 [feedback]:
