@@ -1,0 +1,198 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
+import com.android.build.api.artifact.SingleArtifact
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application") version "8.9.1"
+    kotlin("android") version "2.1.20"
+}
+
+android {
+    namespace = "org.dboard"
+    compileSdk = 35
+    buildToolsVersion = "35.0.0"
+    androidResources.noCompress += "gzip"
+    ndkVersion = "28.2.13676358"
+    defaultConfig {
+        applicationId = "org.dboard"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=c++_static"
+                targets += listOf("dboard_language", "dboard_audio")
+            }
+        }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
+    }
+    testOptions.unitTests.all {
+        it.maxHeapSize = "4g"
+        it.workingDir = projectDir
+        it.systemProperty("java.library.path", file("build/host").absolutePath)
+        it.systemProperty("dboard.models", providers.gradleProperty("testModels").orNull.orEmpty())
+        it.systemProperty("dboard.speech", providers.gradleProperty("speechData").orNull.orEmpty())
+        it.systemProperty("dboard.meeting", providers.gradleProperty("meeting").orNull.orEmpty())
+        it.systemProperty("dboard.engine", providers.gradleProperty("engine").orNull.orEmpty())
+        it.systemProperty("dboard.limit", providers.gradleProperty("limit").orNull.orEmpty())
+        it.systemProperty("dboard.probe", providers.gradleProperty("probe").orNull.orEmpty())
+    }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+dependencies {
+    implementation("org.futo.ml:swipe-library:0.5.2")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.28.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+fun File.sha256(): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    inputStream().buffered().use { source ->
+        val buffer = ByteArray(65536)
+        while (true) {
+            val size = source.read(buffer)
+            if (size < 0) break
+            digest.update(buffer, 0, size)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+fun checkManifest(file: File, release: Boolean) {
+    val xml = DocumentBuilderFactory.newInstance().apply {
+        isNamespaceAware = true
+        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+    }.newDocumentBuilder().parse(file)
+    fun Element.android(name: String) = getAttributeNS("http://schemas.android.com/apk/res/android", name)
+    fun elements(tag: String): List<Element> {
+        val nodes = xml.getElementsByTagName(tag)
+        return List(nodes.length) { nodes.item(it) as Element }
+    }
+    val permissions = elements("*").filter { it.tagName.startsWith("uses-permission") }
+    check(permissions.map { it.android("name") } == listOf("android.permission.RECORD_AUDIO"))
+    val app = elements("application").single()
+    check(app.android("allowBackup") == "false" && app.android("fullBackupContent") == "false")
+    check(app.android("dataExtractionRules") == "@xml/no_backup" && app.android("usesCleartextTraffic") == "false")
+    if (release) check(app.android("debuggable") != "true")
+    val ime = elements("service").single()
+    check(ime.android("name") == "org.dboard.Board" && ime.android("exported") == "true")
+    check(ime.android("permission") == "android.permission.BIND_INPUT_METHOD")
+    check(listOf("provider", "receiver", "activity-alias").all { elements(it).isEmpty() })
+    check(elements("activity").associate { it.android("name") to it.android("exported") } == mapOf(
+        "org.dboard.Settings" to "true", "org.dboard.voice.MicrophonePermission" to "false"
+    ))
+}
+
+// Both supported ABIs use little-endian ELF64. ZIP entry alignment alone
+// does not guarantee that the loader can map the library on a 16 KiB phone.
+fun checkLoadAlignment(data: ByteArray, path: String) {
+    val elf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+    check(elf.getInt(0) == 0x464c457f && elf.get(4).toInt() == 2 && elf.get(5).toInt() == 1)
+    val table = elf.getLong(32).toInt()
+    val size = elf.getShort(54).toInt()
+    val count = elf.getShort(56).toInt()
+    val loads = (0 until count).map { table + size * it }.filter { elf.getInt(it) == 1 }
+    check(loads.isNotEmpty() && loads.all { elf.getLong(it + 48) >= 16384 }) { "Unaligned library $path" }
+}
+
+androidComponents.onVariants { variant ->
+    val name = variant.name.replaceFirstChar { it.uppercase() }
+    val merged = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
+    val runtime = configurations.named("${variant.name}RuntimeClasspath")
+    val checksums = file("gradle/runtime.sha256")
+    val privacyCheck = tasks.register("check${name}Privacy") {
+        inputs.file(merged)
+        inputs.file(checksums)
+        inputs.files(runtime)
+        doLast {
+            checkManifest(merged.get().asFile, name == "Release")
+            val expected = checksums.readLines().map { it.trim() }.sorted()
+            val found = runtime.get().files.map { "${it.sha256()}  ${it.name}" }.sorted()
+            check(expected == found) { "Review changed runtime dependencies and licences. Found $found" }
+        }
+    }
+    tasks.matching { it.name == "package$name" || it.name == "check" }.configureEach {
+        dependsOn(privacyCheck)
+    }
+    val apks = variant.artifacts.get(SingleArtifact.APK)
+    val dictionaries = layout.projectDirectory.dir("src/main/assets/dictionaries")
+    val sdk = androidComponents.sdkComponents.sdkDirectory
+    val audit = tasks.register("audit${name}Apk") {
+        inputs.dir(apks)
+        inputs.dir(dictionaries)
+        doLast {
+            val tools = sdk.get().asFile.resolve("build-tools/35.0.0")
+            val packages = apks.get().asFile.walk().filter { it.extension == "apk" }.toList()
+            check(packages.isNotEmpty())
+            for (apk in packages) {
+                fun runTool(tool: String, vararg args: String): String {
+                    val suffix = if (System.getProperty("os.name").startsWith("Windows")) ".exe" else ""
+                    val process = ProcessBuilder(tools.resolve(tool + suffix).path, *args, apk.path)
+                        .redirectErrorStream(true).start()
+                    val output = process.inputStream.bufferedReader().readText()
+                    check(process.waitFor() == 0) { "$tool failed for $apk $output" }
+                    return output
+                }
+                runTool("zipalign", "-c", "-P", "16", "4")
+                val output = runTool("aapt", "dump", "permissions")
+                val permissions = output.lines().filter { it.startsWith("uses-permission") }
+                check(permissions == listOf("uses-permission: name='android.permission.RECORD_AUDIO'")) {
+                    "Unexpected permissions $permissions"
+                }
+                ZipFile(apk).use { archive ->
+                    val entries = archive.entries().asSequence().map { it.name }.toSet()
+                    check(entries.none { it.endsWith(".pte") || it.endsWith(".onnx") || it.endsWith(".bin") })
+                    val expected = setOf("libdboard_audio.so", "libdboard_language.so", "libswipe_jni.so",
+                        "libc++_shared.so", "libonnxruntime.so", "libonnxruntime4j_jni.so")
+                    val allowed = listOf("arm64-v8a", "x86_64").flatMap { abi ->
+                        expected.map { "lib/$abi/$it" }
+                    }.toSet()
+                    check(entries.filter { it.endsWith(".so") }.toSet() == allowed) { "Unexpected native files" }
+                    for (path in allowed) {
+                        archive.getInputStream(archive.getEntry(path)).use { checkLoadAlignment(it.readBytes(), path) }
+                    }
+                    for (file in dictionaries.asFile.listFiles().orEmpty()) {
+                        val entry = checkNotNull(archive.getEntry("assets/dictionaries/${file.name}"))
+                        check(archive.getInputStream(entry).use { it.readBytes() }.contentEquals(file.readBytes())) {
+                            "Dictionary changed during packaging"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    tasks.matching { it.name == "assemble$name" || it.name == "check" }.configureEach {
+        dependsOn(audit)
+    }
+}
+
+apply(from = "gradle/models.gradle.kts")

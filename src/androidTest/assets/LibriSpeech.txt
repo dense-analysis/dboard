@@ -1,0 +1,11 @@
+LibriSpeech (c) 2014 by Vassil Panayotov
+
+LibriSpeech ASR corpus is licensed under a
+Creative Commons Attribution 4.0 International License.
+
+See https://creativecommons.org/licenses/by/4.0/.
+
+Source: https://www.openslr.org/12/
+test-clean 4446-2275-0004, Alexander's Bridge, chapter 6,
+read by Jen Maxwell. Extracted from FLAC as 16 kHz little-endian
+mono floating point PCM for DBoard instrumentation only.

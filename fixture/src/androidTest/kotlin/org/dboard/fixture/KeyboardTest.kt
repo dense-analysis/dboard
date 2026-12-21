@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard.fixture
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Rect
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.Button
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.FutureTask
+
+/** Runs in the editor's UID. The IME receives real remote InputConnection and touch events. */
+class KeyboardTest {
+    private val runner = InstrumentationRegistry.getInstrumentation()
+    private val args = InstrumentationRegistry.getArguments()
+    private val automation get() = runner.uiAutomation
+    private lateinit var activity: EditorActivity
+
+    private fun <T> main(action: () -> T): T {
+        val result = FutureTask(action)
+        runner.runOnMainSync(result)
+        return result.get()
+    }
+
+    private fun waitFor(reason: String, seconds: Int = 60, condition: () -> Boolean) {
+        val until = SystemClock.uptimeMillis() + seconds * 1000L
+        do {
+            if (condition()) return
+            SystemClock.sleep(90)
+        } while (SystemClock.uptimeMillis() < until)
+        fail("Timed out waiting for $reason")
+    }
+
+    private fun node(label: String): AccessibilityNodeInfo? {
+        val window = automation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        val root = window?.root ?: return null
+        if (root.packageName != "org.dboard") return null
+        return root.findAccessibilityNodeInfosByText(label).firstOrNull {
+            it.isVisibleToUser && (label.equals(it.contentDescription?.toString(), ignoreCase = true) ||
+                label.equals(it.text?.toString(), ignoreCase = true))
+        }
+    }
+
+    private fun bounds(key: String): Rect {
+        var target: Rect? = null
+        waitFor("key $key") {
+            target = node(key)?.let { item -> Rect().also(item::getBoundsInScreen) }
+            target?.isEmpty == false
+        }
+        return checkNotNull(target)
+    }
+
+    private fun button(name: String) {
+        assertTrue(main { activity.window.decorView.findViewWithTag<Button>(name).performClick() })
+    }
+
+    private fun expect(text: String) {
+        waitFor("editor update") { main { activity.editor.text.toString() == text } }
+    }
+
+    private fun inject(event: MotionEvent, synchronous: Boolean = false) {
+        try {
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            assertTrue("Event rejected", automation.injectInputEvent(event, synchronous))
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun tap(key: String) {
+        val rect = bounds(key)
+        val time = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            inject(MotionEvent.obtain(time, time + action, action, rect.exactCenterX(), rect.exactCenterY(), 0),
+                synchronous = action == MotionEvent.ACTION_UP)
+        }
+    }
+
+    @Before fun open() {
+        assumeTrue("Run on a dedicated test profile with -e liveIme true", args.getString("liveIme") == "true")
+        val context = runner.targetContext
+        val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        assertEquals("Select DBoard first", "org.dboard", ComponentName.unflattenFromString(current)?.packageName)
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        val intent = Intent(context, EditorActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        activity = runner.startActivitySync(intent) as EditorActivity
+        waitFor("editor focus") { main { activity.hasWindowFocus() } }
+        button("Text")
+        bounds("Space")
+    }
+
+    @After fun close() {
+        if (::activity.isInitialized) main { activity.finishAndRemoveTask() }
+    }
+
+    @Test fun correctionUndoAndNextWord() {
+        tap("t")
+        expect("T")
+        tap("e")
+        tap("h")
+        expect("Teh")
+        bounds("The")
+        tap("Space")
+        expect("The ")
+        tap("Backspace")
+        expect("Teh")
+        tap("Space")
+        expect("Teh ")
+        button("Text")
+        for (c in "thank") tap(c.toString())
+        tap("Space")
+        expect("Thank ")
+        tap("you")
+        expect("Thank you")
+    }
+
+    @Test fun clipboardAndSystemPaste() {
+        val clipboard = activity.getSystemService(ClipboardManager::class.java)!!
+        val clean = "https://youtu.be/abc?t=45"
+        val raw = "https://youtu.be/abc?si=tracking&t=45"
+        fun current() = main { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
+        val cleaning = args.getString("clean") != "disabled"
+        val expected = if (cleaning) clean else raw
+        button("Copy")
+        waitFor("system clipboard") { current() == expected }
+        if (!cleaning) SystemClock.sleep(1500)
+        assertTrue(current() == expected)
+        val description = main { clipboard.primaryClipDescription!! }
+        assertEquals("Test clip", description.label)
+        assertEquals(73, description.extras?.getInt("org.dboard.fixture"))
+        button("Paste")
+        expect(expected)
+        button("Clear")
+        button("Sensitive")
+        waitFor("sensitive clip") { current() == raw }
+        SystemClock.sleep(1500)
+        assertTrue(current() == raw)
+        button("Paste")
+        expect(raw)
+        tap("Clipboard")
+        bounds("Back to keys")
+        assertNull(node(raw))
+        tap("Back to keys")
+        bounds("Space")
+    }
+
+    @Test fun privatePasswordAndNumericFields() {
+        bounds("Dictate")
+        button("Private")
+        bounds("Settings")
+        assertNull(node("Clipboard"))
+        assertNull(node("Dictate"))
+        button("Password")
+        bounds("'")
+        assertNull(node("Clipboard"))
+        assertNull(node("Dictate"))
+        tap("t")
+        tap("e")
+        tap("h")
+        tap("Space")
+        expect("teh ")
+        button("Number")
+        bounds("4")
+        assertNull(node("q"))
+        tap("4")
+        tap("2")
+        expect("42")
+        button("Text")
+        bounds("Clipboard")
+        bounds("Dictate")
+    }
+
+    @Test fun swipeFromRecordedTrajectory() {
+        assumeTrue(args.getString("swipe") == "required")
+        val words = runner.context.assets.open("gestures.tsv").bufferedReader().use { it.readLines() }
+        bounds("The")
+        val q = bounds("q")
+        val width = bounds("p").right - q.left
+        val height = bounds("m").bottom - q.top
+        val line = words.first().split('\t')
+        val data = line.drop(1).map { it.split(',').map(String::toFloat) }
+        val down = SystemClock.uptimeMillis() - data.last()[2].toLong()
+        fun point(index: Int, action: Int): MotionEvent {
+            val (x, y, t) = data[index]
+            return MotionEvent.obtain(down, down + t.toLong(), action, q.left + x * width, q.top + y * height, 0)
+        }
+        val first = point(0, MotionEvent.ACTION_DOWN)
+        val move = point(1, MotionEvent.ACTION_MOVE)
+        for (i in 2 until data.lastIndex) {
+            val (x, y, t) = data[i]
+            move.addBatch(down + t.toLong(), q.left + x * width, q.top + y * height, 1f, 1f, 0)
+        }
+        val last = point(data.lastIndex, MotionEvent.ACTION_UP)
+        inject(first)
+        inject(move)
+        inject(last, synchronous = true)
+        try {
+            expect(line.first())
+        } catch (failure: AssertionError) {
+            val length = main { activity.editor.text.length }
+            throw AssertionError("Swipe result differed, character count=$length", failure)
+        }
+        tap("Backspace")
+        expect("")
+    }
+}

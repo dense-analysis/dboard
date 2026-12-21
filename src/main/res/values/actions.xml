@@ -1,0 +1,18 @@
+<resources>
+    <item type="id" name="lock_shift" />
+    <item type="id" name="move_left" />
+    <item type="id" name="move_right" />
+    <item type="id" name="select_left" />
+    <item type="id" name="select_right" />
+    <item type="id" name="delete_word" />
+    <item type="id" name="variant_0" />
+    <item type="id" name="variant_1" />
+    <item type="id" name="variant_2" />
+    <item type="id" name="variant_3" />
+    <item type="id" name="variant_4" />
+    <item type="id" name="variant_5" />
+    <item type="id" name="variant_6" />
+    <item type="id" name="variant_7" />
+    <item type="id" name="variant_8" />
+    <item type="id" name="variant_9" />
+</resources>

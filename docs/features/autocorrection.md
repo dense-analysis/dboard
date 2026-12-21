@@ -1,0 +1,58 @@
+# Autocorrection
+
+The C++ language engine ranks alternative spellings while you type.
+A candidate and an automatic replacement are separate decisions.
+For example, “cant” is a word. “can't” can be suggested while “cant”
+is left intact. “teh” can become “the”.
+
+The search in src/main/cpp/language.cpp traverses a dictionary trie
+with one row of edit costs per depth. Swapped neighbours and duplicate
+presses cost less than unrelated letters. Key centres and the position
+inside the tapped key affect substitution costs. The ranker combines
+these costs with word frequencies and preceding words. It also checks
+plausible splits such as “thankyou” and dictionary spelling shortcuts
+such as “wierd”. The original spelling is protected for known entries,
+mixed case and explicitly typed apostrophes. The pronoun “I” has a
+capitalisation rule.
+
+The alpha compares the squared distances to the pressed and proposed
+keys and weights vertical misses more heavily. A two-letter unknown
+word can be changed only for a close, common two-letter candidate
+with a clear lead. The recorded-tap tables describe earlier tuning
+runs. Final thresholds still need independent validation.
+
+An ambiguous alternative can be offered without replacing the original.
+The thresholds are conservative on short words. There is no guarantee
+that a missing letter has a unique interpretation. See the synthetic
+[tests](../benchmarks.md) and [dictionary limits](dictionaries.md).
+
+## Editing
+
+Tap a suggestion to accept it. Space and common punctuation can apply
+a ready, high-confidence correction. Backspace immediately afterwards
+restores the typed text and remembers that rejection in this process.
+A held suggestion can save the spelling. Turn off Auto-correction in
+Typing to require explicit acceptance. Private mode avoids personal
+data. Passwords, URL, email and no-suggestions fields skip the ranker.
+See Typing.kt and TypingTest.kt for editor behaviour.
+
+On Android 11 the test editor received “Teh”, then “The ” on space.
+Backspace restored the original spelling. The centre suggestion in
+the [screen capture](../images/correction.png) is the correction.
+
+A quick space or punctuation tap can arrive before ranking finishes.
+The separator is inserted immediately. If the pending result arrives
+within 200 ms, the keyboard can still correct that exact token and
+separator. It gives up after an intervening edit, cursor movement,
+focus change or expiry. Backspace also undoes a late correction.
+TypingTest reproduces the original missed correction and verifies
+these conditions with a controllable clock.
+
+With both Swipe typing and Next-word suggestions enabled, the local
+swipe model can help rank a partly typed word. It supplies likely
+spellings once per context. DBoard still requires a plausible match
+to the keys before suggesting a correction. Native tests check
+context-dependent order, filtering, duplicate and known words.
+See [predictions](predictions.md) and [recorded taps][taps].
+
+[taps]: ../benchmarks.md#recorded-taps

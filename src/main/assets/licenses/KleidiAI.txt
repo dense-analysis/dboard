@@ -1,0 +1,5 @@
+KleidiAI kernels (kai/)
+Copyright 2024-2025 Arm Limited and/or its affiliates <open-source-office@arm.com>
+Licensed under Apache License 2.0. See Apache-2.0.txt.
+Source: https://github.com/ARM-software/kleidiai
+Revision 45bf06030727ce049793ce6749e943cc2ea896fe

@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard.language
+
+import android.os.Handler
+import android.os.Looper
+import org.dboard.DBoardApp
+import org.dboard.models.BadModel
+import org.dboard.models.Pack
+import org.dboard.settings.English
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+interface WordSource {
+    fun suggest(
+        typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
+    )
+    fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit)
+}
+
+/**
+ * The serial queue owns both native handles. Never mutate a trie while the swipe
+ * engine is using it. Only the latest ordinary suggestion can still be useful.
+ */
+class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val loader = Executors.newSingleThreadExecutor()
+    private val request = AtomicLong()
+    private val session = AtomicLong()
+    private var desired: English? = null
+    private var words = -1L
+    private var enabled = false
+    private var lexicon: Lexicon? = null
+    private var decoder: CompletableFuture<Swipe?>? = null
+    private var previousContext: List<String> = emptyList()
+    private var predictions: Array<String>? = null
+    @Volatile private var retry = false
+
+    fun prepare(language: English, personal: Boolean) {
+        val refresh = language != desired || retry
+        retry = false
+        val vocabulary = if (personal) app.vocabulary.version else -1L
+        val swipe = app.ready && app.options.swipe && Pack.SWIPE in app.installed
+        if (!refresh && words == vocabulary && enabled == swipe) return
+        val reload = refresh || swipe != enabled
+        val additions = if (personal) app.vocabulary.words else emptyList()
+        words = vocabulary
+        enabled = swipe
+        desired = language
+        worker.execute {
+            if (reload) releaseDecoder()
+            if (refresh) releaseDictionary()
+            if (swipe && decoder == null) {
+                decoder = CompletableFuture.supplyAsync({
+                    safely { app.models.open(Pack.SWIPE, ::Swipe) }.also { if (it == null) retry = true }
+                }, loader)
+            }
+            if (lexicon == null) {
+                lexicon = safely {
+                    fun data(name: String) = app.assets.open("dictionaries/$name.gzip").use { it.readBytes() }
+                    Lexicon(data("en_${language.name}_wordlist.combined"), data("context.tsv"))
+                }
+            }
+            if (safely { lexicon?.personal(additions) } == null) retry = true
+        }
+    }
+
+    override fun suggest(
+        typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
+    ) {
+        val id = request.incrementAndGet()
+        val predict = app.options.predict && history.isNotEmpty()
+        worker.execute {
+            if (id != request.get()) return@execute
+            val neural = if (predict) predictOnce(history) else null
+            if (id != request.get()) return@execute
+            val result = safely { lexicon?.suggest(typed, history, taps, personal, neural) } ?: return@execute
+            main.post { if (id == request.get()) done(result) }
+        }
+    }
+
+    private fun predictOnce(history: List<String>): Array<String>? {
+        if (previousContext == history) return predictions
+        // A model still opening must never hold up ordinary suggestions.
+        val result = safely { decoder?.getNow(null)?.predict(history) } ?: return null
+        previousContext = history
+        predictions = result
+        return result
+    }
+
+    private fun forgetContext() {
+        previousContext = emptyList()
+        predictions = null
+    }
+
+    override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) {
+        val id = session.get()
+        worker.execute {
+            if (id != session.get()) return@execute
+            val result = safely {
+                val engine = decoder?.get()
+                if (id != session.get()) return@execute
+                lexicon?.let { engine?.recognize(it, personal, path, history) }
+            }.orEmpty()
+            main.post { if (id == session.get()) done(result) }
+        }
+    }
+
+    fun cancel() {
+        request.incrementAndGet()
+        session.incrementAndGet()
+        worker.execute(::forgetContext)
+    }
+
+    fun release() {
+        cancel()
+        desired = null
+        worker.execute {
+            releaseDecoder()
+            releaseDictionary()
+        }
+    }
+
+    private fun releaseDecoder() {
+        forgetContext()
+        decoder?.thenAccept { it?.close() }
+        decoder = null
+    }
+
+    private fun releaseDictionary() {
+        lexicon?.close()
+        lexicon = null
+    }
+
+    override fun close() {
+        release()
+        worker.execute { loader.shutdown() }
+        worker.shutdown()
+    }
+
+    private inline fun <T> safely(run: () -> T): T? = try {
+        run()
+    } catch (_: BadModel) {
+        app.inspectModels()
+        null
+    } catch (_: Exception) {
+        null
+    } catch (_: LinkageError) {
+        null
+    } catch (_: OutOfMemoryError) {
+        retry = true
+        null
+    }
+}

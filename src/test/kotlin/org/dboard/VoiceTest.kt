@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard
+
+import org.dboard.models.Pack
+import org.dboard.voice.*
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+class VoiceTest {
+    private val frame = ShortArray(Segments.FRAME) { 1200 }
+    private val quiet = ShortArray(Segments.FRAME)
+
+    @Test fun silenceAndBriefHesitation() {
+        val windows = Segments(2)
+        repeat(300) { assertNull(windows.append(quiet, false)) }
+        repeat(12) { assertNull(windows.append(frame, true)) }
+        repeat(25) { assertNull(windows.append(quiet, false)) }
+        repeat(2) { assertNull(windows.append(frame, true)) }
+        assertFalse(windows.shouldStop)
+        repeat(34) { assertNull(windows.append(quiet, false)) }
+        val segment = windows.append(quiet, false)!!
+        assertTrue(segment.size < 90 * Segments.FRAME)
+        assertTrue(windows.atPause)
+        assertFalse(windows.shouldStop)
+        repeat(65) { assertNull(windows.append(quiet, false)) }
+        assertTrue(windows.shouldStop)
+        assertNull(windows.finish())
+        val manual = Segments(0)
+        repeat(800) { manual.append(quiet, false) }
+        assertFalse(manual.shouldStop)
+    }
+
+    @Test fun longWindowsAreBoundedAndDisjoint() {
+        val windows = Segments(0)
+        var samples = 0
+        var previews = 0
+        repeat(5500) { i ->
+            val part = windows.append(if (i % 491 == 0) quiet else frame, true)
+            if (part != null) {
+                assertTrue(part.size in 425 * Segments.FRAME..600 * Segments.FRAME)
+                samples += part.size
+            }
+            windows.preview()?.let { previews++ }
+        }
+        samples += windows.finish()!!.size
+        assertEquals(5500 * Segments.FRAME, samples)
+        assertTrue("Unexpected preview count $previews", previews in 25..41)
+    }
+
+    @Test fun fadingPauseStraddlingMaximumWindowEmitsOnce() {
+        val windows = Segments(2)
+        repeat(570) { assertNull(windows.append(frame, true)) }
+        val segments = mutableListOf<FloatArray>()
+        repeat(35) { i ->
+            val fading = ShortArray(Segments.FRAME) { (40 - i).toShort() }
+            windows.append(fading, false)?.let(segments::add)
+        }
+        assertEquals(1, segments.size)
+        assertEquals(582 * Segments.FRAME, segments.single().size)
+        assertTrue(windows.atPause)
+        repeat(65) { assertNull(windows.append(quiet, false)) }
+        assertTrue(windows.shouldStop)
+        assertNull(windows.finish())
+    }
+
+    @Test fun hesitationAtMaximumWindowPreservesEverySpokenFrame() {
+        for (pause in 1..34) {
+            val windows = Segments(0)
+            val segments = mutableListOf<FloatArray>()
+            repeat(599) { assertNull(windows.append(frame, true)) }
+            repeat(pause) { windows.append(quiet, false)?.let(segments::add) }
+            repeat(80) { windows.append(frame, true)?.let(segments::add) }
+            windows.finish()?.let(segments::add)
+            assertTrue(segments.all { it.size in 1..600 * Segments.FRAME })
+            assertEquals(679 * Segments.FRAME, segments.sumOf { it.count { sample -> sample > 0 } })
+        }
+    }
+
+    private class Events : VoiceEvents {
+        val terminal = CountDownLatch(1)
+        val ready = CountDownLatch(1)
+        var complete = 0
+        var failures = 0
+        var drafts = 0
+        override fun listening() = ready.countDown()
+        override fun level(volume: Float) = Unit
+        override fun transcribing() = Unit
+        override fun draft(text: String) { drafts++ }
+        override fun complete(text: String) {
+            complete++
+            terminal.countDown()
+        }
+        override fun problem(message: String) {
+            failures++
+            terminal.countDown()
+        }
+    }
+
+    private class DelayedDecoder : Decoder {
+        val decoding = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        override fun reset() = Unit
+        override fun decode(audio: FloatArray, finalSegment: Boolean): String {
+            decoding.countDown()
+            resume.await(4, TimeUnit.SECONDS)
+            return "test"
+        }
+        override fun cancel() = resume.countDown()
+        override fun close() = closed.countDown()
+    }
+
+    private fun requireNative() = assumeTrue(File("build/host/libdboard_audio.so").isFile)
+
+    @Test fun cancelWhileDecodingReleasesAndNeverCommits() {
+        requireNative()
+        val decoder = DelayedDecoder()
+        val events = Events()
+        val released = CountDownLatch(1)
+        val source = object : AudioStream {
+            var seed = 241
+            override fun read(frame: ShortArray): Boolean {
+                for (i in frame.indices) {
+                    seed = (seed * 1664525 + 1013904223)
+                    frame[i] = (seed shr 18).toShort()
+                }
+                Thread.sleep(1)
+                return true
+            }
+            override fun stop() = Unit
+            override fun close() = released.countDown()
+        }
+        Dictation({ decoder }, { source }, { it() }).use { session ->
+            session.start(Pack.TINY, 0, 0, events)
+            assertTrue(events.ready.await(2, TimeUnit.SECONDS))
+            assertTrue(decoder.decoding.await(3, TimeUnit.SECONDS))
+            session.cancel()
+            assertTrue(released.await(2, TimeUnit.SECONDS))
+            assertTrue(decoder.closed.await(2, TimeUnit.SECONDS))
+            assertFalse(session.active)
+        }
+        assertEquals(0, events.drafts + events.failures + events.complete)
+    }
+
+    @Test fun captureOrLoadFailureCanRetry() {
+        requireNative()
+        val calls = AtomicInteger()
+        Dictation({
+            if (calls.incrementAndGet() == 1) throw MemoryShortage()
+            DelayedDecoder()
+        }, { throw SecurityException() }, { it() }).use { session ->
+            for (n in 1..2) {
+                val events = Events()
+                session.start(Pack.BASE, 4, 0, events)
+                assertTrue(events.terminal.await(2, TimeUnit.SECONDS))
+                assertEquals(1, events.failures)
+                assertEquals(0, events.complete)
+                assertFalse(session.active)
+            }
+        }
+    }
+
+    @Test fun failureReleasesABlockingRecorderAndSuppressesQueuedCallbacks() {
+        requireNative()
+        val callbacks = LinkedBlockingQueue<() -> Unit>()
+        val reading = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val stream = object : AudioStream {
+            override fun read(frame: ShortArray): Boolean {
+                reading.countDown()
+                stopped.await(5, TimeUnit.SECONDS)
+                return false
+            }
+            override fun stop() = stopped.countDown()
+            override fun close() = released.countDown()
+        }
+        val events = Events()
+        Dictation({
+            check(reading.await(2, TimeUnit.SECONDS))
+            throw MemoryShortage()
+        }, { stream }, { callbacks.add(it) }).use { session ->
+            session.start(Pack.PARAKEET, 4, 60, events)
+            assertTrue(reading.await(2, TimeUnit.SECONDS))
+            val listening = callbacks.poll(2, TimeUnit.SECONDS)!!
+            val failure = callbacks.poll(2, TimeUnit.SECONDS)!!
+            listening()
+            failure()
+            assertEquals(1L, events.ready.count)
+            assertEquals(1, events.failures)
+            assertEquals(0, events.complete)
+            assertTrue(stopped.await(2, TimeUnit.SECONDS))
+            assertTrue(released.await(2, TimeUnit.SECONDS))
+            assertFalse(session.active)
+        }
+    }
+
+    @Test fun cancellingDuringLoadDiscardsLateEventsAndClosesTheModel() {
+        requireNative()
+        val callbacks = LinkedBlockingQueue<() -> Unit>()
+        val started = CountDownLatch(1)
+        val releaseLoad = CountDownLatch(1)
+        val decoder = DelayedDecoder()
+        val events = Events()
+        Dictation({
+            started.countDown()
+            releaseLoad.await(5, TimeUnit.SECONDS)
+            decoder
+        }, {
+            started.await(2, TimeUnit.SECONDS)
+            throw SecurityException()
+        }, { callbacks.add(it) }).use { session ->
+            session.start(Pack.TINY, 0, 300, events)
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            session.cancel()
+            releaseLoad.countDown()
+            assertTrue(decoder.closed.await(2, TimeUnit.SECONDS))
+            while (callbacks.isNotEmpty()) callbacks.remove().invoke()
+            assertEquals(0, events.failures + events.complete + events.drafts)
+            assertFalse(session.active)
+        }
+    }
+}

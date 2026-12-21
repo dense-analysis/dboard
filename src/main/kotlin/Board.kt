@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Paint
+import android.inputmethodservice.InputMethodService
+import android.os.*
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import org.dboard.clipboard.ClipboardPanel
+import org.dboard.clipboard.SystemClipboard
+import org.dboard.editor.*
+import org.dboard.keyboard.*
+import org.dboard.language.*
+import org.dboard.models.Pack
+import org.dboard.settings.Options
+import org.dboard.voice.*
+
+class Board : InputMethodService(), BoardActions {
+    private val app get() = application as DBoardApp
+    private lateinit var language: LanguageWorker
+    private lateinit var clips: SystemClipboard
+    private lateinit var voice: Dictation
+    private val main = Handler(Looper.getMainLooper())
+    private var timer: Runnable? = null
+    private val order = InputOrder(
+        setTimeout = { time, action ->
+            timer?.let { main.removeCallbacks(it) }
+            timer = Runnable(action).also { main.postDelayed(it, time) }
+        },
+        stopTimer = { timer?.let { main.removeCallbacks(it) }; timer = null },
+    )
+    private val observe: () -> Unit = { preferencesChanged() }
+    private var configuration: Options? = null
+    private var speechPack: Pack? = null
+    private var keyboard: Keyboard? = null
+    private var typing: Typing? = null
+    private var field = Field()
+    private var start = -1
+    private var end = -1
+    private var generation = 0L
+    private var panelVersion = 0L
+    private var emojis: List<EmojiGroup>? = null
+    private val release = Runnable { if (typing == null) language.release() }
+
+    override fun onCreate() {
+        super.onCreate()
+        language = LanguageWorker(app)
+        clips = SystemClipboard(app)
+        voice = dictation(app)
+        app.observe(observe)
+        preferencesChanged()
+    }
+
+    override fun onEvaluateFullscreenMode() = false
+
+    override fun onCreateInputView(): View {
+        keyboard?.keys?.cancelTouch()
+        return Keyboard(this, this).also {
+            it.configure(field, app.options)
+            keyboard = it
+        }
+    }
+
+    override fun onStartInput(info: EditorInfo, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        stopSession()
+        field = Field.of(info.inputType, info.imeOptions, info.privateImeOptions)
+        start = info.initialSelStart
+        end = info.initialSelEnd
+        clips.configure(field.privateMode)
+        if (field.words) language.prepare(app.options.language, field.personal)
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        begin(info)
+    }
+
+    private fun begin(info: EditorInfo) {
+        stopSession()
+        main.removeCallbacks(release)
+        field = Field.of(info.inputType, info.imeOptions, info.privateImeOptions)
+        configuration = app.options
+        val view = keyboard ?: return
+        view.configure(field, app.options)
+        clips.configure(field.privateMode)
+        clips.onPrimaryClipChanged()
+        val connection = currentInputConnection ?: return
+        val token = generation
+        val editor = AndroidEditor(connection, field.keyEvents) {
+            generation == token && currentInputConnection === connection
+        }
+        val doc = Document(editor, field, start, end)
+        if (field.words) language.prepare(app.options.language, field.personal)
+        val session = Typing(doc, field, app.options, app.vocabulary, language) {
+            typing?.let { view.render(it) }
+        }
+        typing = session
+        session.start()
+        view.render(session)
+        val granted = app.microphoneResult
+        app.microphoneResult = null
+        if (field.voice && granted != null) {
+            if (granted) view.message("Tap the microphone to start")
+            else view.message("Microphone off · App permissions") {
+                val details = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(android.net.Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    startActivity(details)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    view.message("Check microphone access in Settings")
+                }
+            }
+        }
+    }
+
+    private fun preferencesChanged() {
+        if (!app.ready) return
+        clips.configure(field.privateMode)
+        val pack = speechPack
+        if (pack != null && (pack !in app.installed || pack != app.options.engine(app.installed) ||
+            configuration?.keepSeconds != app.options.keepSeconds)) {
+            speechPack = null
+            if (voice.active) {
+                closePanel()
+                keyboard?.message("Check voice model") { open("models") }
+            }
+            voice.release()
+        }
+        val session = typing ?: return
+        if (configuration != app.options) {
+            currentInputEditorInfo?.let { begin(it) }
+        } else if (field.words) {
+            language.prepare(app.options.language, session.field.personal)
+        }
+    }
+
+    private fun stopSession() {
+        generation++
+        panelVersion++
+        clips.dismiss()
+        order.clear()
+        typing?.close()
+        typing = null
+        language.cancel()
+        voice.cancel()
+        keyboard?.endSession()
+        main.removeCallbacks(release)
+        main.postDelayed(release, 120_000)
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        stopSession()
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onFinishInput() {
+        stopSession()
+        field = Field()
+        clips.configure(false)
+        super.onFinishInput()
+    }
+
+    override fun onWindowHidden() {
+        stopSession()
+        super.onWindowHidden()
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        if (typing == null) currentInputEditorInfo?.let { begin(it) }
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+                                   candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        start = newSelStart
+        end = newSelEnd
+        if (typing?.selectionChanged(newSelStart, newSelEnd) == true) {
+            order.clear()
+            if (voice.active) closePanel()
+            typing?.let { keyboard?.render(it) }
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            if (voice.active && level == TRIM_MEMORY_RUNNING_CRITICAL) {
+                closePanel()
+                keyboard?.message("Not enough memory for dictation")
+            }
+            if (!voice.active) voice.release()
+            if (typing == null) language.release()
+            emojis = null
+        }
+    }
+
+    override fun onDestroy() {
+        app.removeObserver(observe)
+        stopSession()
+        main.removeCallbacksAndMessages(null)
+        keyboard = null
+        language.close()
+        voice.close()
+        clips.close()
+        super.onDestroy()
+    }
+
+    override fun key(key: Key, x: Float, y: Float, time: Long) {
+        val view = keyboard ?: return
+        view.clearNotice()
+        when (key.action) {
+            Action.ABC -> view.keys.show(Page.ABC)
+            Action.SYMBOLS -> view.keys.show(Page.SYMBOLS)
+            Action.MORE -> view.keys.show(Page.MORE)
+            Action.EMOJI -> emoji()
+            Action.SETTINGS -> settings()
+            Action.NONE -> Unit
+            else -> order.tap {
+                val session = typing ?: return@tap
+                when (key.action) {
+                    Action.SHIFT -> session.shift(time)
+                    Action.SPACE -> {
+                        session.type(" ", time)
+                        if (view.keys.page == Page.SYMBOLS || view.keys.page == Page.MORE) view.keys.show(Page.ABC)
+                    }
+                    Action.DELETE -> session.backspace()
+                    Action.ENTER -> session.enter(time)
+                    else -> session.type(key.label, time, x, y)
+                }
+            }
+        }
+    }
+
+    override fun alternate(text: String) = order.tap { typing?.type(text, SystemClock.uptimeMillis()) }
+    override fun caps() = order.tap { typing?.caps() }
+    override fun choose(word: String) = order.tap { typing?.choose(word) }
+    override fun move(steps: Int, selecting: Boolean) = order.tap { typing?.move(steps, selecting) }
+    override fun delete(count: Int) = order.tap { typing?.deleteWords(count) }
+
+    override fun gesture(path: Gesture) {
+        val view = keyboard ?: return
+        if (Pack.SWIPE !in app.installed) {
+            view.message("Set up swipe typing") { open("models") }
+            return
+        }
+        order.swipe(start = { done ->
+            val session = typing
+            if (session == null) done() else session.wordSwipe(path) { ok ->
+                if (!ok && typing === session) view.message("Try again or check swipe model") { open("models") }
+                done()
+            }
+        }, timedOut = {
+            typing?.cancelPending()
+            view.message("Swipe took too long")
+        })
+    }
+
+    override fun dictionary(word: String) {
+        if (!field.personal || !app.ready) return
+        val view = keyboard ?: return
+        val vocabulary = app.vocabulary
+        if (vocabulary.contains(word)) {
+            view.message("Remove from dictionary") {
+                vocabulary.remove(word)
+                view.message("Word removed")
+            }
+        } else if (vocabulary.add(word)) {
+            view.message("Saved to dictionary")
+        } else view.message("Use an English word of up to 32 letters")
+    }
+
+    override fun settings() = open("home")
+
+    private fun open(page: String) {
+        startActivity(Intent(this, Settings::class.java).putExtra("section", page)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+    }
+
+    private fun closePanel() {
+        panelVersion++
+        clips.dismiss()
+        voice.cancel()
+        keyboard?.closePanel()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && keyboard?.showingPanel == true) {
+            closePanel()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun emoji() {
+        val view = keyboard ?: return
+        val id = ++panelVersion
+        val panel = EmojiPanel(this, view.colours,
+            type = { word -> order.tap { typing?.insert(word) } }, back = ::closePanel,
+            delete = { order.tap { typing?.backspace() } })
+        view.show(panel)
+        emojis?.let { panel.load(it); return }
+        app.modelWorker.execute {
+            val paint = Paint()
+            val groups = assets.open("emoji-test.txt").use { readEmoji(it, paint::hasGlyph) }
+            main.post {
+                if (id == panelVersion) {
+                    emojis = groups
+                    panel.load(groups)
+                }
+            }
+        }
+    }
+
+    override fun clipboard() {
+        val view = keyboard ?: return
+        val session = typing ?: return
+        if (!session.field.clipboard) return
+        val id = ++panelVersion
+        val panel = ClipboardPanel(this, view.colours, app.options.history,
+            back = ::closePanel, settings = { open("clipboard") },
+            clear = { app.history.clear(); clipboard() },
+            paste = { entry ->
+                clips.paste(entry) { text ->
+                    if (typing === session && panelVersion == id) {
+                        closePanel()
+                        order.tap { session.insert(text) }
+                    }
+                }
+            })
+        view.show(panel)
+        clips.panel { entries -> if (id == panelVersion) panel.show(entries) }
+    }
+
+    override fun microphone() {
+        val view = keyboard ?: return
+        val session = typing ?: return
+        if (!field.voice || !app.ready) return
+        val pack = app.options.engine(app.installed)
+        if (pack == null) {
+            view.message("Install a voice model") { open("models") }
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startActivity(Intent(this, MicrophonePermission::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        if (session.doc.selection) {
+            view.message("Place the cursor to dictate")
+            return
+        }
+        order.clear()
+        session.cancelPending()
+        val anchor = session.doc.version
+        val panel = VoicePanel(this, view.colours, pack.title, ::closePanel, voice::stop)
+        view.show(panel)
+        speechPack = pack
+        voice.start(pack, app.options.silenceSeconds, app.options.keepSeconds, object : VoiceEvents {
+            override fun listening() = panel.listen()
+            override fun transcribing() = panel.working()
+            override fun level(volume: Float) = panel.meter(volume)
+            override fun draft(text: String) = panel.update(text)
+            override fun complete(text: String) {
+                view.closePanel()
+                if (typing === session && !session.dictation(text, anchor)) {
+                    view.message("Text changed. Dictation discarded.")
+                }
+            }
+            override fun problem(message: String) {
+                view.closePanel()
+                view.message(message)
+            }
+        })
+    }
+}

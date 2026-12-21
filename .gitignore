@@ -1,2 +1,9 @@
 /.codex/stop-trigger
 /.ignored
+.gradle/
+.kotlin/
+build/
+local.properties
+.cxx/
+.externalNativeBuild/
+.idea/

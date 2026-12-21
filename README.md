@@ -1,0 +1,32 @@
+# DBoard
+
+A GPLv3 Android keyboard for British and American English. Type with
+local correction and predictions, edit with gestures, pick emoji and
+clean tracking parameters from links copied to the clipboard. DBoard
+has no internet permission. Learning and clipboard history are opt-in.
+
+Swipe typing and dictation need [separate models][packs]. Swipe uses
+the FUTO Swipe Model, powered by FUTO Swipe technology. Dictation uses
+Parakeet TDT v3, Parakeet Ultra or Whisper on the CPU. You can use
+ordinary typing without installing any models.
+
+## Try it
+
+Use an ARM64 Android 9+ device or x86-64 emulator. For the signed
+v0.1 alpha, see [installation and optional packs](docs/installation.md).
+To build from source, follow the [SDK setup](docs/building.md) and run
+
+    ./gradlew :assembleDebug
+    adb install -r build/outputs/apk/debug/DBoard-debug.apk
+
+Open DBoard, enable the keyboard and select it in Android's picker.
+See [installation](docs/installation.md) for details. This is a
+development build. Check [verification and limits](docs/testing.md)
+before using it for sensitive input. Link cleaning changes the system
+clipboard by default. You can turn it off under Clipboard.
+
+[Guides](docs/README.md) · [Features](docs/features.md) ·
+[Privacy](docs/privacy.md) · [Measurements](docs/benchmarks.md) ·
+[Licence](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md)
+
+[packs]: docs/features/model-management.md

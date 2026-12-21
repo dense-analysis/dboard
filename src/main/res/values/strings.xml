@@ -1,0 +1,9 @@
+<resources>
+    <string name="clipboard">Clipboard</string>
+    <string name="clear_history">Clear history</string>
+    <string name="history_off">History is off. Only the current plain text can appear here.</string>
+    <string name="history_empty">Copy plain text to see it here.</string>
+    <string name="starting_microphone">Starting microphone…</string>
+    <string name="listening">Listening…</string>
+    <string name="transcribing">Transcribing…</string>
+</resources>

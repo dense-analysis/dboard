@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard.editor
+
+/** Read and write only through the InputConnection belonging to this session. */
+interface Editor {
+    fun read(): Window?
+    fun write(value: String): Boolean
+    fun replace(suffix: String, value: String): Boolean
+    fun backspace(): Boolean
+    fun enter(action: Int): Boolean
+    fun select(start: Int, end: Int): Boolean
+}
+
+data class Window(val before: String, val after: String, val selected: Boolean = false, val cursor: Int = -1)
+
+class Document(
+    private val editor: Editor,
+    private val field: Field,
+    start: Int,
+    end: Int,
+) {
+    private var left = start
+    private var right = end
+    private var window: Window? = null
+    private val pending = ArrayDeque<Pair<Int, Int>>()
+    val hasContext get() = window != null
+    val before get() = window?.before.orEmpty()
+    val after get() = window?.after.orEmpty()
+    val selection get() = left != right
+    val cursor get() = right
+    private var selected = ""
+    var version = 0L
+        private set
+
+    init { refresh() }
+
+    fun refresh() {
+        window = if (!field.sensitive && !field.digits && !field.keyEvents) editor.read() else null
+        window?.let {
+            if (!it.selected && it.cursor >= 0) {
+                left = it.cursor
+                right = it.cursor
+            }
+        }
+        selected = ""
+        version++
+    }
+
+    // Android can coalesce selection callbacks from several consecutive commits.
+    fun selectionChanged(start: Int, end: Int): Boolean {
+        val acknowledged = pending.indexOf(start to end)
+        if (acknowledged >= 0) {
+            repeat(acknowledged + 1) { pending.removeFirst() }
+            return false
+        }
+        if (start == left && end == right) return false
+        pending.clear()
+        left = start
+        right = end
+        refresh()
+        return true
+    }
+
+    private fun moved(start: Int, end: Int = start) {
+        left = start
+        right = end
+        if (start >= 0 && end >= 0) pending.addLast(start to end)
+        if (pending.size > 32) pending.removeFirst()
+        version++
+    }
+
+    fun matches(): Boolean {
+        val old = window ?: return false
+        val current = editor.read() ?: return false
+        if (current.cursor >= 0 && right >= 0 && current.cursor != right) return false
+        return !selection && !old.selected && !current.selected && current.before.endsWith(old.before.takeLast(96)) &&
+            current.after.startsWith(old.after.take(24)) &&
+            (old.before.length >= 96 || old.before == current.before) &&
+            (old.after.length >= 24 || old.after == current.after)
+    }
+
+    fun put(value: String, remove: String = ""): Boolean {
+        if (remove.isNotEmpty() && (!before.endsWith(remove) || !matches())) return false
+        val done = if (remove.isEmpty()) editor.write(value) else editor.replace(remove, value)
+        if (!done) {
+            refresh()
+            return false
+        }
+        val position = minOf(left, right)
+        window = window?.let { Window((it.before.dropLast(remove.length) + value).takeLast(512), it.after) }
+        selected = ""
+        moved(if (position < 0) -1 else (position + value.length - remove.length).coerceAtLeast(0))
+        return true
+    }
+
+    fun erase(): Boolean {
+        if (selection) return put("")
+        if (before.isEmpty()) {
+            val ok = editor.backspace()
+            refresh()
+            if (ok && right > 0 && (window?.cursor ?: -1) < 0) moved(right - 1)
+            return ok
+        }
+        val start = before.previousCluster()
+        return put("", before.substring(start))
+    }
+
+    fun enter(): Boolean = editor.enter(field.action)
+
+    /** Move a collapsed cursor, or extend/shrink from a stable selection anchor. */
+    fun move(steps: Int, extend: Boolean): Boolean {
+        if (right < 0 || steps == 0) return false
+        if (selection && selected.isEmpty()) {
+            val point = if (steps < 0) minOf(left, right) else maxOf(left, right)
+            if (!editor.select(point, point)) return false
+            moved(point)
+            refresh()
+            return true
+        }
+        val combined = before + selected + after
+        val base = minOf(left, right) - before.length
+        val here = right - base
+        var next = here
+        repeat(kotlin.math.abs(steps).coerceAtMost(40)) {
+            next = if (steps < 0) combined.previousCluster(next) else combined.nextCluster(next)
+        }
+        if (next == here || base + next < 0) return false
+        val anchor = if (extend) left - base else next
+        if (!editor.select(base + anchor, base + next)) return false
+        moved(base + anchor, base + next)
+        selected = combined.substring(minOf(next, anchor), maxOf(next, anchor))
+        window = Window(combined.take(minOf(next, anchor)), combined.drop(maxOf(next, anchor)))
+        if (!extend && (before.length < 24 || after.length < 16)) refresh()
+        return true
+    }
+}

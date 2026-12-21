@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard.voice
+
+import org.dboard.models.BadModel
+import org.dboard.models.Pack
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
+
+internal interface AudioStream : AutoCloseable {
+    fun read(frame: ShortArray): Boolean
+    fun stop()
+}
+
+internal interface VoiceEvents {
+    fun listening()
+    fun level(volume: Float)
+    fun draft(text: String)
+    fun transcribing()
+    fun complete(text: String)
+    fun problem(message: String)
+}
+
+internal class MemoryShortage : Exception()
+
+/** The capture thread never waits for inference. Final windows cannot overtake each other. */
+internal class Dictation(
+    private val open: (Pack) -> Decoder,
+    private val stream: () -> AudioStream,
+    private val dispatch: (() -> Unit) -> Unit,
+) : AutoCloseable {
+    private val capture = Executors.newSingleThreadExecutor()
+    private val inference = ScheduledThreadPoolExecutor(1).apply {
+        setExecuteExistingDelayedTasksAfterShutdownPolicy(false)
+        removeOnCancelPolicy = true
+    }
+    private val stopping = Executors.newSingleThreadExecutor()
+    @Volatile private var current: Recording? = null
+    private var cached: Decoder? = null
+    private var cachedPack: Pack? = null
+    private var expiry: java.util.concurrent.ScheduledFuture<*>? = null
+
+    val active get() = current != null
+
+    fun start(pack: Pack, silence: Int, keepSeconds: Int, events: VoiceEvents) {
+        cancel()
+        val job = Recording(pack, silence, keepSeconds, events)
+        current = job
+        inference.execute { job.prepare() }
+        capture.execute { job.listen() }
+    }
+
+    fun stop() {
+        current?.let {
+            if (it.stopped) return
+            it.stopped = true
+            it.events.transcribing()
+            stopping.execute { it.stopInput() }
+        }
+    }
+
+    fun cancel() {
+        val job = current ?: return
+        current = null
+        job.stopped = true
+        stopping.execute { job.abort() }
+        inference.execute {
+            job.forget()
+            unload()
+        }
+    }
+
+    fun release() {
+        cancel()
+        inference.execute { unload() }
+    }
+
+    private fun unload() {
+        expiry?.cancel(false)
+        expiry = null
+        cachedPack = null
+        val old = cached
+        cached = null
+        old?.close()
+    }
+
+    override fun close() {
+        release()
+        capture.execute { inference.shutdown() }
+        capture.shutdown()
+        stopping.shutdown()
+    }
+
+    private inner class Recording(
+        val pack: Pack, val silence: Int, val keepSeconds: Int, val events: VoiceEvents,
+    ) {
+        @Volatile var stopped = false
+        @Volatile private var input: AudioStream? = null
+        @Volatile private var engine: Decoder? = null
+        private val pending = AtomicInteger()
+        private val failed = AtomicBoolean()
+        private val confirmed = StringBuilder()
+        private val live get() = current === this
+        private fun emit(block: VoiceEvents.() -> Unit) = dispatch { if (live && !failed.get()) events.block() }
+
+        fun prepare() = protect("Could not open model. Check the installation.") {
+            expiry?.cancel(false)
+            if (cachedPack != pack) unload()
+            val decoder = cached ?: open(pack).also { cached = it; cachedPack = pack }
+            decoder.reset()
+            engine = decoder
+        }
+
+        fun listen() = protect("Microphone unavailable. Check permission or other recorders.") {
+            val parts = Segments(silence)
+            val frame = ShortArray(Segments.FRAME)
+            try {
+                if (stopped) { finish(); return@protect }
+                VoiceDetector().use { vad ->
+                    stream().use { microphone ->
+                        input = microphone
+                        if (!stopped) emit { listening() }
+                        var packets = 0
+                        while (live && !stopped) {
+                            if (!microphone.read(frame)) {
+                                if (stopped || !live) break
+                                error("Audio input ended")
+                            }
+                            if (++packets % 4 == 0) {
+                                val volume = frame.maxOf { abs(it.toInt()) } / 32768f
+                                emit { level(volume) }
+                            }
+                            val segment = parts.append(frame, vad.speech(frame))
+                            if (segment != null) enqueue(segment, true, parts.atPause)
+                            if (parts.shouldStop) break
+                            if (engine != null && pending.get() == 0) {
+                                parts.preview()?.let { enqueue(it, false, false) }
+                            }
+                        }
+                    }
+                }
+                if (live && !failed.get()) {
+                    parts.finish()?.let { enqueue(it, true, false) }
+                    finish()
+                }
+            } finally {
+                input = null
+                parts.clear()
+                frame.fill(0)
+            }
+        }
+
+        fun stopInput() {
+            runCatching { input?.stop() }
+        }
+
+        fun abort() {
+            stopInput()
+            runCatching { engine?.cancel() }
+        }
+
+        fun forget() {
+            engine = null
+            confirmed.clear()
+        }
+
+        private fun enqueue(audio: FloatArray, final: Boolean, reset: Boolean) {
+            if (!live || pending.incrementAndGet() > 16) {
+                audio.fill(0f)
+                if (live) fail("Speech is falling behind. Try a smaller model.")
+                return
+            }
+            inference.execute {
+                try {
+                    protect("Transcription failed. Try again.") {
+                        if (!final && (stopped || pending.get() > 1)) return@protect
+                        val decoder = checkNotNull(engine)
+                        val text = decoder.decode(audio, final).trim()
+                        if (reset && live) decoder.reset()
+                        val gap = if (confirmed.isEmpty() || text.firstOrNull() in punctuation) "" else " "
+                        if (final && text.isNotEmpty()) confirmed.append(gap).append(text)
+                        val suffix = confirmed.takeLast(384).toString()
+                        val draft = if (final) suffix else suffix + gap + text
+                        emit { draft(draft) }
+                    }
+                } finally {
+                    audio.fill(0f)
+                    pending.decrementAndGet()
+                }
+            }
+        }
+
+        private fun finish() {
+            stopped = true
+            emit { transcribing() }
+            inference.execute {
+                protect("Could not finish dictation.") {
+                    val text = confirmed.toString().trim()
+                    engine?.reset()
+                    forget()
+                    if (keepSeconds == 0) unload() else {
+                        expiry = inference.schedule({ unload() }, keepSeconds.toLong(), TimeUnit.SECONDS)
+                    }
+                    dispatch {
+                        if (!live || failed.get()) return@dispatch
+                        current = null
+                        if (text.isEmpty()) events.problem("No speech detected.") else events.complete(text)
+                    }
+                }
+            }
+        }
+
+        private fun fail(message: String) {
+            stopped = true
+            // A recording error can coincide with a failed model load. The first
+            // terminal callback owns cancellation, including while the UI is busy.
+            if (!failed.compareAndSet(false, true)) return
+            dispatch {
+                if (live) {
+                    cancel()
+                    events.problem(message)
+                }
+            }
+        }
+
+        private inline fun protect(fallback: String, run: () -> Unit) {
+            if (!live || failed.get()) return
+            try {
+                run()
+            } catch (_: MemoryShortage) {
+                fail("Not enough memory. Try a smaller model.")
+            } catch (_: OutOfMemoryError) {
+                fail("Not enough memory. Try a smaller model.")
+            } catch (_: BadModel) {
+                fail("Model damaged. Import it again.")
+            } catch (_: LinkageError) {
+                fail("Recognition library unavailable.")
+            } catch (_: Exception) {
+                fail(fallback)
+            }
+        }
+    }
+
+    private val punctuation = setOf('.', ',', ':', ';', '!', '?', '’', '\'')
+}

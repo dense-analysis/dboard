@@ -1,0 +1,503 @@
+# Reproducible measurements
+
+## FUTO Swipe Model development experiment
+
+DBoard worktree based on 66bebab, Linux x86-64 AMD EPYC virtual CPU,
+GCC 14 release build. This measures host CPU inference only. No Android
+touch handling, JNI or rendering is included. The emulator and other
+development processes shared this host. These numbers do not establish
+performance relative to Gboard.
+
+The first 2,500 rows of the [MIT dev split][data] were processed in file
+order. The English GB AOSP version 54 list supplies dictionary frequencies.
+The target is lowercased with peripheral punctuation stripped. Contractions
+retain apostrophes. OOV uses exact case-folded membership. Context is
+at most eight preceding reference words from the same contiguous session
+and sentence. No following word or target enters inference. No empty
+traces were present. End-to-end recognise latency includes beam search.
+RSS includes the process, input parser, dictionary and loaded models.
+
+| Models | Beam | Top 1 | Top 4 | p50 ms | p95 ms | RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Encoder | 100 | 88.00% | 93.04% | 2.70 | 3.38 | 20128 |
+| Encoder + decoder | 100 | 88.20% | 92.36% | 3.48 | 4.21 | 20692 |
+| Full | 100 | 89.60% | 94.60% | 4.14 | 4.94 | 35456 |
+| Full | 300 | 89.68% | 94.72% | 5.84 | 7.34 | 35728 |
+
+Of these, 109 words (4.36%) were OOV. All were missed. The full
+beam-100 stack recognised 93.68% top-1 and 98.91% top-4 in vocabulary.
+The larger beam cost more time for two additional first choices.
+The encoder alone performed better on paths shorter than 250 ms.
+This is development data. Reserve the test split for the chosen policy.
+
+Use [the native build instructions](building.md). With the dictionary
+in the repository and separately installed [weights][models] at
+0a9a44bb, including scoring.json and chosen_planarian, run
+
+    DATA=/path/to/dev.jsonl
+    DICT=src/main/assets/dictionaries/en_GB_wordlist.combined.gzip
+    build/host/swipe_bench "$DICT" "$MODEL_DIR" "$DATA" 2500 100 full
+
+Use encoder or pair in place of full for ablations. Use zero rows for
+the entire split. The utility reports known, OOV, repeated, fast and
+short subsets separately. It reports process peak RSS via getrusage.
+
+[data]: https://huggingface.co/datasets/futo-org/swipe.futo.org
+[models]: https://huggingface.co/futo-org/futo-swipe
+
+### Tap routing
+
+On 10,000 dev rows the decoder stack at beam 100 recognised just
+1 of 270 one-letter targets, yet 96.32% of the 733 multi-letter paths
+shorter than 250 ms. These traces include actual stationary taps.
+Sending traces with maximum displacement under 0.65 key units to the
+nearest down key returned 91.10% top-1 and 93.98% top-4 overall, versus
+88.61% and 93.63% without routing. Thresholds 0.48 and 0.85 returned
+91.09% and 91.10% top-1. The chosen middle threshold routed 281 taps.
+Use the optional final argument 0.65 after full to reproduce this gate.
+
+### Dialect change and held-out evaluation
+
+Adding 3,823 secondary spellings to the GB list and respecting AOSP
+exclusions gave 91.42% and 94.40% on the same 10,000 dev traces.
+OOV fell from 453 to 409 words. Use the original AOSP list to
+approximate the old run. It also predates filtering flagged entries.
+
+The evaluation below uses the revised GB dictionary, beam 100,
+FP32 full stack and 0.65 tap radius. It uses the published MIT test
+split at d71bf5fd7f45b3e7c2ed2d76a21b0dbd3b4ba566, file SHA-256
+`d4e42e34ced1cae925a5ec94672bdaf48b4532598a1e39d72884f9c7b588721e`.
+Same host as above, concurrent builds and speech inference. No personal
+dictionary. The trial on 21 December 2026 used DBoard 0.1.0 sources
+based on 66bebab and GB file hash
+`036c800b6b9032d7f5c8863ce8d2b87f152bda07b7deb597ce4b7ffa83ed5568`.
+
+    build/host/swipe_bench "$DICT" "$MODEL_DIR" test.jsonl 0 100 full 0.65
+
+| Test subset | Rows | Top 1 | Top 4 |
+| --- | ---: | ---: | ---: |
+| All | 49,970 | 91.46% | 94.62% |
+| Routed to neural decoder | 48,643 | 91.49% | 94.73% |
+| Routed to tap | 1,327 | 90.43% | 90.43% |
+| In vocabulary | 48,046 | 95.00% | 98.28% |
+| Out of vocabulary | 1,924 | 3.12% | 3.12% |
+| Up to three letters | 18,666 | 95.92% | 97.69% |
+| Adjacent repeated letters | 4,895 | 84.23% | 89.48% |
+| Multiple letters under 250 ms | 4,005 | 95.31% | 97.05% |
+
+No rows skipped. 3.85% OOV with 96.88% error on those rows. A tap can
+produce a single letter absent from the dictionary. The constrained
+decoder cannot propose arbitrary new names. An apostrophe in a result
+counts as a difference if the reference omits it. Repeated letters,
+technical vocabulary, long words and proper nouns merit further study.
+
+Median latency 4.292 ms, p95 5.349 ms, peak 36,224 KiB. Dictionary load
+104.7 ms, models 40.9 ms. Host reference context avoids error propagation
+and is more favourable than uncorrected sequential input. These recorded
+web traces do not measure Android interaction or compare against Gboard.
+
+## Tap typing
+
+Generate held-out.tsv as described in [prediction](features/predictions.md).
+On the same Linux host with a release C++ build, run
+
+    build/host/tap_bench held-out.tsv
+
+The first 2,000 eligible words of length 4–14 form a development set.
+Use a rotating interior position to omit a letter, repeat it or swap
+with its predecessor. Equal-letter swaps are omitted. No touch offsets.
+The next-word metric uses 49,128 targets with preceding words. It sees
+the previous reference tokens. Both word prediction and corrections
+use the local count model without any optional neural model.
+
+| Input | Count | Top 1 | Top 3 | Auto fixed | Wrong change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Unaltered | 2,000 | — | — | — | 2 |
+| Missing | 2,000 | 1,187 | 1,634 | 594 | 100 |
+| Repeated | 2,000 | 1,904 | 1,938 | 1,627 | 5 |
+| Swapped | 1,947 | 1,826 | 1,884 | 1,551 | 9 |
+| Three-letter prefix | 2,000 | 739 | 1,170 | — | — |
+| Next word | 49,128 | 7,705 | 11,926 | — | — |
+
+Latency p50 0.093 ms and p95 0.675 ms for nonempty input. The first
+version changed nine intact words, including “thud”. Respecting AOSP
+exclusions, requiring stronger split evidence and cross-dialect lookup
+reduced this to two. More conservative short-word thresholds lowered
+wrong changes on missing letters from 204 to 100 but also lowered
+fixes from 681 to 594. The benchmark excludes capitalisation and the
+editor's final vetoes. Synthetic errors do not represent real tap rates.
+
+## English speech
+
+### Reproduction
+
+Use [LibriSpeech test-clean][ls], CC BY 4.0 by Vassil Panayotov, and
+[OpenSLR 83][uk], CC BY-SA 4.0 UK and Ireland speech. Download
+test-clean.tar.gz, line_index_all.csv, midlands_english_female.zip
+and scottish_english_male.zip. Keep the CSV at the root of a local
+data folder. Extract the tar there and both ZIPs directly to uk with
+unzip -j. Do not include audio in the keyboard. See [model preparation]
+for separately licensed files. Use the published catalogue revisions.
+
+[ls]: https://www.openslr.org/12/
+[uk]: https://www.openslr.org/83/
+[model preparation]: features/model-management.md
+
+    cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DDBOARD_AUDIO=ON -DSPEECH_DATA=ON
+    cmake --build build/host -j4
+    build/host/speech_data "$DATA_ROOT" 40
+    for engine in PARAKEET ULTRA TINY BASE SMALL
+    do
+        ./gradlew :testDebugUnitTest --tests '*SpeechBenchmark*' \
+            -PtestModels="$MODEL_DIR" -PspeechData="$DATA_ROOT/pcm" \
+            -Pengine="$engine" -Plimit=40 --info
+    done
+
+Use libsndfile1-dev and libsamplerate0-dev on Debian. MODEL_DIR has
+parakeet, ultra and whisper subdirectories with the unpacked files
+named in src/main/assets/catalog.tsv. For example, extract ULTRA.zip
+into ultra and put the three English .bin files in whisper.
+
+SHA-256 checksums in the same order as the downloads above, followed
+by pcm/labels.tsv for this sample, are
+
+    39fde525e59672dc6d1551919b1478f724438a95aa55f874b576be21967e6c23
+    c4edc0328629278b1ba4288eec8615ba2bdff43137c88823629a56171a404da3
+    aa1083a319e52d658b85c162905ec27cdf2ac6d5645b4caeab05a385a2c8a37f
+    c7d2d9cd581c48a8323f6cc3886d879e2e7aca5931d98228e07d07b350d9f9a9
+    d332e86e5b5ad2300795c887890d98e1e02110aa245adf46c372fd083cd59dfc
+
+### Method
+
+The 21 December 2026 CPU run used DBoard 0.1.0 based on 66bebab on
+the same Linux host as the swipe test. JDK 21, one 4 GiB JVM per
+model, three inference threads, ONNX Runtime 1.28.0 or whisper.cpp
+2eeeba56. Development builds and emulator shared the machine. This
+measures the application decoders with WebRTC VAD and Segments before
+the fix for fading pauses spanning a full window. No live microphone,
+Android UI, import verification or phone measurements are included.
+
+Within each set, sort utterance IDs and sample floor(i × N / 40)
+for i = 0 through 39. Resample mono audio to 16 kHz using libsamplerate.
+The 120 recordings total 868.53 s and 2,056 reference words. Process
+again with additive Gaussian noise scaled for 15 dB SNR using
+java.util.Random(42) per clip. The long trial joins the first six
+clips from each group in order with one second of silence after each.
+It has 427 reference words in 188.50 s. This exercises multiple
+sentences, speakers, reading styles and accents. It cannot establish
+accuracy in unscripted conversation or real acoustic noise.
+
+WER is word-level edit distance divided by reference length, summed
+over each set. Lowercase text, delete straight and curly apostrophes,
+then take ASCII letter and digit runs. Numbers are not verbalised.
+No spelling equivalence, case or punctuation credit. Real-time factor
+(RTF) divides total wall decoding time by audio duration. Below one
+indicates faster than real time in this offline replay. First and final
+are upper median milliseconds per clip from the start of processing
+to the first non-empty preview or result and to completion. Empty
+results use completion time. The benchmark attempts previews up to
+the first result only. Live draft frequency and listening time differ.
+
+### Measured results
+
+Pairs below give clean and noisy WER in percent. Books is test-clean,
+Mids is Midlands English female and Scot is Scottish English male.
+
+| Engine | Books | Mids | Scot | Long clean |
+| --- | ---: | ---: | ---: | ---: |
+| Parakeet v3 | 10.55 / 6.40 | 2.99 / 2.81 | 5.87 / 5.70 | 6.09 |
+| Ultra | 1.80 / 2.36 | 2.81 / 2.81 | 5.03 / 5.20 | 3.98 |
+| Tiny.en | 7.74 / 9.99 | 8.96 / 8.96 | 11.41 / 13.76 | 10.54 |
+| Base.en | 5.50 / 5.84 | 5.45 / 4.57 | 8.89 / 10.07 | 6.56 |
+
+Load is milliseconds to construct the decoder from local files.
+VmHWM is the peak RSS in KiB of the whole JVM including native work.
+Storage is unpacked bytes. Clip times are for Books clean. The long
+trial reports seconds for final processing and includes its preview.
+
+| Engine | Bytes | Load | VmHWM | First | Final | RTF |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parakeet v3 | 670619706 | 3783 | 1414800 | 284 | 974 | 0.131 |
+| Ultra | 667868786 | 2875 | 1686692 | 383 | 1323 | 0.181 |
+| Tiny.en | 77704715 | 84 | 584120 | 1157 | 2390 | 0.298 |
+| Base.en | 147964211 | 214 | 655528 | 2398 | 4963 | 0.610 |
+
+| Engine | Mids RTF | Scot RTF | Long first ms | Long s | Long RTF |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Parakeet v3 | 0.118 | 0.131 | 293 | 16.41 | 0.087 |
+| Ultra | 0.173 | 0.189 | 382 | 24.51 | 0.130 |
+| Tiny.en | 0.365 | 0.360 | 1115 | 31.10 | 0.165 |
+| Base.en | 0.794 | 0.826 | 2400 | 66.38 | 0.352 |
+
+In this sample Ultra gave the lowest clean WER in all groups. V3 gave
+the quickest first preview. Tiny loaded fastest and used the least
+space. The v3 Books result improved with noise, an unexpected outcome
+that calls for error inspection. A later INT8 v3 export had severe
+errors in initial screening. Use 676e7dfc for this comparison.
+
+## Prediction comparison
+
+On the same Tatoeba samples and Linux host as the tap experiment,
+compare the built-in counts with predictions from chosen_planarian
+in the FUTO Swipe Model. Pass the unpacked English pack directory.
+Use the optional third argument for a limit on the number of predictions.
+
+    cmake --build build/host --target predict_bench
+    build/host/predict_bench "$MODEL_DIR" held-out.tsv
+
+The harness uses the preceding eight reference tokens at most,
+skips sentence starts, filters the neural top 12 through the GB
+dictionary and combines these with up to six count results. Each
+method saw the same 49,128 targets. Other programs shared this host.
+
+| Method | Top 1 | Top 3 | Empty |
+| --- | ---: | ---: | ---: |
+| Counts | 7,705 | 11,926 | 4,051 |
+| Neural | 8,779 | 13,803 | 0 |
+| 30% neural rank | 8,318 | 14,188 | 0 |
+| 40% | 8,594 | 14,366 | 0 |
+| 50% | 8,914 | 14,534 | 0 |
+| 60% | 8,861 | 14,537 | 0 |
+| 70% | 8,779 | 14,480 | 0 |
+| 80% | 8,779 | 14,119 | 0 |
+
+Equal weights gave the highest first-choice count and three fewer
+top-three hits than 60%. Rerunning through Language::suggest reproduced
+each of the equal-weight top-six rankings. Counts alone reached 15.68%
+top-1 and 24.28% top-3. Combined ranking reached 18.14% and 29.58%.
+Median neural lookup plus filtering took 0.680 ms and p95 0.979 ms.
+Process peak 41,624 KiB. This is a development comparison on a text
+corpus, selected using these results. The external neural training
+corpus may overlap. No real-world keystroke savings can be inferred.
+
+## Meeting speech and room noise
+
+This experiment adds conversational English, hesitations and other
+voices. Use [the AMI Meeting Corpus][ami] ES2004a and [DEMAND][cafe].
+AMI was created by Jean Carletta and colleagues, CC BY 4.0. DEMAND
+is by Joachim Thiemann, Nobutaka Ito and Emmanuel Vincent. Observe
+their CC BY-SA 3.0 terms. Local samples only. No meeting recordings,
+noise or transcripts are packaged with DBoard.
+
+Download ES2004a.Headset-0.wav through ES2004a.Headset-3.wav from
+the meeting's audio directory and ami_public_manual_1.6.2.zip
+from AMI. Keep the four WAVs in a directory named by MEETING.
+Extract words/ES2004a.*.words.xml there, preserving the directory.
+Extract PCAFETER/ch01.wav from DEMAND's PCAFETER_16k.zip alongside
+the words directory. Use the host speech build from above.
+
+    for engine in PARAKEET ULTRA TINY BASE SMALL
+    do
+        ./gradlew :testDebugUnitTest --tests '*SpeechBenchmark*' \
+            -PtestModels="$MODEL_DIR" -Pmeeting="$MEETING" \
+            -Pengine="$engine" -Plimit=6 --info
+    done
+
+SHA-256 in order of channel, followed by annotations and noise
+
+    abb4917719c6e033b066fbd400b6d37fe46ddd62c89b513f77016a51f54e2ad1
+    9be8e84e4ef93ea7eef669470cd6db017856f38f7321e0054199ad7393a1199c
+    a4f2f8ea7d965ede2c010e36bfc31c14c7792d07419bd5bc9519c8ddd1c8bc28
+    5b3cf59816d5160d77ff00315dc7f6db816c175edb65e0d61691679fae633572
+    b56e5babb2496b8795deeeda7e71178d7fbc9963f94276cf2a3f4b56ebbc9f9d
+    89be7194b83cd583c4b12f4bf7c19e9cf0e612b95312e9f4aedc968cd811bcd5
+
+Meeting.kt associates channels 0–3 with speakers A–D. Break before a
+pause over 850 ms or a word extending a segment beyond 11 s. Keep
+3–11 s turns of at least six words. Select six evenly spaced turns
+per channel in file order. Include 300 ms before and 400 ms after each.
+For the second pass add mean-centred cafeteria noise scaled to 15 dB
+using whole-clip energies. Start 11 s later per clip, wrapping offsets
+modulo the room length minus clip length. Clip peaks at full scale.
+
+Same host, engines, app revision, WER and timing definitions as above,
+including the correction for fading pauses in this run. The 24 clips
+have 488 reference words and total 191.9 s. Concurrent development,
+emulation and benchmarking affect timings. Some speech can be audible
+outside the annotated turn. This small sample represents one meeting.
+
+| Engine | WER | Café WER | RTF | Café RTF | First ms | Final ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Parakeet v3 | 25.00% | 24.80% | 0.178 | 0.172 | 408 | 1,403 |
+| Ultra | 11.89% | 14.75% | 0.223 | 0.217 | 483 | 1,719 |
+| Tiny.en | 21.31% | 34.22% | 0.446 | 0.507 | 1,374 | 3,175 |
+| Base.en | 21.72% | 28.69% | 1.066 | 1.008 | 3,434 | 7,630 |
+| Small.en | 22.13% | 21.93% | 4.223 | 4.898 | 12,962 | 32,984 |
+
+Ultra gave the lowest error counts on both versions of this meeting.
+Small was slowest, especially under higher CPU contention. A single
+word changes WER by about 0.2 percentage points here. The slightly
+lower noisy errors on Small and v3 were one word each.
+
+[ami]: https://groups.inf.ed.ac.uk/ami/download/
+[cafe]: https://zenodo.org/records/1227121
+
+## Swipe development follow-up
+
+DBoard 0.1.0 on the Linux host above, 21 December 2026. Same dev file,
+first 10,000 rows, no skipped traces. Beam 100, full FP32 stack,
+GB dictionary, 0.65 tap gate and reference context. Concurrent builds,
+emulator and speech runs make small speed differences inconclusive.
+
+| Variation | OOV | Top 1 | Top 4 | p50 ms | p95 ms | KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dialect merge | 409 | 91.42% | 94.40% | 4.95 | 6.32 | 35912 |
+| Second trie | 409 | 91.47% | 94.75% | 6.36 | 8.33 | 37012 |
+| Hyphens | 401 | 91.50% | 94.48% | 5.46 | 6.87 | 35620 |
+| Packed single | 401 | 91.50% | 94.48% | 5.19 | 6.32 | 35636 |
+| Packed forms | 401 | 91.54% | 94.81% | 5.18 | 6.46 | 36116 |
+| Training count ≥2 | 357 | 91.86% | 95.20% | 5.21 | 6.35 | 36108 |
+| Training count ≥1 | 295 | 92.27% | 95.69% | 5.22 | 6.36 | 38416 |
+| Also CSpell | 269 | 92.41% | 95.93% | 4.83 | 5.92 | 39916 |
+
+The initial implementation always returned the most frequent form
+on each path. A second search for other forms gave 35 more top-four
+hits. Packing alternate terminals into the first search, including
+hyphenated forms, gave 41 more than the initial implementation.
+Among the first 10,000 traces, 73 references contained hyphens.
+The original index missed all 73. The final variation found 31.
+Capitalised targets of at least two characters with a nonzero word
+index are a proxy for names. On 1,382 such targets, top-one rose
+from 76.92% to 80.68%. This proxy includes some ordinary words.
+
+The final variation adds about 4 MiB to process peak memory. On
+the 2,000 clean tap words above, two wrong changes remained. Among
+1,909 words with a simulated neighbouring key hit, fixes fell from
+1,375 to 1,356 and wrong changes from 32 to 30. With the recorded
+tap 0.45 key units towards the intended letter, fixes went from
+1,560 to 1,546 with eight wrong changes in either case. Missing-space
+fixes changed from 943 to 937 of 1,693, with five wrong changes each.
+New names can compete with ordinary corrections. This trade-off is
+accepted for the higher gesture recognition rate.
+
+Use [the dictionary recipe](features/dictionaries.md) for the last
+three rows. Omit the CSpell path for the training-only runs. The
+packed index is the default. Use --single to skip alternate forms or
+--alternates to separate them. Earlier rows predate the hyphen change.
+The last run also predates filtering one additional low-frequency
+offensive entry from the GB list. No test traces were used for tuning.
+
+### Stress cases
+
+Use a final argument after the 0.65 tap threshold. These trials used
+the first row above. Each stressor was applied separately on the same
+10,000 dev rows. The jitter generator uses MT19937 seeded with 42
+and sums 12 uniforms minus 6 for approximate standard normal noise.
+Scale each axis in units of its respective key spacing.
+
+| Option | Change | Top 1 | Top 4 |
+| --- | --- | ---: | ---: |
+| --sequential | Previous guesses as history | 91.36% | 94.38% |
+| --stride=3 | Every third sample and endpoints | 91.01% | 94.34% |
+| --jitter=0.12 | Noise per coordinate | 90.21% | 94.00% |
+| --speed=2 | Halve elapsed times | 91.16% | 94.40% |
+
+Changing time and sampling independently is a controlled stress
+test. Real errors may correlate across a path and with finger speed.
+
+### Complete dev split
+
+Replayed all 54,269 development rows on 21 December 2026 with no
+skipped rows. Same host, revision, CSpell supplementation, beam 100,
+0.65 gate and full models as above. Reference context unless marked.
+The SHA-256 of dev.jsonl is
+`8d9d34ec1c12f564d02dcb69cf132ba19d45b75632a205af90d3a81290e24972`.
+The English GB dictionary used for these measurements has SHA-256
+`0d8f8d221bc28b8df432b079aef7a2122db061f79c03f3fd33c340398cc60ad8`.
+
+| Flag | Top 1 | Top 4 | p50 ms | p95 ms | KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| None | 92.32% | 95.79% | 5.10 | 6.30 | 40300 |
+| --sequential | 92.24% | 95.76% | 5.39 | 7.48 | 40224 |
+| --jitter=0.12 | 91.05% | 95.36% | 5.53 | 11.08 | 40120 |
+| --stride=3 | 91.97% | 95.64% | 5.39 | 9.19 | 40248 |
+| --speed=2 | 92.07% | 95.72% | 5.53 | 10.71 | 40340 |
+
+In the unmodified case 1,530 words were OOV with 95.82% error.
+The other 52,739 scored 94.88% and 98.45%. For 5,189 adjacent
+repeats the scores were 85.32% and 91.42%. For 4,361 fast multi-letter
+traces they were 94.15% and 96.40%. The 7,102 capitalised targets
+away from sentence starts scored 78.54% and 85.15%. These are web
+traces. They omit competing touches, long presses, Android dispatch
+and editor delays. The machine was also running speech experiments.
+
+## Recorded taps
+
+Use Keith Vertanen and Per Ola Kristensson's [IUI 2023 corpus][iui].
+Get vertanen_noisy_typing_json.zip from [Zenodo][taps] under CC BY 4.0.
+The archive SHA-256 is
+`286468f58cc2d91acda2955035db15ec06eb309ae40dce1af16ebdb24e7fa821`.
+Extract keyboards.json and noisy_typing.json together under TAPS.
+Only the supplementary JSON data is needed. See [build](building.md).
+CMake with SWIPE_ROOT enables both variants. For counts alone use
+-DTAP_DATA=ON with nlohmann-json3-dev.
+
+    cmake --build build/host --target phone_bench
+    build/host/phone_bench "$TAPS" dev_word --centred
+    build/host/phone_bench "$TAPS" dev_word
+    build/host/phone_bench "$TAPS" dev_word --models="$MODEL_DIR"
+
+The program reads the word-aligned phone partition. Ignore deleted
+chunks. Use the first observation per tap. Compute the QWERTY pitch
+from Q to P and row spacing from Q to Z, then choose the nearest row
+and letter within the row. Bound each offset to ±0.6 of one spacing.
+The centred trial hides those offsets from the ranker. The reference
+provides previous words, up to eight. Use --sequential to substitute
+previous results. No identifiers or sentences enter the report.
+
+The 21 December experiment used the same Linux CPU and GB file as
+the complete dev swipe trials. Of 2,362 development records, one
+lacked a reference and one did not align. 2,360 sentences supplied
+15,305 targets, 22 OOV. Case is ignored. The raw key sequence matched
+9,282 words (60.65%). Visible counts the original plus two suggestions.
+Wrong counts all automatic changes to a non-reference spelling. Each
+variant changed one correctly typed word to an incorrect one.
+
+| Experiment | Correct | Correct % | Visible | Wrong |
+| --- | ---: | ---: | ---: | ---: |
+| Counts, centres | 11,252 | 73.52 | 13,491 | 157 |
+| Counts, offsets | 12,342 | 80.64 | 14,398 | 148 |
+| Plus neural context | 12,375 | 80.86 | 14,429 | 140 |
+
+This benchmark measures the ranker. Known boundaries and nearest
+letters exclude mistakes involving space and control keys. It also
+excludes the editor's confidence vetoes, latency and case handling.
+Conditions include deliberately difficult entry on tiny keyboards.
+For vt_exp3/normal the final variant gave 679 of 769 (88.30%). For
+vt_exp3/tiny it gave 547 of 1,296 (42.21%). Interpret the combined
+figure only as a comparison on this sample.
+
+[iui]: https://doi.org/10.1145/3581754.3584174
+[taps]: https://zenodo.org/records/24225302
+
+## Segment boundaries
+
+Use the speech data recipe with a separate 40-item midpoint sample.
+The command below creates pcm-dev using floor((i + 0.5) × N / 40).
+The 120 clips have no duplicate IDs with the original sample. The
+same JVM, models, WebRTC VAD and WER metric apply.
+
+    build/host/speech_data "$DATA_ROOT" 40 --dev
+    ./gradlew :testDebugUnitTest --tests '*SpeechBenchmark*' \
+        -PtestModels="$MODEL_DIR" -PspeechData="$DATA_ROOT/pcm-dev" \
+        -Pengine=PARAKEET -Pprobe=windows -Plimit=40 --info
+
+Repeat with ULTRA and with pcm instead of pcm-dev. This selects
+clips at least twelve seconds long. No previews. The first number
+in each pair is errors carrying token, decoder state and duration
+over a continuous cut. The second resets all three. Both reset on
+a pause. The 18 s trial always carries state.
+
+| Engine | Sample | Words | 12 s | 18 s | 24 s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| v3 | Midpoint | 387 | 14 / 9 | 12 | 6 / 6 |
+| v3 | Original | 352 | 83 / 8 | 17 | 14 / 7 |
+| Ultra | Midpoint | 387 | 5 / 6 | 7 | 7 / 7 |
+| Ultra | Original | 352 | 9 / 9 | 8 | 9 / 9 |
+
+The original group includes eight clips, the midpoint nine. A few
+unstable results can dominate WER. In a separate -Pprobe=libri run
+with v3 on all 40 midpoint book clips, there were 22 errors over
+877 words with the original windowing versus 14 on entire utterances.
+Adding noise at 60, 40 or 25 dB gave 14, 15 or 17 errors respectively.

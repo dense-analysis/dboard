@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include "lexicon.hpp"
+#include <unordered_map>
+
+namespace dboard {
+struct Suggestions {
+    bool known = false;
+    std::string correction;
+    std::vector<std::string> choices;
+};
+
+class Language {
+public:
+    Lexicon dictionary;
+    Lexicon personal;
+
+    void loadContext(std::string_view counts);
+    bool follows(const std::string& prior, uint32_t form) const;
+    Suggestions suggest(const std::string& input, const std::string& prior,
+                        const std::string& last, const std::vector<float>& offsets,
+                        bool usePersonal = true,
+                        const std::vector<std::string>& neural = {}) const;
+
+private:
+    struct Next {
+        uint32_t word;
+        int count;
+    };
+    std::unordered_map<std::string, std::vector<Next>> context;
+    std::vector<std::pair<std::string, float>> predictions(
+        const std::string& prior, const std::string& last) const;
+};
+}

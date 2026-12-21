@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard
+
+import android.content.*
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.os.PersistableBundle
+import android.os.SystemClock.elapsedRealtimeNanos
+import android.text.*
+import android.text.style.StyleSpan
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import androidx.test.platform.app.InstrumentationRegistry
+import org.dboard.clipboard.plain
+import org.dboard.editor.*
+import org.dboard.language.*
+import org.dboard.models.Pack
+import org.dboard.voice.VoiceDetector
+import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+class IntegrationTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.applicationContext as DBoardApp
+    private fun data(name: String) = app.assets.open("dictionaries/$name.gzip").use { it.readBytes() }
+
+    @Test fun clipboardFormatAndSensitivity() {
+        val uri = "https://youtu.be/a?si=1"
+        val clip = ClipData.newPlainText(null, uri)
+        assertEquals(uri, plain(clip)?.text)
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        assertNull(plain(clip))
+        val styled = SpannableString(uri).apply { setSpan(StyleSpan(Typeface.BOLD), 0, 5, 0) }
+        assertNull(plain(ClipData.newPlainText(null, styled)))
+        assertNull(plain(ClipData.newHtmlText(null, uri, "<b>link</b>")))
+        assertNull(plain(ClipData.newIntent(null, Intent(Intent.ACTION_VIEW))))
+        assertNull(plain(ClipData.newRawUri(null, Uri.parse("content://test/1"))))
+        val multiple = ClipData.newPlainText(null, uri)
+        multiple.addItem(ClipData.Item("two"))
+        assertNull(plain(multiple))
+    }
+
+    @Test fun packagedPermissions() {
+        val pkg = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
+        assertEquals(setOf(android.Manifest.permission.RECORD_AUDIO), pkg.requestedPermissions.orEmpty().toSet())
+        assertEquals(0, app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
+    }
+
+    @Test fun actualInputConnection() {
+        instrumentation.runOnMainSync {
+            val connection = BaseInputConnection(View(app), true)
+            var active = true
+            val editor = AndroidEditor(connection) { active }
+            val doc = Document(editor, Field(), 0, 0)
+            assertTrue(doc.put("Tea "))
+            assertTrue(doc.matches())
+            assertTrue(doc.put("Teh"))
+            assertTrue(doc.put("The ", "Teh"))
+            assertEquals("Tea The ", connection.editable.toString())
+            assertTrue(doc.put("👩🏽‍🔬"))
+            assertTrue(doc.erase())
+            assertEquals("Tea The ", connection.editable.toString())
+            assertTrue(doc.move(-4, true))
+            assertTrue(doc.put("room"))
+            assertEquals("Tea room", connection.editable.toString())
+            active = false
+            assertFalse(doc.put("stale"))
+            assertFalse(doc.matches())
+            assertEquals("Tea room", connection.editable.toString())
+        }
+    }
+
+    @Test fun keyOnlyAndFailedInputConnections() {
+        instrumentation.runOnMainSync {
+            val keys = mutableListOf<KeyEvent>()
+            val connection = object : BaseInputConnection(View(app), true) {
+                override fun sendKeyEvent(event: KeyEvent): Boolean = keys.add(event)
+                override fun commitText(text: CharSequence?, position: Int): Boolean {
+                    if (text == "replacement") return false
+                    if (text == "error") throw IllegalStateException()
+                    return super.commitText(text, position)
+                }
+            }
+            val raw = AndroidEditor(connection, true) { true }
+            assertTrue(raw.write("a"))
+            assertTrue(raw.enter(1))
+            assertTrue(raw.backspace())
+            assertEquals(listOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DEL),
+                keys.filter { it.action == KeyEvent.ACTION_DOWN }.map { it.keyCode })
+            assertEquals(6, keys.size)
+            val editor = AndroidEditor(connection) { true }
+            assertTrue(editor.write("original"))
+            assertFalse(editor.replace("original", "replacement"))
+            assertEquals("original", connection.editable.toString())
+            assertFalse(editor.write("error"))
+        }
+    }
+
+    @Test fun storageAndInstalledNativeLibraries() {
+        assertTrue(app.models.catalog.size(Pack.SWIPE) > 0)
+        VoiceDetector().use { assertFalse(it.speech(ShortArray(320))) }
+        Lexicon(data("en_GB_wordlist.combined"), data("context.tsv")).use { words ->
+            assertEquals("the", words.suggest("teh", emptyList(), floatArrayOf(), false).replacement)
+            assertEquals("you", words.suggest("", listOf("thank"), floatArrayOf(), false).words.first())
+        }
+    }
+
+    @Test fun realSwipePack() {
+        val requested = InstrumentationRegistry.getArguments().getString("swipe") == "required"
+        val installed = app.models.installed(Pack.SWIPE)
+        if (requested) assertTrue("Install the SWIPE pack first", installed)
+        assumeTrue(installed)
+        val samples = instrumentation.context.assets.open("gestures.tsv").bufferedReader().use { it.readLines() }
+        var first = 0
+        var top4 = 0
+        val start = elapsedRealtimeNanos()
+        val timings = mutableListOf<Long>()
+        var dictionaryMs = 0L
+        var modelMs = 0L
+        Lexicon(data("en_GB_wordlist.combined"), data("context.tsv")).use { words ->
+            dictionaryMs = (elapsedRealtimeNanos() - start) / 1_000_000L
+            app.models.open(Pack.SWIPE, ::Swipe).use { engine ->
+                modelMs = (elapsedRealtimeNanos() - start) / 1_000_000L - dictionaryMs
+                val next = engine.predict(listOf("thank"))
+                assertTrue(next.isNotEmpty())
+                assertTrue("you" in words.suggest("", listOf("thank"), floatArrayOf(), false, next).words)
+                for (line in samples) {
+                    val parts = line.split('\t')
+                    val points = parts.drop(1).map { p -> p.split(',').map(String::toFloat) }
+                    fun axis(i: Int) = FloatArray(points.size) { points[it][i] }
+                    val trace = Gesture(axis(0), axis(1), axis(2))
+                    val begin = elapsedRealtimeNanos()
+                    val results = engine.recognize(words, false, trace, emptyList())
+                    timings.add(elapsedRealtimeNanos() - begin)
+                    if (results.firstOrNull().equals(parts[0], true)) first++
+                    if (results.any { it.equals(parts[0], true) }) top4++
+                }
+                words.personal(listOf("DBoard", "Swanland"))
+                val test = samples.first().split('\t').drop(1).map { it.split(',').map(String::toFloat) }
+                fun axis(i: Int) = FloatArray(test.size) { test[it][i] }
+                val path = Gesture(axis(0), axis(1), axis(2))
+                assertTrue(engine.recognize(words, true, path, listOf("for")).isNotEmpty())
+                assertTrue(engine.recognize(words, false, path, emptyList()).isNotEmpty())
+            }
+        }
+        assertEquals(32, samples.size)
+        timings.sort()
+        val peak = File("/proc/self/status").useLines { lines -> lines.firstOrNull { it.startsWith("VmHWM:") } }
+        instrumentation.sendStatus(0, Bundle().apply {
+            putString("stream", "Swipe n=${samples.size} top1=$first top4=$top4 dictionaryMs=$dictionaryMs " +
+                "modelWithVerifyMs=$modelMs medianMs=${timings[16] / 1e6} p95Ms=${timings[30] / 1e6} $peak\n")
+        })
+        assertTrue("Top 1 $first and top 4 $top4 out of 32", first >= 22 && top4 >= 24)
+    }
+}

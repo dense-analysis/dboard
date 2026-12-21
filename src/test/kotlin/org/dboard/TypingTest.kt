@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard
+
+import android.text.InputType.*
+import android.view.inputmethod.EditorInfo
+import org.dboard.editor.*
+import org.dboard.language.*
+import org.dboard.settings.Options
+import org.junit.Assert.*
+import org.junit.Test
+
+class TypingTest {
+    private class Port(var text: String = "") : Editor {
+        var left = text.length
+        var right = left
+        var reads = 0
+        var accepts = true
+        var readable = true
+        var action = -1
+        override fun read(): Window? {
+            reads++
+            if (!readable) return null
+            return Window(text.take(minOf(left, right)), text.drop(maxOf(left, right)), left != right, right)
+        }
+        override fun write(value: String): Boolean {
+            if (!accepts) return false
+            val start = minOf(left, right)
+            text = text.replaceRange(start, maxOf(left, right), value)
+            return select(start + value.length, start + value.length)
+        }
+        override fun replace(suffix: String, value: String): Boolean {
+            if (!accepts) return false
+            check(left == right && text.take(left).endsWith(suffix))
+            left -= suffix.length
+            return write(value)
+        }
+        override fun backspace(): Boolean {
+            left = (left - 1).coerceAtLeast(0)
+            return write("")
+        }
+        override fun enter(action: Int): Boolean { this.action = action; return true }
+        override fun select(start: Int, end: Int): Boolean {
+            require(start in 0..text.length && end in 0..text.length)
+            left = start
+            right = end
+            return true
+        }
+    }
+
+    private class Source : WordSource {
+        var gesture: ((List<String>) -> Unit)? = null
+        val requests = mutableListOf<Pair<String, (Candidates) -> Unit>>()
+        var history = emptyList<String>()
+        var delay = false
+        var private = true
+        override fun suggest(
+            typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
+        ) {
+            requests += typed to done
+            if (personal) private = false
+            if (!delay) done(when (typed) {
+                "" -> Candidates(words = listOf("one", "two", "three"))
+                "teh" -> Candidates(false, "the", listOf("the", "tech"))
+                else -> Candidates()
+            })
+        }
+        override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) {
+            gesture = done
+            this.history = history
+        }
+    }
+
+    private val editor = Port()
+    private val source = Source()
+    private var now = 0L
+    private val vocabulary = Vocabulary {}
+    private val gesture = Gesture(floatArrayOf(.1f, .7f), floatArrayOf(.3f, .3f), floatArrayOf(0f, 70f))
+    private fun open(field: Field = Field(), options: Options = Options()) = Typing(
+        Document(editor, field, editor.left, editor.right), field, options, vocabulary, source, { now },
+    ) {}.apply { start() }
+
+    private fun Typing.typeAll(text: String) {
+        text.forEachIndexed { index, c -> type(c.toString(), 1000 + index * 60L) }
+    }
+
+    @Test fun automaticAndManualCase() {
+        val typing = open()
+        assertTrue(typing.upper)
+        typing.typeAll("teh ")
+        assertEquals("The ", editor.text)
+        typing.backspace()
+        assertEquals("Teh", editor.text)
+        typing.typeAll(" teh ")
+        assertEquals("Teh teh ", editor.text)
+        assertTrue(vocabulary.protected("teh"))
+        typing.shift(2000)
+        typing.shift(2120)
+        typing.typeAll("abc")
+        assertEquals("Teh teh ABC", editor.text)
+        typing.shift(3000)
+        assertFalse(typing.locked)
+        typing.typeAll("x")
+        assertTrue(editor.text.endsWith("ABCx"))
+    }
+
+    @Test fun punctuationAndDoubleSpace() {
+        val typing = open()
+        typing.typeAll("hello  world! how ")
+        assertEquals("Hello. World! How ", editor.text)
+        typing.type(" ", 4000)
+        assertEquals("Hello. World! How  ", editor.text)
+        typing.typeAll("are  ")
+        typing.backspace()
+        assertTrue(editor.text.endsWith("are "))
+    }
+
+    @Test fun explicitCapsLockForAssistiveInput() {
+        val typing = open()
+        typing.caps()
+        assertTrue(typing.locked)
+        typing.typeAll("hi")
+        typing.caps()
+        assertFalse(typing.locked)
+        typing.typeAll("gh")
+        assertEquals("HIgh", editor.text)
+    }
+
+    @Test fun acceptanceAndMovingThroughEmoji() {
+        val typing = open()
+        typing.choose("One")
+        typing.typeAll("two ")
+        assertEquals("One two ", editor.text)
+        val family = "👨🏽‍👩🏽‍👧🏽‍👦🏽"
+        typing.insert(family + "🇬🇧" + "e\u0301")
+        typing.move(-2, true)
+        assertEquals("🇬🇧e\u0301", editor.text.substring(editor.right, editor.left))
+        typing.backspace()
+        assertEquals("One two $family", editor.text)
+        typing.backspace()
+        assertEquals("One two ", editor.text)
+        typing.deleteWords(1)
+        assertEquals("One ", editor.text)
+        typing.backspace()
+        assertEquals("One two ", editor.text)
+    }
+
+    @Test fun gestureAlternativesReplaceOnlyTheirOwnWord() {
+        val typing = open()
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("cat", "can", "car", "cut"))
+        assertEquals("Cat", editor.text)
+        assertEquals(listOf("Can", "Car", "Cut"), typing.choices)
+        typing.choose("Car")
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        assertEquals(listOf("car"), source.history)
+        source.gesture!!(listOf("door", "doer"))
+        assertEquals("Car door", editor.text)
+        typing.choose("doer")
+        assertEquals("Car doer", editor.text)
+        typing.backspace()
+        assertEquals("Car", editor.text)
+    }
+
+    @Test fun predictionsCanBeChainedWithoutOverwritingTheLastChoice() {
+        val typing = open()
+        typing.choose("One")
+        assertEquals(listOf("one", "two", "three"), typing.choices)
+        typing.choose("two")
+        typing.choose("three")
+        assertEquals("One two three", editor.text)
+        typing.backspace()
+        assertEquals("One two", editor.text)
+        typing.typeAll(" ")
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("car", "cat"))
+        typing.choose("cat")
+        typing.choose("two")
+        assertEquals("One two cat two", editor.text)
+        typing.typeAll(".now")
+        assertEquals("One two cat two. Now", editor.text)
+    }
+
+    @Test fun noRetrievalDisablesLearningAndAvoidsAllUppercase() {
+        editor.readable = false
+        val typing = open(options = Options(learn = true))
+        typing.typeAll("dboard dboard dboard ")
+        assertEquals("dboard dboard dboard ", editor.text)
+        assertTrue(source.requests.isEmpty())
+        assertTrue(vocabulary.words.isEmpty())
+        typing.shift(4000)
+        typing.typeAll("one")
+        assertTrue(editor.text.endsWith("One"))
+        assertFalse(typing.dictation("new words", typing.doc.version))
+    }
+
+    @Test fun cursorOffsetGuardsRepeatedPassagesEvenBeforeASelectionCallback() {
+        val repeated = "sample ".repeat(100)
+        editor.text = repeated.repeat(3)
+        editor.select(repeated.length, repeated.length)
+        val typing = open()
+        val before = typing.doc.version
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        editor.select(repeated.length * 2, repeated.length * 2)
+        source.gesture!!(listOf("unexpected"))
+        assertFalse(typing.dictation("unexpected", before))
+        assertEquals(repeated.repeat(3), editor.text)
+    }
+
+    @Test fun legacyEditorsAndPrivateOptions() {
+        val legacy = Field.of(TYPE_NULL, 0)
+        assertTrue(legacy.keyEvents)
+        open(legacy).typeAll("teh  ")
+        assertEquals("teh  ", editor.text)
+        assertEquals(0, editor.reads)
+        assertFalse(Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_AUTO_COMPLETE, 0).words)
+        for (flags in listOf("nm", "org.example.noMicrophoneKey", "x, nm, y")) {
+            val field = Field.of(TYPE_CLASS_TEXT, 0, flags)
+            assertTrue(field.personal)
+            assertFalse(field.voice)
+        }
+        for (flags in listOf("incognitoMode", "com.example.noPersonalizedLearning")) {
+            val field = Field.of(TYPE_CLASS_TEXT, 0, flags)
+            assertFalse(field.voice || field.clipboard || field.personal)
+        }
+    }
+
+    @Test fun staleGestureAndDictationAreRejected() {
+        val typing = open()
+        typing.typeAll("ok ")
+        val id = typing.doc.version
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        editor.text = "no "
+        source.gesture!!(listOf("cat"))
+        assertFalse(typing.dictation("Late", id))
+        assertEquals("no ", editor.text)
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        typing.close()
+        source.gesture!!(listOf("cat"))
+        assertFalse(typing.dictation("Late", id))
+        assertEquals("no ", editor.text)
+    }
+
+    @Test fun delayedSuggestionAfterCursorAndTypingChanges() {
+        source.delay = true
+        val typing = open()
+        typing.typeAll("teh")
+        source.requests[1].second(Candidates(words = listOf("stale")))
+        assertEquals(listOf("Teh"), typing.choices)
+        val late = source.requests.last().second
+        assertFalse(typing.selectionChanged(3, 3))
+        editor.select(0, 0)
+        assertTrue(typing.selectionChanged(0, 0))
+        late(Candidates(false, "the", listOf("the")))
+        assertTrue(typing.choices.isEmpty())
+        typing.typeAll(" ")
+        assertEquals(" Teh", editor.text)
+    }
+
+    @Test fun aQuickSeparatorCanUseThePendingAnswerAndStillUndo() {
+        val typing = open()
+        source.delay = true
+        typing.typeAll("teh ")
+        assertEquals("Teh ", editor.text)
+        val answer = source.requests.last { it.first == "teh" }.second
+        answer(Candidates(false, "the"))
+        assertEquals("The ", editor.text)
+        answer(Candidates(false, "another"))
+        assertEquals("The ", editor.text)
+        typing.backspace()
+        assertEquals("Teh", editor.text)
+        assertTrue(vocabulary.protected("teh"))
+    }
+
+    @Test fun lateCorrectionCannotOverwriteANewTapOrAnExternalEdit() {
+        val typing = open()
+        source.delay = true
+        typing.typeAll("teh a")
+        source.requests.last { it.first == "teh" }.second(Candidates(false, "the"))
+        assertEquals("Teh a", editor.text)
+        typing.typeAll(" teh ")
+        val late = source.requests.last { it.first == "teh" }.second
+        editor.text = "Teh a own "
+        late(Candidates(false, "the"))
+        assertEquals("Teh a own ", editor.text)
+        typing.close()
+        late(Candidates(false, "the"))
+        assertEquals("Teh a own ", editor.text)
+    }
+
+    @Test fun noDelayedCorrectionAfterDeadlineOrSelectionChange() {
+        val typing = open()
+        source.delay = true
+        typing.typeAll("teh,")
+        val late = source.requests.last { it.first == "teh" }.second
+        now += 201_000_000L
+        late(Candidates(false, "the"))
+        assertEquals("Teh,", editor.text)
+        typing.typeAll(" teh ")
+        val moved = source.requests.last { it.first == "teh" }.second
+        editor.select(0, 2)
+        assertTrue(typing.selectionChanged(0, 2))
+        moved(Candidates(false, "the"))
+        assertEquals("Teh, teh ", editor.text)
+    }
+
+    @Test fun noRulesOrReadsInPasswords() {
+        val flags = listOf(TYPE_TEXT_VARIATION_PASSWORD, TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            TYPE_TEXT_VARIATION_WEB_PASSWORD).map { TYPE_CLASS_TEXT or it } +
+            (TYPE_CLASS_NUMBER or TYPE_NUMBER_VARIATION_PASSWORD)
+        for (type in flags) {
+            val field = Field.of(type, 0)
+            assertTrue(field.sensitive)
+            assertFalse(field.clipboard || field.personal || field.voice)
+            val typing = open(field, Options(learn = true))
+            typing.typeAll("teh  ")
+            typing.backspace()
+            typing.move(-1, false)
+            assertTrue(editor.text.endsWith("teh "))
+        }
+        assertTrue(source.requests.isEmpty())
+        assertEquals(0, editor.reads)
+        assertTrue(vocabulary.words.isEmpty())
+    }
+
+    @Test fun privateAndLiteralPolicies() {
+        val private = Field.of(TYPE_CLASS_TEXT, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+        assertFalse(private.personal || private.clipboard || private.voice)
+        val typing = open(private, Options(learn = true))
+        typing.typeAll("local local local ")
+        assertTrue(source.private)
+        assertTrue(vocabulary.words.isEmpty())
+        for (variant in listOf(TYPE_TEXT_VARIATION_EMAIL_ADDRESS, TYPE_TEXT_VARIATION_URI,
+            TYPE_TEXT_FLAG_NO_SUGGESTIONS, TYPE_TEXT_VARIATION_FILTER)) {
+            val field = Field.of(TYPE_CLASS_TEXT or variant, 0)
+            assertFalse(field.words)
+            open(field).typeAll("teh  ")
+            assertTrue(editor.text.endsWith("teh  "))
+        }
+    }
+
+    @Test fun failedCommitsAndSelectionReplacement() {
+        val typing = open()
+        editor.accepts = false
+        typing.typeAll("hello")
+        assertEquals("", editor.text)
+        editor.accepts = true
+        typing.typeAll("hello")
+        editor.select(0, 5)
+        assertTrue(typing.selectionChanged(0, 5))
+        typing.typeAll("hi")
+        assertEquals("Hi", editor.text)
+        val search = open(Field.of(TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_SEARCH))
+        search.enter(2000)
+        assertEquals(EditorInfo.IME_ACTION_SEARCH, editor.action)
+    }
+
+    @Test fun learnOnlyWhenEnabled() {
+        val typing = open(options = Options(learn = true))
+        typing.typeAll("dboard dboard dboard ")
+        assertTrue(vocabulary.contains("DBoard"))
+        typing.typeAll("a@foo.bar a@foo.bar a@foo.bar ")
+        assertFalse(vocabulary.contains("foo"))
+        assertFalse(vocabulary.contains("bar"))
+    }
+}

@@ -1,0 +1,115 @@
+# Feature inventory
+
+This is the user-facing inventory for DBoard 0.1.0. All features require
+Android 9 or later on a supported ABI. Unless specified, a feature is
+fixed and needs no permission or external model. **Implemented** means
+code is connected. **Verified** means the listed behaviour was exercised.
+Verification of a component is distinct from full phone validation.
+[Testing](testing.md) gives the scope. See [settings](configuration.md)
+for all selectable values and [checklist](checklist.md) for acceptance.
+
+## Setup and everyday typing
+
+- **Implemented** — [Keyboard setup](installation.md). The launcher
+  opens Android's enable and selection controls. The user must select
+  DBoard. Android owns the default input method setting.
+- **Verified** — [QWERTY](features/keyboard-layout.md). A three-row
+  grid above a control row commits ordinary taps to another app.
+  Portrait search field exercised on API 30.
+- **Implemented** — [English variants](features/dictionaries.md).
+  English (UK) by default. Select English (US) in Typing for alternate
+  frequencies, currency keys and spacebar label.
+- **Implemented** — [Shift and caps lock](features/touch-typing.md).
+  Tap for one letter or double-tap to lock. Starts unlocked.
+- **Implemented** — [Editing](features/touch-typing.md). Hold
+  backspace to repeat. Enter requests the appropriate action.
+- **Implemented** — [Symbols and accents](features/touch-typing.md).
+  Hold and slide from a key. ?123 and the secondary symbols page
+  expose punctuation, currency and digits.
+- **Implemented** — [Input types](features/keyboard-layout.md).
+  Email, URL, numeric, date, phone, password and literal editors get
+  specific layouts or policies automatically. Supports key-only
+  input and defers to editors providing their own completions.
+- **Verified** — [Automatic case](features/touch-typing.md).
+  Sentence capitals by default. Toggle in Typing.
+- **Implemented** — [Double-space full stop](features/touch-typing.md).
+  On by default in ordinary text. Toggle in Typing.
+- **Implemented** — [Cursor and selection](features/gestures.md).
+  Drag on space. Hold then drag to select. Needs editor support.
+- **Implemented** — [Delete words](features/gestures.md).
+  Drag left on backspace to preview a count, then release.
+- **Implemented** — [Emoji](features/emoji.md). Smile key opens
+  categories and skin-tone choices. Android provides glyphs.
+- **Partially implemented** — [Accessibility](features/accessibility.md).
+  Labels, focus and activation are available. Action menus include
+  accents, selection, movement, word deletion and caps lock.
+  Full exploration still needs phone review.
+
+## Language and suggestions
+
+- **Verified** — [Local dictionary](features/dictionaries.md).
+  Both English lists are built in. Tested through C++ and JNI.
+- **Verified** — [Corrections](features/autocorrection.md).
+  On by default in ordinary text. Toggle Auto-correction in Typing.
+  Backspace restores the last correction and vetoes a repeat.
+- **Implemented** — [Word completion](features/autocorrection.md).
+  Entered spelling and alternatives appear above the grid. Tap to
+  accept. Optional neural context reuses next-word suggestions.
+  Disabled in literal and sensitive editors.
+- **Verified** — [Next word](features/predictions.md). Local
+  counts plus the optional swipe pack. Tap successive predictions to
+  append separated words. On by default. Toggle in Typing.
+- **Implemented** — [Personal dictionary](features/personalisation.md).
+  Empty initially. Hold a suggestion or open Personal dictionary to add,
+  remove or clear local words. Internal apostrophes and hyphens work.
+- **Implemented** — [Learning](features/personalisation.md).
+  Off by default. Opt in using Learn new words in Typing.
+- **Implemented** — [Private fields](privacy.md). Passwords skip
+  surrounding text. Private input disables personal data, clipboard
+  tools and speech. Controlled by the editor.
+
+## Recognition
+
+- **Implemented** — [Swipe](features/swipe-typing.md). On by
+  default with the external FUTO Swipe Model. Toggle in Typing.
+  Follows the finger, inserts the first result and offers alternatives.
+  The dictionaries include names, technical terms and compounds.
+  [Measurements](benchmarks.md) cover the decoder. Cold model loads
+  can time out in the emulator. See [alpha checks](testing.md).
+- **Implemented** — [Local dictation](features/speech-recognition.md).
+  Tap microphone to start. Stop to insert or cancel to discard.
+  Requires RECORD_AUDIO and one speech pack.
+- **Implemented** — [Speech engines](features/speech-recognition.md).
+  Automatic mode prefers Parakeet-TDT 0.6B v3. Parakeet Ultra and
+  Whisper tiny.en, base.en or small.en are selectable under Voice input.
+  Separate weights required.
+- **Implemented** — [Silence and drafts](features/speech-recognition.md).
+  Speech detection, preview and segmentation run during dictation.
+  Stop after silence defaults to 4 seconds in Voice input.
+- **Implemented** — [Model retention](features/speech-recognition.md).
+  Keep the speech engine for 1 minute by default. Adjust in Voice input.
+- **Implemented** — [Models](features/model-management.md). No installed
+  packs by default. Import, verify, replace, select and remove under
+  Local models. Android's system picker grants access to the chosen file.
+
+## Clipboard and appearance
+
+- **Implemented** — [Clipboard](features/clipboard.md).
+  The strip opens Android's current supported text for paste.
+  Access depends on Android clipboard policy.
+- **Implemented** — [History](features/clipboard.md). Off by default.
+  Retention defaults to 1 hour from the source copy. Configure or
+  clear in Clipboard. The panel rechecks expiry before paste.
+- **Verified** — [URL rules](features/link-cleaning.md).
+  Tested on the JVM, including protected links and idempotence.
+- **Verified** — [System cleaning](features/link-cleaning.md).
+  On by default. Toggle Remove tracking parameters from copied links
+  in Clipboard independently of history. Android 11 standard paste tested.
+- **Implemented** — [Theme](features/appearance.md). System by
+  default with Light and Dark choices under Keyboard.
+- **Implemented** — [Size](features/appearance.md). Height 100%,
+  permanent number row off. Both configurable under Keyboard.
+- **Implemented** — [Haptics](features/appearance.md). System by
+  default. Set feedback in Keyboard. Requires haptic hardware.
+- **Implemented** — [About and licences](licensing.md).
+  Launcher displays software and data notices on demand.

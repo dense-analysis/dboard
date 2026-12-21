@@ -1,0 +1,22 @@
+# DBoard documentation
+
+- [Binary assets and Git LFS](git-lfs.md)
+- [Install the v0.1 alpha](installation.md)
+- [Alpha status and limitations](checklist.md#v01-alpha)
+- [Acceptance checklist](checklist.md)
+- [Model files](features/model-management.md)
+- [Swipe](features/swipe-typing.md)
+- [Dictation](features/speech-recognition.md)
+- [Build](building.md)
+
+- [Project overview](../README.md)
+- [Privacy](privacy.md)
+- [Architecture](architecture.md)
+- [Features](features.md)
+- [Settings](configuration.md)
+- [Clipboard rules](features/link-cleaning.md)
+- [Testing](testing.md)
+- [Benchmarks](benchmarks.md)
+- [Research](research.md)
+- [Notices](../THIRD_PARTY_NOTICES.md)
+- [Remaining work](../PLAN.md)

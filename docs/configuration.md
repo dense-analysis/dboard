@@ -1,0 +1,79 @@
+# Settings reference
+
+Open DBoard from the launcher or hold the comma key. Holding the
+clipboard button also opens settings. Changes apply to the keyboard
+in this Android profile. DBoard stores preferences privately.
+See [features](features.md) for verification status.
+
+## Keyboard
+
+- **Theme** follows System by default. Light and Dark override the
+  device scheme for the keyboard and settings.
+- **Keyboard height** defaults to 100%. Choose 80, 90, 100, 110, 120 or
+  130 percent. Short screens impose a cap to leave room for the editor.
+- **Number row** is off. Enable it for digits above QWERTY.
+- **Keypress feedback** uses System by default. Soft, Firm and Off
+  select another Android haptic effect or disable it. Android settings
+  and the device vibrator determine the actual sensation.
+
+## Typing
+
+- **Language** defaults to English (UK). English (US) selects a US
+  dictionary and dollar instead of pound hints.
+- **Swipe typing** defaults to on. It needs the local swipe pack. Off
+  disables gesture decoding and its trail.
+- **Auto-correction** is on. Turn it off to keep suggestions without
+  automatic replacements when typing a separator.
+- **Next-word suggestions** is on. Off suppresses predictions between
+  words. With both switches on, the swipe pack also helps rank typed
+  spellings. With prediction off, spelling suggestions still use the
+  built-in dictionary and context counts.
+- **Automatic capitalisation** is on. It respects text field policy
+  and sentence or word boundaries.
+- **Double-space full stop** is on. Two spaces within 700 ms after a
+  letter or digit produce a full stop and a space.
+- **Learn new words** is off. When on, repeated unknown words can
+  enter the local dictionary. Turning it off clears pending evidence.
+  Use Personal dictionary to remove saved words.
+
+## Personal dictionary
+
+Add word accepts up to 32 characters, including English letters,
+internal apostrophes and hyphens.
+Select an entry to remove it. Clear words and learning removes all
+saved entries, frequency evidence and remembered correction rejections.
+The list starts empty. [Personalisation](features/personalisation.md)
+explains the limits.
+
+## Clipboard
+
+- **Remove tracking parameters from copied links** is on. It can
+  replace the system clipboard even with history off. See the
+  [cleaning rules](features/link-cleaning.md).
+- **Clipboard history** is off. Turn it on for up to 24 distinct plain
+  text items in RAM. Turning it off clears history. Enabling cleaning
+  after it was off also clears history.
+- **Keep clips for** defaults to one hour. Choices are 5 minutes,
+  15 minutes, 1 hour, 4 hours and 1 day. Items can expire sooner when
+  the app process ends. Clear history leaves the system clip alone.
+
+## Voice input
+
+- **Recognition engine** defaults to Automatic · prefer Parakeet.
+  Choose any installed speech model. Automatic checks Parakeet-TDT
+  0.6B v3, Parakeet Ultra, Whisper tiny.en, base.en and small.en in
+  that order. Removing the preferred engine selects an installed one.
+- **Stop after silence** defaults to 4 seconds. Choose 2, 4, 8 or 15
+  seconds, or Manual stop. Automatic modes also stop after 15 seconds
+  with no initial speech.
+- **Keep model in memory** defaults to 1 minute. Choose Unload
+  immediately, 30 seconds, 1 minute, 5 minutes or 15 minutes. Longer
+  retention can avoid loading costs on subsequent dictation. Android
+  memory pressure or cancellation can release a model earlier.
+
+## Local models
+
+There are no installed models by default. Import, replace, verify and
+remove a pack here. Use for voice input selects an installed engine.
+The app checks contents against its catalogue. Importing uses storage
+for a private copy. See [installation](features/model-management.md).

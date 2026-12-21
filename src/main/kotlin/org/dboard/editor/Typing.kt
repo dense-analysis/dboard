@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package org.dboard.editor
+
+import org.dboard.language.*
+import org.dboard.settings.Options
+
+class Typing(
+    val doc: Document,
+    val field: Field,
+    private val options: Options,
+    private val vocabulary: Vocabulary,
+    private val source: WordSource,
+    private val nanos: () -> Long = System::nanoTime,
+    private val changed: () -> Unit,
+) {
+    private data class Undo(val inserted: String, val original: String, val reject: Boolean = false)
+    private data class Accepted(val inserted: String, val space: String, val swipe: Boolean = false)
+    private data class PendingCorrection(
+        val request: Long, val word: String, val separator: String, val capital: Boolean, val start: Long,
+    )
+    private var pending: PendingCorrection? = null
+    private var undo: Undo? = null
+    private var accepted: Accepted? = null
+    private var forced: Boolean? = null
+    private var shiftAt = -1L
+    private var spaceAt = -1L
+    private var version = 0L
+    private var active = true
+    private var automatic = false
+    private var intentional = false
+    private val offsets = FloatArray(64)
+    private var gapAfterPunctuation = false
+    private var answer: Candidates? = null
+    private var typed = ""
+    private var prior = emptyList<String>()
+    var choices: List<String> = emptyList()
+        private set
+    var locked = false
+        private set
+    val upper: Boolean get() {
+        val before = if (gapAfterPunctuation || accepted != null) doc.before + " " else doc.before
+        val automatic = options.capitalise && (doc.hasContext || this.field.capitals == Capitalisation.ALL)
+        return locked || (forced ?: (automatic && before.needsCapital(this.field.capitals)))
+    }
+
+    fun start() = predict()
+
+    fun close() {
+        active = false
+        reset()
+    }
+
+    fun selectionChanged(start: Int, end: Int): Boolean {
+        if (!doc.selectionChanged(start, end)) return false
+        reset()
+        predict()
+        return true
+    }
+
+    fun shift(time: Long) {
+        if (shiftAt >= 0 && time - shiftAt in 0..360) {
+            locked = true
+            forced = null
+            shiftAt = -1
+        } else {
+            forced = if (locked) null else !upper
+            locked = false
+            shiftAt = time
+        }
+        changed()
+    }
+
+    fun caps() {
+        if (!active) return
+        locked = !locked
+        forced = null
+        shiftAt = -1
+        changed()
+    }
+
+    private fun clearWord() {
+        version++
+        pending = null
+        answer = null
+        choices = emptyList()
+        typed = ""
+        prior = emptyList()
+        automatic = false
+        intentional = false
+        accepted = null
+        gapAfterPunctuation = false
+    }
+
+    private fun reset() {
+        clearWord()
+        undo = null
+        spaceAt = -1
+        forced = null
+        shiftAt = -1
+    }
+
+    private fun nextSpace(): String {
+        val last = doc.before.lastOrNull() ?: return ""
+        return if (field.words && !doc.selection && (last.isLetterOrDigit() || last in ".,?!:;)]”")) " " else ""
+    }
+
+    fun type(value: String, time: Long, x: Float = 0f, y: Float = 0f) {
+        if (!active || value.isEmpty()) return
+        val c = value.singleOrNull()
+        when {
+            c != null && c.isLetter() -> letter(value, x, y)
+            c != null && c in "'’" && typed.isNotEmpty() -> letter(value, x, y)
+            c != null && c in " .,?!:;\n" -> separator(value, time)
+            else -> insert(value)
+        }
+        changed()
+    }
+
+    private fun letter(text: String, x: Float, y: Float) {
+        val first = typed.isEmpty()
+        val start = doc.before
+        val space = if (accepted != null || gapAfterPunctuation) nextSpace() else ""
+        val track = doc.hasContext && field.words && (typed.isNotEmpty() || space.isNotEmpty() ||
+            (start.canStartWord() && doc.after.firstOrNull()?.joined() != true))
+        val automaticCase = upper && forced == null && !locked
+        val letter = text.formatted(upper, locked)
+        val manual = forced == true || locked
+        undo = null
+        accepted = null
+        gapAfterPunctuation = false
+        shiftAt = -1
+        spaceAt = -1
+        forced = null
+        if (!doc.put(space + letter) || !track || typed.length + letter.length > 32) {
+            clearWord()
+            return
+        }
+        if (first) {
+            prior = start.history()
+            automatic = automaticCase
+        }
+        intentional = intentional || manual
+        val index = 2 * typed.count { it.isLetter() }
+        offsets[index] = x
+        offsets[index + 1] = y
+        typed += letter
+        request()
+    }
+
+    private fun query() = if (automatic) typed.replaceFirstChar { it.lowercaseChar() } else typed
+
+    private fun request() {
+        val token = ++version
+        answer = null
+        choices = listOf(typed)
+        val taps = offsets.copyOf(2 * typed.count { it.isLetter() })
+        source.suggest(query(), prior, taps, field.personal) { ranked ->
+            val boundary = pending
+            if (active && boundary?.request == token) {
+                finishCorrection(boundary, ranked)
+                return@suggest
+            }
+            if (!active || version != token) return@suggest
+            answer = ranked
+            val others = ranked.words.map { it.formatted(typed.first().isUpperCase(), locked) }
+            choices = (listOf(typed) + others).distinct().take(3)
+            changed()
+        }
+    }
+
+    private fun predict() {
+        val token = ++version
+        choices = emptyList()
+        if (!active || !doc.hasContext || !field.words || !options.predict || doc.selection ||
+            (accepted == null && doc.before.lastOrNull()?.joined() == true) ||
+            doc.after.firstOrNull()?.joined() == true) return
+        source.suggest("", doc.before.history(), floatArrayOf(), field.personal) { suggestions ->
+            if (!active || version != token) return@suggest
+            choices = suggestions.words.take(3).map { it.formatted(upper, locked) }
+            changed()
+        }
+    }
+
+    private fun mayCorrect(word: String) =
+        options.correct && !intentional && (!field.personal || !vocabulary.protected(word))
+
+    // If space wins a race with ranking, it is still committed immediately.
+    // Only the last outstanding spelling may be replaced, for a short interval.
+    private fun finishCorrection(boundary: PendingCorrection, ranked: Candidates) {
+        pending = null
+        val original = boundary.word
+        if (nanos() - boundary.start in 0..200_000_000L && mayCorrect(original)) {
+            val fix = ranked.replacement.formatted(boundary.capital)
+            val updated = fix + boundary.separator
+            if (fix.isNotEmpty() && fix != original && doc.put(updated, original + boundary.separator)) {
+                undo = Undo(updated, original, true)
+            } else if (fix.isEmpty() && !ranked.known && field.personal && options.learn &&
+                boundary.separator == " " && doc.matches()) {
+                vocabulary.observe(original)
+            }
+        }
+        predict()
+        changed()
+    }
+
+    private fun separator(separator: String, time: Long) {
+        val space = separator == " "
+        val addGap = accepted != null && separator.single() in ".,?!:;"
+        val double = space && options.fullStop && field.words && spaceAt >= 0 &&
+            time - spaceAt in 0..700 && doc.before.endsWith(" ") &&
+            doc.before.getOrNull(doc.before.length - 2)?.isLetterOrDigit() == true
+        val check = typed.isNotEmpty() && mayCorrect(typed)
+        val fix = if (check) answer?.replacement.orEmpty().formatted(automatic) else ""
+        val deferred = if (check && answer == null && separator != "\n")
+            PendingCorrection(version, typed, separator, automatic, nanos()) else null
+        undo = null
+        val saved = typed
+        val typedNewWord = answer?.known == false && saved.length >= 3
+        when {
+            double && doc.put(". ", " ") -> undo = Undo(". ", " ")
+            fix.isNotEmpty() && fix != saved && doc.put(fix + separator, saved) ->
+                undo = Undo(fix + separator, saved, true)
+            !doc.put(separator) -> { reset(); return }
+            typedNewWord && field.personal && options.learn && space -> vocabulary.observe(saved)
+        }
+        clearWord()
+        gapAfterPunctuation = addGap
+        spaceAt = if (space && !double) time else -1
+        forced = null
+        pending = deferred
+        if (deferred == null) predict()
+    }
+
+    fun choose(word: String) {
+        if (!active || word !in choices) return
+        val priorChoice = accepted?.takeIf { it.swipe }
+        val original = priorChoice?.inserted ?: typed
+        val gap = priorChoice?.space ?: if (typed.isEmpty()) nextSpace() else ""
+        val suffix = if (original.isEmpty()) "" else priorChoice?.space.orEmpty() + original
+        if (suffix.isEmpty() && !doc.matches()) return
+        if (word == typed && field.personal) vocabulary.reject(typed)
+        if (suffix == gap + word || doc.put(gap + word, suffix)) {
+            reset()
+            accepted = Accepted(word, gap)
+            predict()
+            changed()
+        }
+    }
+
+    fun backspace() {
+        if (!active) return
+        val reversal = undo
+        val last = accepted
+        undo = null
+        forced = null
+        spaceAt = -1
+        when {
+            reversal != null && (reversal.inserted.isNotEmpty() || doc.matches()) &&
+                doc.put(reversal.original, reversal.inserted) -> {
+                clearWord()
+                if (reversal.reject) {
+                    if (field.personal) vocabulary.reject(reversal.original)
+                    typed = reversal.original
+                    intentional = true
+                    prior = doc.before.dropLast(typed.length).history()
+                    offsets.fill(0f)
+                    request()
+                } else predict()
+            }
+            last != null && doc.put("", last.space + last.inserted) -> { clearWord(); predict() }
+            !doc.erase() -> reset()
+            typed.isNotEmpty() && doc.before.endsWith(typed.dropLast(1)) -> {
+                typed = typed.dropLast(1)
+                if (typed.isNotEmpty()) request() else { clearWord(); predict() }
+            }
+            else -> { clearWord(); predict() }
+        }
+        changed()
+    }
+
+    fun wordSwipe(gesture: Gesture, complete: (Boolean) -> Unit) {
+        if (!active || !field.words || !options.swipe) { complete(false); return }
+        pending = null
+        val token = ++version
+        val anchor = doc.version
+        val history = doc.before.history()
+        val upperCase = upper
+        source.swipe(gesture, history, field.personal) { result ->
+            if (!active || token != version || anchor != doc.version) { complete(false); return@swipe }
+            val alternatives = result.map { it.formatted(upperCase, locked) }.distinct()
+            val best = alternatives.firstOrNull()
+            val gap = nextSpace()
+            if (best == null || !doc.matches() || !doc.put(gap + best)) {
+                complete(false)
+                return@swipe
+            }
+            reset()
+            accepted = Accepted(best, gap, swipe = true)
+            choices = alternatives.drop(1).take(3)
+            changed()
+            complete(true)
+        }
+    }
+
+    fun cancelPending() {
+        pending = null
+        version++
+    }
+
+    fun insert(value: String) {
+        if (!active) return
+        reset()
+        doc.put(value)
+        predict()
+        changed()
+    }
+
+    fun dictation(text: String, anchor: Long): Boolean {
+        if (!active || !field.voice || text.isBlank() || doc.version != anchor || !doc.matches()) return false
+        val gap = nextSpace()
+        val tail = if (doc.after.firstOrNull()?.isLetterOrDigit() == true) " " else ""
+        reset()
+        val result = doc.put(gap + text.trim().formatted(upper) + tail)
+        predict()
+        changed()
+        return result
+    }
+
+    fun move(steps: Int, select: Boolean) {
+        if (!active || !field.canMove || !doc.move(steps, select)) return
+        reset()
+        predict()
+        changed()
+    }
+
+    fun deleteWords(count: Int) {
+        if (!active || !field.canMove || doc.selection) return
+        val removed = doc.before.lastWords(count)
+        if (removed.isEmpty()) return
+        reset()
+        if (doc.put("", removed)) {
+            undo = Undo("", removed)
+            predict()
+        }
+        changed()
+    }
+
+    fun enter(time: Long) {
+        if (!active) return
+        if (field.multiline && field.action <= 1) type("\n", time)
+        else {
+            reset()
+            doc.enter()
+            changed()
+        }
+    }
+}

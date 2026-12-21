@@ -1,0 +1,31 @@
+# Swipe typing
+
+Slide over the letters in a word and lift. The top result appears at
+the cursor. Tap an alternative above the keys to replace that word or
+press backspace to remove it. Swipe the next word without pressing
+space. A following comma or full stop attaches to the previous word.
+
+Swipe typing is enabled by default under Typing. [Import the English
+pack](model-management.md) once. Until then a swipe offers setup and
+ordinary taps work normally. With the pack, recognition is powered by
+FUTO Swipe technology. No microphone or network permission is needed.
+
+Both English layouts use the FUTO Swipe Model with local dictionary
+constraints and up to eight preceding words. Add unusual spellings to
+the [personal dictionary](personalisation.md). Private fields skip
+personal data. Passwords, literal input and number pads disable swipes.
+Pausing briefly at a turn can help with repeated letters. Proper names
+outside the dictionaries may need to be typed.
+
+Board.kt, Touch.kt, Trace in Gesture.kt, LanguageWorker.kt, Swipe.kt
+and Typing.kt handle the path from touch to insertion. See [technical
+details](../architecture.md) and [measurements][results].
+GestureTest and TypingTest cover geometry, editing and delayed callbacks.
+IntegrationTest exercised the Android engine with an imported pack on
+API 30. A horizontal T-to-E gesture in the separate editor returned
+“Tee” with “Tree”, “Tet” and “Yet” in the strip. This checks the
+interaction. It does not measure recognition quality on a phone.
+
+[results]: ../benchmarks.md
+
+[Swipe alternatives in the test editor](../images/swipe.png)
