@@ -22,15 +22,19 @@ meeting speech. Small.en did better than the smaller Whisper models
 on the noisy meeting but ran more slowly. Results vary by device.
 Existing installations of earlier models remain selectable.
 
-1. Tap Download next to the model. Review the size and source. For
-   English swipe you can read the FUTO terms before confirming.
-2. Confirm Download. The transfer can use mobile data. Keep this page
+1. Tap a model to open its details. Review the size, publisher,
+   source and licence in [light](../images/parakeet.png) or
+   [dark](../images/parakeet-dark.png) mode. For English swipe,
+   tap Read model terms and use Back to return. Viewing details or
+   reading a licence never starts a transfer.
+2. Tap Download. The transfer can use mobile data. Keep this page
    open. It shows progress and checks each file before activation.
 3. To stop, tap Pause download or leave this page. Resume keeps
    completed files and requests the missing bytes. If a server ignores
    the range request, that file restarts. Discard download frees the
    space. After a process restart, return here and tap Resume.
-4. Tap an installed entry to verify or remove it. Select Use for voice
+4. Tap an installed entry to verify or remove it. Confirm removal
+   inline or use Back to cancel. Select Use for voice
    input to override Automatic. The first installed voice engine works
    immediately. Swipe can be toggled under Typing.
 

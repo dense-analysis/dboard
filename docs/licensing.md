@@ -38,7 +38,7 @@ redistribution.
 - The [FUTO Swipe Model][model] uses the FUTO Model Weights License
   1.0. Its [terms] distinguish inference code, datasets and weights.
   Retain the visible “Powered by FUTO Swipe technology” attribution.
-  The download prompt offers the bundled terms from the pinned
+  The model details page offers the bundled terms from the pinned
   revision in FUTO Model Weights.txt. Use the model name in published
   measurements. The licence also
   contains conditions for derivative models and trademarks.

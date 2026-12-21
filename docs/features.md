@@ -93,7 +93,7 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   Keep the speech engine for 1 minute by default. Adjust in Voice input.
 - **Verified** — [Downloads](features/model-management.md).
   Local models offers English swipe, Ultra and small.en. INTERNET
-  is required. Confirm to start, pause or resume a transfer,
+  is required. Open model details to download, pause or resume,
   discard partial data and manage installed models. No automatic fetch.
   All three packs verified on the host. Android setup was exercised
   on an emulator with a test proxy. See [coverage](testing.md).

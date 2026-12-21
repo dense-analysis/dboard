@@ -30,3 +30,4 @@ These instructions apply throughout this repository.
 ## Implementation
 
 - Support Android only with Kotlin and C++ only, as much as you can.
+- Never use Android AlertDialog. Prefer themed in-app screens and controls.

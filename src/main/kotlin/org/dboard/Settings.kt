@@ -24,11 +24,19 @@ class Settings : Activity() {
     private val ime by lazy { getSystemService(InputMethodManager::class.java)!! }
     private lateinit var ui: SettingsScreen
     private var page = "home"
+    private var model: Pack? = null
+    private var notice: String? = null
+    private var listOffset = 0
+    private var noticeOffset = 0
     private var progress: TextView? = null
     private var meter: ProgressBar? = null
     private var working: Pack? = null
     private var showJob: () -> Unit = {
         if (page == "models") {
+            if (app.jobs.running != null) {
+                model = null
+                notice = null
+            }
             if (working != app.jobs.running || !app.jobs.canPause) render(0) else updateProgress()
         }
     }
@@ -37,6 +45,10 @@ class Settings : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         page = state?.getString("page") ?: intent.getStringExtra("section") ?: "home"
+        model = Pack.entries.find { it.name == state?.getString("model") }
+        notice = state?.getString("notice")
+        listOffset = state?.getInt("listOffset") ?: 0
+        noticeOffset = state?.getInt("noticeOffset") ?: 0
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
@@ -68,6 +80,10 @@ class Settings : Activity() {
 
     override fun onSaveInstanceState(state: Bundle) {
         state.putString("page", page)
+        state.putString("model", model?.name)
+        state.putString("notice", notice)
+        state.putInt("listOffset", listOffset)
+        state.putInt("noticeOffset", noticeOffset)
         super.onSaveInstanceState(state)
     }
 
@@ -75,12 +91,26 @@ class Settings : Activity() {
     override fun onBackPressed() = back()
 
     private fun back() {
-        if (page == "home") finish() else navigate("home")
+        when {
+            ::ui.isInitialized && ui.collapse() -> return
+            notice != null -> {
+                notice = null
+                render(noticeOffset)
+            }
+            model != null -> {
+                model = null
+                render(listOffset)
+            }
+            page == "home" -> finish()
+            else -> navigate("home")
+        }
     }
 
     private fun navigate(section: String) {
         pauseTransfer()
         currentFocus?.let { ime.hideSoftInputFromWindow(it.windowToken, 0) }
+        model = null
+        notice = null
         page = section
         render(0)
     }
@@ -91,17 +121,17 @@ class Settings : Activity() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (page == "words") window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val name = when (page) {
-            "typing" -> "Typing"
-            "appearance" -> "Keyboard"
-            "models" -> "Local models"
-            "voice" -> "Voice input"
-            "words" -> "Personal dictionary"
-            "clipboard" -> "Clipboard"
-            "about" -> "About DBoard"
-            else -> "DBoard"
+        val name = when {
+            notice != null -> "Licence"
+            model != null -> "Model details"
+            else -> pageTitle()
         }
         ui = SettingsScreen(this, Colours.of(this, options.theme), name, if (page == "home") null else ::back)
+        val currentNotice = notice
+        if (currentNotice != null) {
+            licence(currentNotice, offset)
+            return
+        }
         when (page) {
             "typing" -> typing()
             "appearance" -> appearance()
@@ -114,6 +144,17 @@ class Settings : Activity() {
         }
         val scroll = ui.scroll
         scroll.post { scroll.scrollTo(0, offset) }
+    }
+
+    private fun pageTitle() = when (page) {
+        "typing" -> "Typing"
+        "appearance" -> "Keyboard"
+        "models" -> "Local models"
+        "voice" -> "Voice input"
+        "words" -> "Personal dictionary"
+        "clipboard" -> "Clipboard"
+        "about" -> "About DBoard"
+        else -> "DBoard"
     }
 
     private fun isDefault(): Boolean {
@@ -231,6 +272,11 @@ class Settings : Activity() {
             note("Checking device storage…")
             return@with
         }
+        val selected = model
+        if (selected != null) {
+            modelDetails(selected, app.storage.getValue(selected))
+            return@with
+        }
         val total = app.storage.values.sumOf { it.bytes + it.downloaded }
         note("Download once from Hugging Face. Swipe and voice recognition run on this device.")
         section("Swipe typing")
@@ -242,7 +288,7 @@ class Settings : Activity() {
         val legacy = Pack.entries.filter { it !in Pack.featured && app.storage.getValue(it).bytes > 0 }
         if (legacy.isNotEmpty()) section("Previously installed")
         legacy.forEach(::modelCard)
-        note("Storage used · ${size(total)}\nTap an installed model to manage it.")
+        if (total > 0) note("Storage used · ${size(total)}")
     }
 
     private fun updateProgress() {
@@ -254,76 +300,78 @@ class Settings : Activity() {
 
     private fun modelCard(pack: Pack) = with(ui) {
         val storage = app.storage.getValue(pack)
+        val status = when {
+            storage.installed && pack == options.engine(app.installed) -> "Active for voice"
+            storage.installed && !pack.isSpeech -> if (options.swipe) "Swipe enabled" else "Swipe off"
+            storage.installed -> "Installed"
+            storage.downloaded > 0 -> "Resume · ${size(storage.downloaded)} saved"
+            storage.bytes > 0 -> "Needs repair"
+            pack == Pack.ULTRA -> "Recommended"
+            pack == Pack.SMALL -> "Slower on CPU"
+            else -> "Swipe typing"
+        }
+        val size = size(if (storage.installed) storage.bytes else storage.expected)
+        button(pack.title, "$status · $size") {
+            listOffset = scroll.scrollY
+            model = pack
+            render(0)
+        }
+    }
+
+    private fun modelDetails(pack: Pack, storage: Storage) = with(ui) {
         val active = options.engine(app.installed) == pack
+        val summary = when {
+            active -> "Active for voice input"
+            storage.installed && pack.isSpeech -> "Installed on this device"
+            !pack.isSpeech -> "Slide across letters to type words"
+            pack == Pack.ULTRA -> "Recommended for English dictation"
+            else -> "English dictation on this device"
+        }
+        val creator = when {
+            !pack.isSpeech -> "FUTO"
+            pack.isWhisper -> "OpenAI · ggerganov"
+            pack == Pack.ULTRA -> "NVIDIA · Olicorne"
+            else -> "NVIDIA · istupakov"
+        }
+        val terms = when {
+            !pack.isSpeech -> "FUTO Model Weights 1.0"
+            pack.isWhisper -> "MIT"
+            else -> "CC BY 4.0"
+        }
+        modelIntro(if (pack.isSpeech) R.drawable.model_voice else R.drawable.model_swipe, pack.title, summary)
+        details(
+            (if (storage.installed) "On device" else "Download size") to size(storage.expected),
+            "Source" to "Hugging Face",
+            "Model" to creator,
+            "Licence" to terms,
+        )
+        if (!pack.isSpeech) secondary("Read model terms") { showNotice("FUTO Model Weights.txt") }
         if (storage.installed) {
-            val status = when {
-                active -> "Active for voice"
-                pack.isSpeech -> "Installed"
-                options.swipe -> "Swipe enabled"
-                else -> "Swipe off"
+            section("On this device")
+            if (pack.isSpeech && !active) primary("Use for voice input") {
+                app.configure(options.copy(speech = pack))
             }
-            button(pack.title, "$status · ${size(storage.bytes)} · Manage") {
-                manage(pack, active)
-            }
-        } else {
-            if (storage.bytes > 0) button("Remove damaged ${pack.title}", size(storage.bytes)) { confirmRemoval(pack) }
-            if (pack in Pack.featured) {
-                val action = if (storage.downloaded > 0) "Resume" else "Download"
-                val detail = when (pack) {
-                    Pack.ULTRA -> " · Recommended"
-                    Pack.SMALL -> " · Slower on CPU"
-                    else -> ""
-                }
-                button("$action ${pack.title}", size(storage.expected) + detail, pack == Pack.SWIPE) {
-                    confirmDownload(pack, storage)
-                }
-            }
-        }
-        if (storage.downloaded > 0) discard(pack, storage)
-    }
-
-    private fun confirmDownload(pack: Pack, storage: Storage) {
-        val terms = when (pack) {
-            Pack.SWIPE -> "FUTO Model Weights License 1.0 applies. Powered by FUTO Swipe technology."
-            Pack.ULTRA -> "NVIDIA Parakeet · Olicorne export · CC BY 4.0"
-            else -> "OpenAI Whisper · ggerganov export · MIT"
-        }
-        val resume = storage.downloaded > 0
-        val action = if (resume) "Resume" else "Download"
-        val amount = if (resume) "${size(storage.downloaded)} saved of " else ""
-        val detail = "$amount${size(storage.expected)} from Hugging Face. " +
-            "Mobile data may be used. DBoard checks each file before installation.\n\n$terms"
-        val dialog = android.app.AlertDialog.Builder(ui.scroll.context)
-            .setTitle("$action ${pack.title}?").setMessage(detail)
-            .setPositiveButton(action) { _, _ -> app.jobs.download(pack) }
-            .setNegativeButton("Cancel", null)
-        if (pack == Pack.SWIPE) dialog.setNeutralButton("Terms") { _, _ -> showNotice("FUTO Model Weights.txt") }
-        dialog.show()
-    }
-
-    private fun discard(pack: Pack, storage: Storage) = with(ui) {
-        button("Discard download", "${pack.title} · ${size(storage.downloaded)} saved") {
-            confirm("Discard ${pack.title}?", "This removes the partial download.", "Discard") {
-                app.jobs.discard(pack)
+            if (!pack.isSpeech) button("Swipe typing settings") { navigate("typing") }
+            button("Verify installation", "Check all files against their saved hashes") { app.jobs.verify(pack) }
+        } else if (pack in Pack.featured) {
+            val resume = storage.downloaded > 0
+            if (resume) note("${size(storage.downloaded)} saved on this device.")
+            if (storage.bytes > 0) note("The installed files are damaged. Download again to repair them.")
+            note("This download may use mobile data. DBoard checks every file before installation.")
+            val action = if (resume) "Resume download" else "Download"
+            primary("$action · ${size(storage.expected)}") { app.jobs.download(pack) }
+            secondary("Cancel") { back() }
+        } else note("This older model is damaged. Choose another model in Local models.")
+        if (storage.bytes > 0) {
+            val warning = if (pack in Pack.featured) "You can download it again later."
+                else "This older model is no longer available to download in DBoard."
+            confirmButton("Remove model", warning = "Remove ${pack.title}? $warning", actionLabel = "Remove") {
+                app.jobs.remove(pack)
             }
         }
-    }
-
-    private fun manage(pack: Pack, active: Boolean) {
-        val actions = buildList<Pair<String, () -> Unit>> {
-            if (pack.isSpeech && !active) add("Use for voice input" to { app.configure(options.copy(speech = pack)) })
-            if (!pack.isSpeech) add("Swipe typing settings" to { navigate("typing") })
-            add("Verify installation" to { app.jobs.verify(pack) })
-            add("Remove model" to { confirmRemoval(pack) })
-        }
-        android.app.AlertDialog.Builder(ui.scroll.context).setTitle(pack.title)
-            .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }
-            .setNegativeButton("Cancel", null).show()
-    }
-
-    private fun confirmRemoval(pack: Pack) {
-        ui.confirm("Remove ${pack.title}?", "This deletes the model from this device.", "Remove") {
-            app.jobs.remove(pack)
+        if (storage.downloaded > 0) {
+            confirmButton("Discard download", warning = "Delete ${size(storage.downloaded)} of saved progress?",
+                actionLabel = "Discard") { app.jobs.discard(pack) }
         }
     }
 
@@ -348,11 +396,8 @@ class Settings : Activity() {
                 edit.error = "Use 1–32 characters. English letters can be joined by apostrophes or hyphens."
             }
         }
-        button("Clear words and learning", "${vocabulary.words.size} of ${Vocabulary.MAX_WORDS} words") {
-            confirm("Clear personal dictionary?", "This will remove added words and local learning.", "Clear") {
-                vocabulary.clear()
-            }
-        }
+        confirmButton("Clear words and learning", "${vocabulary.words.size} of ${Vocabulary.MAX_WORDS} words",
+            "Delete all saved words and local learning?", "Clear") { vocabulary.clear() }
         section("Saved words")
         val sorted = vocabulary.words.sortedBy { it.lowercase() }
         if (sorted.isEmpty()) note("Hold a suggestion while typing to save a word.")
@@ -361,8 +406,8 @@ class Settings : Activity() {
         fun more() {
             showMore?.let { (it.parent as? ViewGroup)?.removeView(it) }
             for (word in sorted.subList(next, minOf(next + 50, sorted.size))) {
-                button(word) {
-                    confirm("Remove word?", word, "Remove") { vocabulary.remove(word) }
+                confirmButton(word, warning = "Remove “$word” from your dictionary?", actionLabel = "Remove") {
+                    vocabulary.remove(word)
                 }
                 next++
             }
@@ -391,12 +436,24 @@ class Settings : Activity() {
     }
 
     private fun showNotice(name: String) {
+        noticeOffset = ui.scroll.scrollY
+        notice = name
+        render(0)
+    }
+
+    private fun licence(name: String, offset: Int) = with(ui) {
+        section(name.removeSuffix(".txt"))
+        val content = note("Opening licence…")
         app.modelWorker.execute {
-            val text = assets.open("licenses/$name").bufferedReader().use { it.readText() }
+            val text = try {
+                assets.open("licenses/$name").bufferedReader().use { it.readText() }
+            } catch (_: java.io.IOException) {
+                "This licence could not be opened."
+            }
             runOnUiThread {
-                if (!isDestroyed && !isFinishing) {
-                    android.app.AlertDialog.Builder(ui.scroll.context).setTitle(name.removeSuffix(".txt")).setMessage(text)
-                        .setPositiveButton("Close", null).show()
+                if (this@with === ui && !isDestroyed && !isFinishing) {
+                    content.text = text
+                    scroll.post { scroll.scrollTo(0, offset) }
                 }
             }
         }

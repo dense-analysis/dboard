@@ -1,5 +1,13 @@
 # DBoard implementation plan
 
+## Settings and background transfers
+
+- [x] Replace stock dialogs with model detail screens, inline choices,
+  inline confirmations and a licence reader. Keep Back predictable.
+- [ ] Continue confirmed transfers in other apps. Show a quiet progress
+  notification with Pause, and return to Local models on tap.
+- [ ] Test the combined APK and prepare ordered patches with messages.
+
 ## 0.1.2 single APK
 
 The user selected built-in downloads for every build. This supersedes

@@ -7,6 +7,10 @@ inventory](features.md) distinguishes implementation from verification.
 
 ## 0.1.2
 
+- [x] Replace stock dialogs throughout DBoard settings.
+- [ ] Exercise model details, terms, choices, confirmations and Back.
+- [ ] Let confirmed downloads continue outside settings. Test progress,
+  notification actions and recovery without notification permission.
 - [x] Use one application with user-initiated downloads and no imports.
 - [x] Verify the exact permission list, signed APK and upgrade path.
 

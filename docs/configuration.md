@@ -75,7 +75,8 @@ explains the limits.
 ## Local models
 
 There are no installed models by default. Choose English swipe,
-Parakeet Ultra or Whisper small.en. Confirm each download.
+Parakeet Ultra or Whisper small.en. Open model details to review the
+licence and size, then tap Download.
 Pause download keeps partial files. Resume continues a transfer.
 Discard download deletes the partial copy. Completed downloads
 are available offline.

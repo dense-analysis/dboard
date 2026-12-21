@@ -2,7 +2,6 @@
 package org.dboard.settings
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.os.Build
@@ -21,6 +20,9 @@ internal class SettingsScreen(
         android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
     private val body = LinearLayout(context)
     val scroll = ScrollView(context)
+    private var expanded: View? = null
+    private var panel: View? = null
+    private var arrow: View? = null
 
     init {
         val root = LinearLayout(context)
@@ -51,6 +53,8 @@ internal class SettingsScreen(
         header.addView(text(title, if (back == null) 30 else 23, colours.ink, medium = true).apply {
             setPadding(dp(if (back == null) 14 else 4), dp(6), 0, dp(6))
             isAccessibilityHeading = true
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
         root.addView(header, -1, -2)
         body.orientation = LinearLayout.VERTICAL
@@ -92,6 +96,77 @@ internal class SettingsScreen(
 
     fun add(view: View) {
         body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = context.dp(5) })
+    }
+
+    fun modelIntro(icon: Int, name: String, summary: String) {
+        body.addView(ImageView(context).apply {
+            setImageResource(icon)
+            setColorFilter(colours.accent)
+            background = context.round(colours.modifier, 36)
+            scaleType = ImageView.ScaleType.CENTER
+        }, LinearLayout.LayoutParams(context.dp(72), context.dp(72)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = context.dp(12)
+        })
+        add(text(name, 25, colours.ink, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+            isAccessibilityHeading = true
+        })
+        add(text(summary, 15, colours.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), dp(16))
+        })
+    }
+
+    fun details(vararg items: Pair<String, String>) {
+        val card = group()
+        val stack = context.resources.configuration.run { screenWidthDp < 345 || fontScale > 1.25f }
+        items.forEachIndexed { index, (key, value) ->
+            if (index > 0) card.addView(View(context).apply { setBackgroundColor(colours.line) },
+                LinearLayout.LayoutParams(-1, context.dp(1)).apply {
+                    marginStart = context.dp(16)
+                    marginEnd = marginStart
+                })
+            val line = LinearLayout(context).apply {
+                orientation = if (stack) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                gravity = Gravity.CENTER_VERTICAL
+                isScreenReaderFocusable = true
+            }
+            line.addView(text(key, 14, colours.muted))
+            val result = text(value, 14, colours.ink, true)
+            if (stack) line.addView(result) else {
+                result.gravity = Gravity.END
+                result.setPadding(context.dp(12), 0, 0, 0)
+                line.addView(result, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            card.addView(line, -1, -2)
+        }
+        add(card)
+    }
+
+    private fun group() = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = context.round(colours.key, 18)
+    }
+
+    private fun action(label: String, fill: Int, ink: Int, click: () -> Unit) =
+        context.textButton(label, colours, click).apply {
+            isSingleLine = false
+            ellipsize = null
+            setTextColor(ink)
+            background = context.ripple(colours, fill, 28)
+            minimumHeight = dp(50)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+
+    fun primary(label: String, click: () -> Unit) {
+        add(action(label, colours.accent, colours.onAccent, click))
+    }
+
+    fun secondary(label: String, click: () -> Unit) {
+        add(action(label, 0, colours.accent, click))
     }
 
     fun button(label: String, detail: String = "", primary: Boolean = false, click: () -> Unit): View =
@@ -137,20 +212,92 @@ internal class SettingsScreen(
     }
 
     fun <T> choice(label: String, selected: T, options: List<T>, title: (T) -> String, change: (T) -> Unit) {
-        val names = options.map(title).toTypedArray()
-        button(label, title(selected)) {
-            AlertDialog.Builder(context).setTitle(label)
-                .setSingleChoiceItems(names, options.indexOf(selected)) { dialog, index ->
-                    dialog.dismiss()
-                    change(options[index])
+        val indicator = text("›", 25, colours.muted).apply {
+            minimumWidth = dp(32)
+            gravity = Gravity.CENTER
+            rotation = 90f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        lateinit var anchor: View
+        anchor = row(label, title(selected), indicator, false) {
+            if (expanded === anchor) {
+                collapse()
+            } else {
+                val choices = group()
+                for (option in options) {
+                    choices.addView(RadioButton(context).apply {
+                        text = title(option)
+                        isChecked = option == selected
+                        textSize = 16f
+                        setTextColor(if (isChecked) colours.accent else colours.ink)
+                        buttonTintList = ColorStateList.valueOf(if (isChecked) colours.accent else colours.muted)
+                        background = context.ripple(colours)
+                        minimumHeight = dp(50)
+                        setPadding(dp(8), dp(8), dp(12), dp(8))
+                        setOnClickListener {
+                            collapse()
+                            if (option != selected) change(option)
+                        }
+                    }, -1, -2)
                 }
-                .setNegativeButton("Cancel", null).show()
+                choices.setPadding(context.dp(10), 0, 0, 0)
+                expand(anchor, choices)
+                arrow = indicator
+                indicator.rotation = -90f
+            }
         }
     }
 
-    fun confirm(title: String, detail: String, action: String, confirm: () -> Unit) {
-        AlertDialog.Builder(context).setTitle(title).setMessage(detail)
-            .setPositiveButton(action) { _, _ -> confirm() }
-            .setNegativeButton("Cancel", null).show()
+    fun confirmButton(
+        label: String, detail: String = "", warning: String, actionLabel: String, confirm: () -> Unit,
+    ) {
+        lateinit var anchor: View
+        anchor = button(label, detail) {
+            if (expanded === anchor) {
+                collapse()
+                return@button
+            }
+            val card = group()
+            card.addView(text(warning, 15, colours.ink).apply {
+                setPadding(dp(16), dp(16), dp(16), dp(10))
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            })
+            val actions = LinearLayout(context).apply {
+                setPadding(dp(8), dp(4), dp(8), dp(8))
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val danger = if (colours.dark) 0xffffb4ab.toInt() else 0xffad2922.toInt()
+            actions.addView(action("Cancel", 0, colours.ink) { collapse() }, LinearLayout.LayoutParams(0, -2, 1f))
+            actions.addView(action(actionLabel, danger, colours.board) {
+                collapse()
+                confirm()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(actions, -1, -2)
+            expand(anchor, card)
+        }
+    }
+
+    private fun expand(anchor: View, content: View) {
+        collapse()
+        expanded = anchor
+        panel = content
+        body.addView(content, body.indexOfChild(anchor) + 1, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = context.dp(6)
+        })
+        scroll.post {
+            if (panel === content && content.bottom > scroll.scrollY + scroll.height) {
+                scroll.smoothScrollTo(0, minOf(anchor.top, content.bottom - scroll.height + context.dp(8)))
+            }
+        }
+    }
+
+    fun collapse(): Boolean {
+        val current = panel ?: return false
+        body.removeView(current)
+        arrow?.rotation = 90f
+        arrow = null
+        expanded = null
+        panel = null
+        return true
     }
 }
