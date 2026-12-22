@@ -1,8 +1,8 @@
 # Settings reference
 
-Open DBoard from the launcher or hold the comma key. Holding the
-clipboard button also opens settings. Changes apply to the keyboard
-in this Android profile. DBoard stores preferences privately.
+Open DBoard from the launcher, tap the settings gear or hold the
+clipboard button. Changes apply to the keyboard in this Android
+profile. DBoard stores preferences privately.
 See [features](features.md) for verification status.
 
 ## Keyboard
@@ -46,8 +46,8 @@ See [features](features.md) for verification status.
 Add word accepts up to 32 characters, including English letters,
 internal apostrophes and hyphens.
 Select an entry to remove it. You can also hold a suggestion, tap the
-bin and confirm. Add it again to allow it. Clear words and learning
-removes all saved entries, counts, exclusions and correction rejections.
+bin and confirm. Add it again to allow it. Clear words and learning removes all saved entries,
+counts, exclusions and correction rejections.
 The list starts empty. [Personalisation](features/personalisation.md)
 explains the limits.
 

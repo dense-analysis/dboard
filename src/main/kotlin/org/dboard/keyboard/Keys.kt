@@ -8,7 +8,7 @@ import org.dboard.settings.English
 import org.dboard.settings.Options
 
 enum class Page { ABC, SYMBOLS, MORE, KEYPAD }
-enum class Action { TYPE, SHIFT, DELETE, ENTER, SPACE, ABC, SYMBOLS, MORE, EMOJI, SETTINGS, NONE }
+enum class Action { TYPE, SHIFT, DELETE, ENTER, SPACE, ABC, SYMBOLS, MORE, NONE }
 enum class Icon {
     SHIFT, LOCK, BIN, DELETE, ENTER, SEARCH, GO, NEXT, DONE, EMOJI, CLIP, MIC, GEAR, LEFT, CLOSE, STOP, ADD, CHECK, CLOCK,
 }
@@ -22,6 +22,7 @@ data class Key(
 ) {
     val letter = action == Action.TYPE && label.length == 1 && label.first() in 'a'..'z'
     val hint = alternatives.take(1)
+    val opensEmoji get() = icon == Icon.EMOJI
     val upper = if (letter) label.uppercase() else label
     val special get() = action != Action.TYPE && action != Action.SPACE
     fun display(shift: Boolean) = if (shift) upper else label
@@ -42,7 +43,6 @@ object Keys {
     private val abc = Key("ABC", 1.5f, Action.ABC)
     private val symbols = Key("?123", 1.5f, Action.SYMBOLS)
     private val more = Key("=\\<", 1.5f, Action.MORE)
-    private val emoji = Key("Emoji", action = Action.EMOJI, icon = Icon.EMOJI)
 
     fun rows(page: Page, field: Field, options: Options): List<Row> {
         if (page == Page.KEYPAD) return pad(field)
@@ -106,17 +106,18 @@ object Keys {
         val comma = when {
             address && letters -> Key("@", alternatives = "_,")
             url && letters -> Key("/", alternatives = ":_")
-            else -> Key(",")
+            field.sensitive -> Key(",")
+            else -> Key(",", icon = Icon.EMOJI)
         }
         val middle = when {
             address || url -> Key(".com")
             field.sensitive -> Key("'")
-            letters -> emoji
+            letters -> null
             else -> Key("<", alternatives = ">{[")
         }
         val period = Key(".", alternatives = if (letters) ",?!:;…@#/" else ">,?!:;…")
-        val space = Key(if (uk) "English (UK)" else "English (US)", 4f, Action.SPACE)
-        return Row(listOf(if (letters) symbols else abc, comma, middle, space, period, enter(field)))
+        val space = Key(if (uk) "English (UK)" else "English (US)", if (middle == null) 5f else 4f, Action.SPACE)
+        return Row(listOfNotNull(if (letters) symbols else abc, comma, middle, space, period, enter(field)))
     }
 
     private fun enter(field: Field): Key {

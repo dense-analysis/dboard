@@ -288,8 +288,6 @@ class Board : InputMethodService(), BoardActions {
             Action.ABC -> view.keys.show(Page.ABC)
             Action.SYMBOLS -> view.keys.show(Page.SYMBOLS)
             Action.MORE -> view.keys.show(Page.MORE)
-            Action.EMOJI -> emoji()
-            Action.SETTINGS -> settings()
             Action.NONE -> Unit
             else -> order.tap {
                 val session = typing ?: return@tap
@@ -394,9 +392,11 @@ class Board : InputMethodService(), BoardActions {
         return super.onKeyDown(keyCode, event)
     }
 
-    private fun emoji() {
+    override fun emoji() {
         val view = keyboard ?: return
         val session = typing ?: return
+        if (session.field.sensitive) return
+        clips.dismissImage()
         val recent = if (app.ready) app.recentEmoji.forField(session.field, app.options) else null
         val id = ++panelVersion
         val panel = EmojiPanel(this, view.colours, app.options.feedback, recent,

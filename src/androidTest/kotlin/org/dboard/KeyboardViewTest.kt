@@ -40,6 +40,7 @@ class KeyboardViewTest {
         override fun alternate(text: String) { pressed.add(text) }
         override fun caps() { pressed.add("caps") }
         override fun settings() { pressed.add("settings") }
+        override fun emoji() { pressed.add("emoji") }
         override fun choose(word: String) = fail()
         override fun dictionary(word: String) = fail()
         override fun microphone() = fail()
@@ -275,12 +276,17 @@ class KeyboardViewTest {
         fun backspace() = grid.tiles.first { it.key.action == Action.DELETE }
         assertTrue(space().performAccessibilityAction(R.id.select_left, null))
         assertTrue(backspace().performAccessibilityAction(R.id.delete_word, null))
-        assertTrue(grid.tiles.first { it.key.label == "," }.performLongClick())
-        assertEquals(listOf("É", "caps", "move -1 true", "delete 1", "settings"), actions.pressed)
+        val comma = grid.tiles.single { it.key.label == "," }
+        assertTrue(comma.performClick())
+        val info = comma.createAccessibilityNodeInfo()
+        comma.onInitializeAccessibilityNodeInfo(info)
+        assertTrue(comma.performAccessibilityAction(info.actionList.single { it.label == "Emoji" }.id, null))
+        assertEquals(listOf("É", "caps", "move -1 true", "delete 1", ",", "emoji"), actions.pressed)
         board.configure(Field(Kind.PASSWORD, sensitive = true), options)
         assertFalse(space().performAccessibilityAction(R.id.select_left, null))
         assertFalse(backspace().performAccessibilityAction(R.id.delete_word, null))
-        assertEquals(5, actions.pressed.size)
+        assertFalse(grid.tiles.single { it.key.label == "," }.isLongClickable)
+        assertEquals(6, actions.pressed.size)
     }
 
     private fun KeyGrid.send(event: MotionEvent) {

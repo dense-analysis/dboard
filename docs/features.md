@@ -39,7 +39,7 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   Drag on space. Hold then drag to select. Needs editor support.
 - **Implemented** — [Delete words](features/gestures.md).
   Drag left on backspace to preview a count, then release.
-- **Verified** — [Emoji](features/emoji.md). Smile key opens
+- **Verified** — [Emoji](features/emoji.md). Hold comma for
   categories and skin-tone choices. Android provides glyphs.
 - **Verified** — [Emoji search](features/emoji.md). The search
   field matches English names and common aliases locally. The arrow

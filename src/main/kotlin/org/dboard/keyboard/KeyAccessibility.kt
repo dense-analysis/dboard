@@ -41,7 +41,7 @@ internal class KeyAccessibility(private val grid: KeyGrid) : View.AccessibilityD
         super.onInitializeAccessibilityNodeInfo(host, info)
         val tile = host as Tile
         for (item in commands(tile)) info.addAction(AccessibilityAction(item.id, item.label))
-        if (tile.key.label == ",") info.addAction(AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Settings"))
+        if (tile.key.opensEmoji) info.addAction(AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, "Emoji"))
     }
 
     override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {

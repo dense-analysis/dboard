@@ -7,6 +7,11 @@ pages. ABC and the spacebar return to letters. Add a permanent number
 row in Keyboard settings. The English (US) option exchanges currency
 hints and switches the primary spelling list.
 
+On the main letter layout, the spacebar spans five letter widths.
+The smile above the comma marks the [emoji shortcut](emoji.md). Tap
+for punctuation or hold to open the picker. Password fields keep a
+plain comma and a separate apostrophe.
+
 Email and URL editors expose @ or slash and .com. Number fields get a
 keypad with separate sign and decimal controls when requested by the
 editor. Phone fields add plus, star and hash. Time and date fields

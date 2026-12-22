@@ -1,6 +1,7 @@
 # Emoji
 
-Tap the smile key. Swipe the category strip sideways to browse groups.
+Hold the comma key with the smile above it to open emoji. A quick tap
+types a comma. Swipe the category strip sideways to browse groups.
 Tap an emoji to enter it. Hold one with skin tone variants to choose a
 variant. The top-left arrow returns from variants, search or the picker
 one step at a time. The same steps work with Android Back when delivered
@@ -30,7 +31,7 @@ Tap **Clear** in Recent emoji to forget all entries. Turning the preference
 off clears the list and hides the clock. The list is local to DBoard
 and survives restarts. DBoard remembers successful selections from its
 picker in ordinary text fields. Private and literal fields neither show
-nor update this list. Password fields have no emoji button. Clipboard
+nor update this list. Password fields have no emoji shortcut. Clipboard
 history and word learning have separate controls.
 
 ## Implementation and checks

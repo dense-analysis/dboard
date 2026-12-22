@@ -21,13 +21,23 @@ class LayoutTest {
                     assertTrue(row.keys.all { it.alternatives.length <= 10 })
                 }
                 assertEquals(1, rows.flatMap { it.keys }.count { it.action == Action.DELETE })
+                val bottom = rows.last().keys
+                if (field.sensitive) assertTrue(bottom.none { it.opensEmoji })
+                if (field.kind == Kind.TEXT && page != Page.KEYPAD) {
+                    val comma = bottom.single { it.opensEmoji }
+                    assertEquals(",", comma.label)
+                    assertEquals(Action.TYPE, comma.action)
+                    if (page == Page.ABC) {
+                        assertEquals(5, bottom.size)
+                        assertEquals(5f, bottom.single { it.action == Action.SPACE }.width)
+                    }
+                }
                 if (page != Page.ABC) continue
                 assertEquals(if (numbers) 5 else 4, rows.size)
                 val letters = rows.flatMap { it.keys }.filter { it.letter }
                 assertEquals("qwertyuiopasdfghjklzxcvbnm", letters.joinToString("") { it.label })
                 assertTrue(letters.first { it.label == "e" }.alternatives.contains('é'))
                 assertEquals(if (english == English.GB) "£" else "$", letters.first { it.label == "d" }.hint)
-                if (field.sensitive) assertTrue(rows.last().keys.none { it.action == Action.EMOJI })
             }
         }
     }

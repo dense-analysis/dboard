@@ -3,8 +3,9 @@
 Tap a letter to type it. Tap shift to change the next letter's case,
 or tap twice within 360 ms to lock capitals. Hold a key and slide to
 an accent or symbol, then release. Hints show the default alternative.
-Hold comma for settings. Hold backspace to repeat deletion. It starts
-after 385 ms and accelerates after twelve deletions.
+Tap the comma to type it or hold it to open [emoji](emoji.md).
+Hold backspace to repeat deletion. It starts after 385 ms and speeds
+up after twelve deletions.
 
 Two quick spaces after a letter or number insert a full stop and space.
 Backspace can reverse a correction or a double-space stop.

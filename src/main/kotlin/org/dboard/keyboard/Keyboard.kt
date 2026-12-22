@@ -15,6 +15,7 @@ import org.dboard.editor.Typing
 import org.dboard.settings.Options
 
 interface BoardActions : KeyActions {
+    fun settings()
     fun choose(word: String)
     fun dictionary(word: String)
     fun microphone()

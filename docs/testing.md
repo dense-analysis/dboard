@@ -6,6 +6,16 @@ The source version is 0.1.4 with Android version code 5. The initial
 build stopped before packaging. The subsequent debug build and APK
 audit passed. No upgrade was tested for this version.
 
+### Comma and emoji
+
+The Android 11 editor fixture checked that a quick tap inserts a comma
+and a long press opens emoji without inserting punctuation. It searched
+for and inserted a cat, checked recent emoji in regular and private
+fields and cleared the history. See [Emoji picker](#emoji-picker) for
+the command. LayoutTest checked the bottom row and password policy.
+KeyboardViewTest exercised the named accessibility action. Physical
+devices and TalkBack remain untested.
+
 ### Model verification
 
 On a disposable Android profile with the debug and test APKs installed,

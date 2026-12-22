@@ -105,10 +105,10 @@ internal class Touch(private val grid: KeyGrid) {
                 mode = Mode.REPEAT
                 repeat.run()
             }
-            key.label == "," -> {
+            key.opensEmoji -> {
                 mode = Mode.CONSUMED
                 tile.isPressed = false
-                grid.actions.settings()
+                grid.actions.emoji()
             }
             key.action == Action.SPACE && grid.policy.canMove -> {
                 mode = Mode.SELECT

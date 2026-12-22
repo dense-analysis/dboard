@@ -5,7 +5,8 @@ Modifier labels describe the active state. Icons expose actions such
 as Dictate, Cancel and Backspace. Key activation by accessibility
 click is separate from raw pointer handling. An accessibility long
 click on a letter chooses its first alternative. Its actions menu lists
-other characters. Shift has a caps lock action. In supported fields
+other characters. Long-click the comma marked with a smile to open
+emoji. Shift has a caps lock action. In supported fields
 space offers cursor and selection actions. Backspace can delete the
 previous word. Android's standard controls provide settings choices,
 document selection and emoji cells.

@@ -20,7 +20,7 @@ interface KeyActions {
     fun delete(count: Int)
     fun alternate(text: String)
     fun caps()
-    fun settings()
+    fun emoji()
 }
 
 internal class Tile(context: Context) : View(context) {
@@ -93,6 +93,14 @@ internal class Tile(context: Context) : View(context) {
             else -> colours.ink
         }
         val symbol = key.icon
+        if (key.opensEmoji) {
+            val size = min(18f * scale, min(height * .36f, width * .6f))
+            canvas.icon(Icon.EMOJI, pen, path, x, height * .34f, size, ink)
+            pen.typeface = Typeface.SANS_SERIF
+            pen.textSize = min(23f * scale, height * .48f)
+            canvas.drawText(key.label, x, height * .72f, pen)
+            return
+        }
         if (symbol != null) {
             val glyph = if (symbol == Icon.SHIFT && locked) Icon.LOCK else symbol
             val size = min(25f * scale, min(height * .59f, width * .64f))
@@ -168,7 +176,7 @@ class KeyGrid(context: Context, val actions: KeyActions) : ViewGroup(context) {
             tile.key = key
             tile.colours = colours
             tile.update(shift, lock)
-            tile.isLongClickable = key.alternatives.isNotEmpty() || key.label == ","
+            tile.isLongClickable = key.alternatives.isNotEmpty() || key.opensEmoji
             tile
         }
         requestLayout()
@@ -182,7 +190,7 @@ class KeyGrid(context: Context, val actions: KeyActions) : ViewGroup(context) {
         }
         tile.setOnLongClickListener {
             when {
-                tile.key.label == "," -> actions.settings()
+                tile.key.opensEmoji -> actions.emoji()
                 tile.key.alternatives.isNotEmpty() -> actions.alternate(tile.variants().first())
                 else -> return@setOnLongClickListener false
             }

@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Button
@@ -89,6 +90,18 @@ class KeyboardTest {
         }
     }
 
+    private fun hold(key: String) {
+        val rect = bounds(key)
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            inject(MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                rect.exactCenterX(), rect.exactCenterY(), 0), synchronous = true)
+        }
+        send(MotionEvent.ACTION_DOWN)
+        SystemClock.sleep(ViewConfiguration.getLongPressTimeout().coerceIn(350, 1500) + 200L)
+        send(MotionEvent.ACTION_UP)
+    }
+
     @Before fun open() {
         assumeTrue("Run on a dedicated test profile with -e liveIme true", args.getString("liveIme") == "true")
         val context = runner.targetContext
@@ -145,7 +158,11 @@ class KeyboardTest {
 
     @Test fun emojiSearchAndPrivateRecents() {
         assumeTrue("This test clears recent emoji", args.getString("emoji") == "true")
-        tap("Emoji")
+        tap(",")
+        expect(",")
+        tap("Backspace")
+        expect("")
+        hold(",")
         tap("Search emoji")
         for (c in "cax") tap(c.toString())
         tap("Delete search character")
@@ -156,20 +173,20 @@ class KeyboardTest {
         expect("🐈")
         tap("Back")
         tap("Back")
-        tap("Emoji")
+        hold(",")
         bounds("Clear recent emoji")
         bounds("cat")
         tap("Back")
         button("Private")
         bounds("Settings")
-        tap("Emoji")
+        hold(",")
         bounds("Search emoji")
         assertNull(node("Clear recent emoji"))
         assertNull(node("Recent emoji"))
         tap("Back")
         button("Text")
         bounds("Clipboard")
-        tap("Emoji")
+        hold(",")
         bounds("cat")
         tap("Clear recent emoji")
         waitFor("recent emoji cleared") { node("Clear recent emoji") == null }
