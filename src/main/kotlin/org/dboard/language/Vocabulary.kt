@@ -3,10 +3,9 @@ package org.dboard.language
 
 import java.util.Locale
 
-/** Only added words are persisted. Evidence and correction vetoes stay in RAM. */
-class Vocabulary(private val save: (Set<String>) -> Unit) {
+/** Personal spellings and in-memory vetoes of automatic corrections. */
+class Vocabulary(val preferences: WordPreferences = WordPreferences(), private val save: (Set<String>) -> Unit) {
     private val stored = linkedMapOf<String, String>()
-    private val evidence = linkedMapOf<String, Int>()
     private val vetoes = linkedSetOf<String>()
     val words get() = stored.values.toList()
     var version = 0L
@@ -25,15 +24,17 @@ class Vocabulary(private val save: (Set<String>) -> Unit) {
         val spelling = word.trim().replace('’', '\'')
         if (!valid(spelling) || (stored.size >= MAX_WORDS && !contains(spelling))) return false
         val key = normal(spelling)
+        preferences.allow(spelling)
         if (stored.put(key, spelling) != spelling) publish()
-        evidence.remove(key)
         return true
     }
 
     fun remove(word: String) {
+        preferences.hide(word)
         val key = normal(word)
-        evidence.remove(key)
-        if (stored.remove(key) != null) publish()
+        vetoes.remove(key)
+        stored.remove(key)
+        publish()
     }
 
     fun reject(word: String) {
@@ -43,21 +44,19 @@ class Vocabulary(private val save: (Set<String>) -> Unit) {
     }
 
     fun observe(word: String) {
-        if (word.length < 3 || !valid(word) || contains(word)) return
-        val key = normal(word)
-        val count = (evidence[key] ?: 0) + 1
-        if (count >= 3) add(word) else evidence[key] = count
-        if (evidence.size > 256) evidence.remove(evidence.keys.first())
+        if (word.length < 3 || !valid(word) || contains(word) || preferences.excludes(word)) return
+        if (preferences.observedOften(word)) add(word)
     }
 
     fun forgetEvidence() {
-        evidence.clear()
+        preferences.forgetEvidence()
         vetoes.clear()
     }
 
     fun clear() {
+        preferences.clear()
         stored.clear()
-        forgetEvidence()
+        vetoes.clear()
         publish()
     }
 
@@ -70,7 +69,7 @@ class Vocabulary(private val save: (Set<String>) -> Unit) {
 
     companion object {
         const val MAX_WORDS = 2048
-        private val english = Regex("[a-zA-Z]+(?:['-][a-zA-Z]+)*")
+        private val english = Regex("[a-zA-Z]+(?:['’-][a-zA-Z]+)*")
         fun valid(word: String) = word.length in 1..32 && english.matches(word)
     }
 }

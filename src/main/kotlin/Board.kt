@@ -137,7 +137,8 @@ class Board : InputMethodService(), BoardActions {
         }
         val doc = Document(editor, field, start, end)
         if (field.words) language.prepare(app.options.language, field.personal)
-        val session = Typing(doc, field, app.options, app.vocabulary, language) {
+        val options = configuration ?: app.options.copy(learn = false)
+        val session = Typing(doc, field, options, app.vocabulary, language) {
             typing?.let { view.render(it) }
         }
         typing = session

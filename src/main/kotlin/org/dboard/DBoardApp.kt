@@ -7,6 +7,7 @@ import android.os.Looper
 import org.dboard.clipboard.History
 import org.dboard.keyboard.RecentEmoji
 import org.dboard.language.Vocabulary
+import org.dboard.language.WordPreferences
 import org.dboard.models.Catalog
 import org.dboard.models.ModelJobs
 import org.dboard.models.Storage
@@ -42,9 +43,27 @@ class DBoardApp : Application() {
     internal val recentEmoji = RecentEmoji { value ->
         preferences.execute { disk.edit().putString("emojiHistory", value).apply() }
     }
-    val vocabulary = Vocabulary { words ->
-        preferences.execute { disk.edit().putStringSet("words", words).apply() }
-        changed()
+    var vocabulary = Vocabulary {}
+        private set
+    private var scheduled = false
+    private val flushLearning = Runnable { persistLearning() }
+
+    private fun scheduleLearning() {
+        if (scheduled) return
+        scheduled = main.postDelayed(flushLearning, 3000)
+    }
+
+    // Save explicit additions and removals with their learning in a single
+    // edit. Continuous typing must not postpone the next flush indefinitely.
+    private fun persistLearning(words: Set<String>? = null) {
+        scheduled = false
+        main.removeCallbacks(flushLearning)
+        val snapshot = vocabulary.preferences.snapshot()
+        preferences.execute {
+            val edit = disk.edit().putString("successors", snapshot.encode())
+            if (words != null) edit.putStringSet("words", words)
+            edit.apply()
+        }
     }
 
     override fun onCreate() {
@@ -53,10 +72,15 @@ class DBoardApp : Application() {
             val saved = disk.all
             val current = Options.read(saved)
             val words = (saved["words"] as? Set<*>)?.filterIsInstance<String>().orEmpty().toSet()
+            val learning = WordPreferences.load(saved["successors"] as? String, ::scheduleLearning)
+            val restored = Vocabulary(learning) {
+                persistLearning(it)
+                changed()
+            }.apply { restore(words) }
             main.post {
                 options = current
                 if (current.recentEmoji) recentEmoji.restore(saved["emojiHistory"] as? String)
-                vocabulary.restore(words)
+                vocabulary = restored
                 ready = true
                 changed()
             }
@@ -82,7 +106,10 @@ class DBoardApp : Application() {
 
     fun configure(value: Options) {
         if (!ready || options == value) return
-        if (!value.learn && options.learn) vocabulary.forgetEvidence()
+        if (!value.learn && options.learn) {
+            vocabulary.forgetEvidence()
+            persistLearning()
+        }
         if (!value.recentEmoji && options.recentEmoji) recentEmoji.clear()
         if (value.history && !options.history) history.pause()
         if (options.history && (!value.history || value.clean && !options.clean)) history.clear()
