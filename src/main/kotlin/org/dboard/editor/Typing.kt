@@ -74,6 +74,7 @@ class Typing(
     private var predictions = emptyList<String>()
     var choices: List<String> = emptyList()
         private set
+    internal val blankField get() = doc.before.isBlank() && doc.after.isBlank()
     var locked = false
         private set
     val upper: Boolean get() {
@@ -235,7 +236,7 @@ class Typing(
         val token = ++version
         predictions = emptyList()
         choices = emptyList()
-        if (!active || !doc.hasContext || !field.words || !options.predict || doc.selection ||
+        if (!active || !doc.hasContext || !field.words || !options.predict || doc.selection || blankField ||
             (accepted == null && doc.before.lastOrNull()?.joined() == true) ||
             doc.after.firstOrNull()?.joined() == true) return
         source.suggest("", doc.before.history(), floatArrayOf(), field.personal) { suggestions ->

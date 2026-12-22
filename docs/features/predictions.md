@@ -1,5 +1,11 @@
 # Next-word prediction
 
+An empty field or one containing only whitespace shows no suggestions.
+This also applies after clearing the text. Completions can appear once
+you start typing the first word. A space after a word still allows
+next-word predictions. TypingTest passed with learned first words,
+late replies after deletion and text cleared by the editor.
+
 The local model in dictionaries/context.tsv.gzip stores the most frequent
 successors to one or two words. The language engine tries two words
 first, then fills gaps with one-word context. It uses a sentence-start

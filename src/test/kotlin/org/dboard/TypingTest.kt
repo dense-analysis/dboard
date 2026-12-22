@@ -144,6 +144,7 @@ class TypingTest {
 
     @Test fun acceptanceAndMovingThroughEmoji() {
         val typing = open()
+        typing.typeAll("one")
         typing.choose("One")
         typing.typeAll("two ")
         assertEquals("One two ", editor.text)
@@ -180,6 +181,7 @@ class TypingTest {
 
     @Test fun predictionsCanBeChainedWithoutOverwritingTheLastChoice() {
         val typing = open()
+        typing.typeAll("one")
         typing.choose("One")
         assertEquals(listOf("one", "two", "three"), typing.choices)
         typing.choose("two")
@@ -323,7 +325,54 @@ class TypingTest {
         assertEquals("Teh apple", editor.text)
     }
 
+    @Test fun firstWordWaitsForInputEvenWithLearnedPredictions() {
+        vocabulary.preferences.apply { record(context(""), "Orchid", Signal.CHOSEN) }
+        val typing = open()
+        assertTrue(typing.choices.isEmpty())
+        assertTrue(source.requests.isEmpty())
+        typing.typeAll("o")
+        assertTrue("Orchid" in typing.choices)
+        typing.backspace()
+        assertTrue(typing.choices.isEmpty())
+        assertEquals(listOf("o"), source.requests.map { it.first })
+    }
+
+    @Test fun whitespaceAndLateRepliesCannotRevealSuggestionsAfterClearing() {
+        editor.text = " \t\n "
+        editor.select(1, 1)
+        val typing = open()
+        assertTrue(typing.choices.isEmpty())
+        assertTrue(source.requests.isEmpty())
+        source.delay = true
+        typing.insert("a ")
+        val reply = source.requests.last()
+        assertEquals("", reply.first)
+        typing.backspace()
+        typing.backspace()
+        reply.second(Candidates(words = listOf("private")))
+        typing.caps()
+        assertTrue(editor.text.isBlank())
+        assertTrue(typing.choices.isEmpty())
+    }
+
+    @Test fun clearingTextInTheAppDropsThePreviousPrediction() {
+        editor.text = "hello "
+        editor.select(6, 6)
+        val typing = open()
+        assertEquals("one", typing.suggestionAt(1))
+        editor.text = ""
+        editor.select(0, 0)
+        assertTrue(typing.selectionChanged(0, 0))
+        typing.typeAll("  ")
+        assertTrue(typing.choices.isEmpty())
+        assertEquals(1, source.requests.size)
+        typing.typeAll("hi ")
+        assertEquals("one", typing.suggestionAt(1))
+    }
+
     @Test fun shiftChangesPredictionsWithoutAnotherQuery() {
+        editor.text = "Hi. "
+        editor.select(4, 4)
         val typing = open()
         assertEquals("One", typing.choices.first())
         typing.shift(100)
@@ -332,19 +381,22 @@ class TypingTest {
         assertEquals("ONE", typing.choices.first())
         assertEquals(1, source.requests.size)
         typing.choose("ONE")
-        assertEquals("ONE", editor.text)
+        assertEquals("Hi. ONE", editor.text)
         typing.caps()
         assertEquals("one", typing.choices.first())
     }
 
     @Test fun consecutivePunctuationKeepsAnAcceptedWordsSpace() {
         val typing = open()
+        typing.typeAll("one")
         typing.choose("One")
         typing.typeAll("?!now")
         assertEquals("One?! Now", editor.text)
     }
 
     @Test fun strongestPredictionAndCorrectionOccupyTheCentre() {
+        editor.text = "Hi. "
+        editor.select(4, 4)
         val typing = open()
         fun visible() = (0..2).map(typing::suggestionAt)
         assertEquals(listOf("Two", "One", "Three"), visible())
@@ -578,11 +630,13 @@ class TypingTest {
 
     @Test fun forgottenPredictionStaysGoneAndCannotAutocorrect() {
         val typing = open()
+        typing.typeAll("hi. ")
+        assertTrue("One" in typing.choices)
         typing.forget("One")
         assertFalse("One" in typing.choices)
         typing.forget("the")
         typing.typeAll("teh ")
-        assertEquals("Teh ", editor.text)
+        assertEquals("Hi. Teh ", editor.text)
         assertFalse("one" in typing.choices)
     }
 
