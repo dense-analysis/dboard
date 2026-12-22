@@ -5,7 +5,7 @@ package org.dboard.editor
 interface Editor {
     fun read(): Window?
     fun write(value: String): Boolean
-    fun replace(suffix: String, value: String): Boolean
+    fun replace(suffix: String, value: String, tail: String = ""): Boolean
     fun backspace(): Boolean
     fun enter(action: Int): Boolean
     fun select(start: Int, end: Int): Boolean
@@ -69,25 +69,32 @@ class Document(
         version++
     }
 
-    fun matches(): Boolean {
+    fun matches(): Boolean = matches(96, 24)
+
+    private fun matches(behind: Int, ahead: Int): Boolean {
         val old = window ?: return false
         val current = editor.read() ?: return false
         if (current.cursor >= 0 && right >= 0 && current.cursor != right) return false
-        return !selection && !old.selected && !current.selected && current.before.endsWith(old.before.takeLast(96)) &&
-            current.after.startsWith(old.after.take(24)) &&
-            (old.before.length >= 96 || old.before == current.before) &&
-            (old.after.length >= 24 || old.after == current.after)
+        return !selection && !old.selected && !current.selected &&
+            current.before.endsWith(old.before.takeLast(behind)) &&
+            current.after.startsWith(old.after.take(ahead)) &&
+            (old.before.length >= behind || old.before == current.before) &&
+            (old.after.length >= ahead || old.after == current.after)
     }
 
-    fun put(value: String, remove: String = ""): Boolean {
-        if (remove.isNotEmpty() && (!before.endsWith(remove) || !matches())) return false
-        val done = if (remove.isEmpty()) editor.write(value) else editor.replace(remove, value)
+    fun put(value: String, remove: String = "", tail: String = ""): Boolean {
+        val replacing = remove.isNotEmpty() || tail.isNotEmpty()
+        if (replacing && (!before.endsWith(remove) || !after.startsWith(tail) ||
+            !matches(maxOf(96, remove.length), maxOf(24, tail.length)))) return false
+        val done = if (replacing) editor.replace(remove, value, tail) else editor.write(value)
         if (!done) {
             refresh()
             return false
         }
         val position = minOf(left, right)
-        window = window?.let { Window((it.before.dropLast(remove.length) + value).takeLast(512), it.after) }
+        window = window?.let {
+            Window((it.before.dropLast(remove.length) + value).takeLast(512), it.after.drop(tail.length))
+        }
         selected = ""
         moved(if (position < 0) -1 else (position + value.length - remove.length).coerceAtLeast(0))
         return true

@@ -77,10 +77,14 @@ class IntegrationTest {
             assertTrue(doc.move(-4, true))
             assertTrue(doc.put("room"))
             assertEquals("Tea room", connection.editable.toString())
+            assertTrue(doc.move(-2, false))
+            assertTrue(doc.put("house", "ro", "om"))
+            assertEquals("Tea house", connection.editable.toString())
+            assertTrue(doc.matches())
             active = false
             assertFalse(doc.put("stale"))
             assertFalse(doc.matches())
-            assertEquals("Tea room", connection.editable.toString())
+            assertEquals("Tea house", connection.editable.toString())
         }
     }
 

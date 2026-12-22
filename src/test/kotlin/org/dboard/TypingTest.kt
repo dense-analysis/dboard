@@ -28,10 +28,12 @@ class TypingTest {
             text = text.replaceRange(start, maxOf(left, right), value)
             return select(start + value.length, start + value.length)
         }
-        override fun replace(suffix: String, value: String): Boolean {
+        override fun replace(suffix: String, value: String, tail: String): Boolean {
             if (!accepts) return false
             check(left == right && text.take(left).endsWith(suffix))
+            check(text.drop(right).startsWith(tail))
             left -= suffix.length
+            right += tail.length
             return write(value)
         }
         override fun backspace(): Boolean {

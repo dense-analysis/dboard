@@ -44,12 +44,12 @@ class AndroidEditor(
         else sendKeyEvent(KeyEvent(SystemClock.uptimeMillis(), value, virtual, KeyEvent.FLAG_SOFT_KEYBOARD))
     }
 
-    override fun replace(suffix: String, value: String) = attempt(false) {
+    override fun replace(suffix: String, value: String, tail: String) = attempt(false) {
         beginBatchEdit()
         try {
-            if (!deleteSurroundingText(suffix.length, 0)) return@attempt false
+            if (!deleteSurroundingText(suffix.length, tail.length)) return@attempt false
             if (value.isEmpty() || commitText(value, 1)) return@attempt true
-            commitText(suffix, 1)
+            commitText(suffix + tail, 1)
             false
         } finally {
             endBatchEdit()
