@@ -18,6 +18,7 @@ import org.dboard.language.Vocabulary
 import org.dboard.models.DownloadService
 import org.dboard.models.Pack
 import org.dboard.models.Storage
+import org.dboard.models.VerificationState
 import org.dboard.settings.*
 import android.provider.Settings as SystemSettings
 
@@ -34,11 +35,19 @@ class Settings : Activity() {
     private var notice: String? = null
     private var listOffset = 0
     private var noticeOffset = 0
+    private var requestedOffset = 0
     private var progress: TextView? = null
     private var meter: ProgressBar? = null
     private var working: Pack? = null
-    private var showJob: () -> Unit = {
-        if (page == "models") {
+    private val showJob: () -> Unit = {
+        val check = app.jobs.verification
+        if (page == "models" && check != null) {
+            // inspectModels refreshes the inventory and page on completion.
+            if (check.state == VerificationState.CHECKING) render()
+            if (check.state == VerificationState.FAILED && model == check.pack && notice == null) {
+                Toast.makeText(this, app.jobs.message, Toast.LENGTH_LONG).show()
+            }
+        } else if (page == "models") {
             if (app.jobs.running != null) {
                 model = null
                 notice = null
@@ -125,7 +134,12 @@ class Settings : Activity() {
         if (app.ready) render(0)
     }
 
-    private fun render(offset: Int = if (::ui.isInitialized) ui.scroll.scrollY else 0) {
+    // A small model may finish before the spinner's first layout. Keep the
+    // requested position until the new scroll view has a position of its own.
+    private fun render(
+        offset: Int = if (::ui.isInitialized && ui.scroll.isLaidOut) ui.scroll.scrollY else requestedOffset,
+    ) {
+        requestedOffset = offset
         progress = null
         meter = null
         if (page == "words") window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -277,6 +291,12 @@ class Settings : Activity() {
 
     private fun models() = with(ui) {
         working = app.jobs.running
+        val selected = model
+        if (selected != null && (working == null || selected == app.jobs.verification?.pack)) {
+            val storage = app.storage[selected]
+            if (storage == null) note("Checking device storage…") else modelDetails(selected, storage)
+            return@with
+        }
         if (app.jobs.message.isNotEmpty()) progress = note(app.jobs.message)
         if (working != null) {
             if (app.jobs.canPause) {
@@ -291,11 +311,6 @@ class Settings : Activity() {
         }
         if (app.storage.isEmpty()) {
             note("Checking device storage…")
-            return@with
-        }
-        val selected = model
-        if (selected != null) {
-            modelDetails(selected, app.storage.getValue(selected))
             return@with
         }
         val total = app.storage.values.sumOf { it.bytes + it.downloaded }
@@ -369,14 +384,18 @@ class Settings : Activity() {
         secondary("Read model terms") {
             showNotice(if (pack.isSpeech) "Speech models.txt" else "FUTO Model Weights.txt")
         }
-        if (storage.installed) {
+        val verification = app.jobs.verification?.takeIf { it.pack == pack }?.state
+        val checking = verification == VerificationState.CHECKING
+        if (storage.installed || checking || verification == VerificationState.FAILED) {
             section("On this device")
-            if (pack.isSpeech && !active) primary("Use for voice input") {
+            if (storage.installed && pack.isSpeech && !active) primary("Use for voice input") {
                 app.configure(options.copy(speech = pack))
             }
             if (!pack.isSpeech) button("Swipe typing settings") { navigate("typing") }
-            button("Verify installation", "Check all files against their saved hashes") { app.jobs.verify(pack) }
-        } else if (pack in Pack.featured) {
+            verifyButton(verification) { app.jobs.verify(pack) }
+        }
+        val needsDownload = !storage.installed && !checking
+        if (needsDownload && pack in Pack.featured) {
             val resume = storage.downloaded > 0
             if (resume) note("${size(storage.downloaded)} saved on this device.")
             if (storage.bytes > 0) note("The installed files are damaged. Download again to repair them.")
@@ -384,16 +403,20 @@ class Settings : Activity() {
             val action = if (resume) "Resume download" else "Download"
             primary("$action · ${size(storage.expected)}") { startDownload(pack) }
             secondary("Cancel") { back() }
-        } else note("This older model is damaged. Choose another model in Local models.")
+        } else if (needsDownload) {
+            note("This older model is damaged. Choose another model in Local models.")
+        }
         if (storage.bytes > 0) {
             val warning = if (pack in Pack.featured) "You can download it again later."
                 else "This older model is no longer available to download in DBoard."
-            confirmButton("Remove model", warning = "Remove ${pack.title}? $warning", actionLabel = "Remove") {
+            confirmButton("Remove model", warning = "Remove ${pack.title}? $warning", actionLabel = "Remove",
+                enabled = working == null) {
                 app.jobs.remove(pack)
             }
         }
         if (storage.downloaded > 0) {
-            confirmButton("Discard download", warning = "Delete ${size(storage.downloaded)} of saved progress?",
+            confirmButton("Discard download", enabled = working == null,
+                warning = "Delete ${size(storage.downloaded)} of saved progress?",
                 actionLabel = "Discard") { app.jobs.discard(pack) }
         }
     }

@@ -5,11 +5,15 @@ import android.content.Intent
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ProgressBar
 import android.widget.RadioButton
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.dboard.language.WordPreferences
 import org.dboard.language.WordPreferences.Signal
+import org.dboard.models.Pack
+import org.dboard.models.VerificationState
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -39,7 +43,10 @@ class SettingsViewTest {
         assertTrue(control.performClick())
     }
 
-    private fun withSettings(section: String, ready: String, check: View.() -> Unit) {
+    private fun withSettings(section: String, ready: String, check: View.() -> Unit) =
+        withPage(section, ready) { ui { it.check() } }
+
+    private fun withPage(section: String, ready: String, check: (View) -> Unit) {
         val intent = Intent(app, Settings::class.java).putExtra("section", section)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         val activity = runner.startActivitySync(intent) as Settings
@@ -48,9 +55,59 @@ class SettingsViewTest {
             while (ui { activity.window.decorView.find(ready) == null } && SystemClock.elapsedRealtime() < deadline) {
                 SystemClock.sleep(50)
             }
-            ui { activity.window.decorView.check() }
+            check(ui { activity.window.decorView })
         } finally {
             ui { activity.finish() }
+        }
+    }
+
+    /** Supply a real pack, or a deliberately damaged copy on a disposable profile. */
+    @Test fun verificationStaysOnModelDetails() {
+        val args = InstrumentationRegistry.getArguments()
+        val pack = Pack.entries.find { it.name == args.getString("verifyPack") }
+        assumeTrue(pack != null)
+        val title = requireNotNull(pack).title
+        val damaged = args.getString("damaged") == "true"
+        withPage("models", title) { root ->
+            fun scroll(): ScrollView {
+                var view = checkNotNull(root.find("Verify installation"))
+                while (view !is ScrollView) view = view.parent as View
+                return view
+            }
+            ui { root.tap(title) }
+            runner.waitForIdleSync()
+            repeat(2) {
+                ui {
+                    scroll().scrollTo(0, 10000)
+                    root.tap("Verify installation")
+                    assertNotNull(root.find("Model details"))
+                    assertEquals(pack, app.jobs.running)
+                    val label = checkNotNull(root.find("Checking files…"))
+                    val row = label.parent.parent as ViewGroup
+                    assertFalse(row.isEnabled)
+                    assertTrue((row.getChildAt(1) as ProgressBar).isIndeterminate)
+                }
+                val deadline = SystemClock.elapsedRealtime() + 60_000
+                while (ui { app.jobs.running != null } && SystemClock.elapsedRealtime() < deadline) {
+                    SystemClock.sleep(50)
+                }
+                runner.waitForIdleSync()
+                ui {
+                    assertNull(app.jobs.running)
+                    assertNotNull(root.find("Model details"))
+                    assertNotNull(root.find(title))
+                    assertNotNull(root.find(if (damaged) "✕" else "✓"))
+                    val expected = if (damaged) VerificationState.FAILED else VerificationState.VERIFIED
+                    assertEquals(expected, app.jobs.verification?.state)
+                    if (damaged) assertTrue(app.jobs.message.contains("missing or damaged"))
+                    else assertNotNull(root.find("Verified"))
+                    assertTrue(root.find("Verify installation")!!.getGlobalVisibleRect(android.graphics.Rect()))
+                }
+            }
+            ui {
+                root.tap("Back")
+                assertNotNull(root.find("Local models"))
+            }
         }
     }
 

@@ -9,6 +9,7 @@ import android.view.*
 import android.widget.*
 import org.dboard.R
 import org.dboard.keyboard.*
+import org.dboard.models.VerificationState
 
 /** Native controls and shared spacing for preference pages. */
 internal class SettingsScreen(
@@ -174,6 +175,32 @@ internal class SettingsScreen(
     fun button(label: String, detail: String = "", primary: Boolean = false, click: () -> Unit): View =
         row(label, detail, null, primary, click)
 
+    fun verifyButton(state: VerificationState?, click: () -> Unit) {
+        val detail = when (state) {
+            null -> "Check all files against their saved hashes"
+            VerificationState.CHECKING -> "Checking files…"
+            VerificationState.VERIFIED -> "Verified"
+            VerificationState.FAILED -> "Verification failed · Tap to retry"
+        }
+        val indicator = when (state) {
+            null -> null
+            VerificationState.CHECKING -> ProgressBar(context).apply {
+                isIndeterminate = true
+                indeterminateTintList = ColorStateList.valueOf(colours.accent)
+            }
+            VerificationState.VERIFIED -> text("✓", 20, colours.accent, true)
+            VerificationState.FAILED -> text("✕", 20, danger, true)
+        }
+        indicator?.apply {
+            if (this is ProgressBar) layoutParams = LinearLayout.LayoutParams(context.dp(24), context.dp(24))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        row("Verify installation", detail, indicator, false, click).apply {
+            isEnabled = state != VerificationState.CHECKING
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+    }
+
     private fun row(label: String, detail: String, trailing: View?, primary: Boolean, click: () -> Unit): View {
         val line = LinearLayout(context)
         line.apply {
@@ -250,8 +277,11 @@ internal class SettingsScreen(
         }
     }
 
+    private val danger get() = if (colours.dark) 0xffffb4ab.toInt() else 0xffad2922.toInt()
+
     fun confirmButton(
-        label: String, detail: String = "", warning: String, actionLabel: String, confirm: () -> Unit,
+        label: String, detail: String = "", warning: String, actionLabel: String,
+        enabled: Boolean = true, confirm: () -> Unit,
     ) {
         lateinit var anchor: View
         anchor = button(label, detail) {
@@ -268,7 +298,6 @@ internal class SettingsScreen(
                 setPadding(dp(8), dp(4), dp(8), dp(8))
                 gravity = Gravity.CENTER_VERTICAL
             }
-            val danger = if (colours.dark) 0xffffb4ab.toInt() else 0xffad2922.toInt()
             actions.addView(action("Cancel", 0, colours.ink) { collapse() }, LinearLayout.LayoutParams(0, -2, 1f))
             actions.addView(action(actionLabel, danger, colours.board) {
                 collapse()
@@ -277,6 +306,8 @@ internal class SettingsScreen(
             card.addView(actions, -1, -2)
             expand(anchor, card)
         }
+        anchor.isEnabled = enabled
+        if (!enabled) anchor.alpha = 0.5f
     }
 
     private fun expand(anchor: View, content: View) {

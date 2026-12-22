@@ -2,9 +2,31 @@
 
 ## 0.1.4 alpha
 
-The source version is 0.1.4 with Android version code 5. The asset
-checksums passed after updating the bundled notice. The build was
-stopped before packaging. No 0.1.4 APK or upgrade was verified.
+The source version is 0.1.4 with Android version code 5. The initial
+build stopped before packaging. The subsequent debug build and APK
+audit passed. No upgrade was tested for this version.
+
+### Model verification
+
+On a disposable Android profile with the debug and test APKs installed,
+run the following with a valid English swipe pack.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    test=org.dboard.SettingsViewTest#verificationStaysOnModelDetails
+    adb shell am instrument -w -e class "$test" -e verifyPack SWIPE \
+        org.dboard.test/$runner
+
+For voice, substitute the installed pack name, such as TINY. For the
+failure case, use a test copy with one altered byte and add
+`-e damaged true`. Keeping the file length unchanged exercises the
+hash check after the initial inventory passes. Restore the copy
+afterwards. The test itself does not change any files.
+
+On an Android 11 x86-64 emulator, an isolated test installation checked
+English swipe and Whisper tiny.en. Both showed a spinner followed by a
+tick. The altered swipe pack produced a cross and a missing or damaged
+file message. Each check ran twice on the same details page. Back
+returned to Local models.
 
 ## Swipe recovery and local learning
 

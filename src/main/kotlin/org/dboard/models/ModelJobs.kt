@@ -10,6 +10,16 @@ import java.util.concurrent.Executors
 
 data class Storage(val bytes: Long, val expected: Long, val installed: Boolean, val downloaded: Long)
 
+enum class VerificationState { CHECKING, VERIFIED, FAILED }
+data class Verification(val pack: Pack, val state: VerificationState)
+
+private enum class Operation(val progress: String, val success: String) {
+    DOWNLOAD("Connecting for", "Ready offline"),
+    DISCARD("Discarding", "Download discarded"),
+    REMOVE("Removing", "Removed"),
+    VERIFY("Checking", "Verified"),
+}
+
 /** Process-scoped work survives activity recreation. */
 class ModelJobs(private val app: DBoardApp) {
     private val main = Handler(Looper.getMainLooper())
@@ -17,6 +27,8 @@ class ModelJobs(private val app: DBoardApp) {
     // A transfer must not delay the IME's emoji or dictionary work.
     private val transfers = Executors.newSingleThreadExecutor()
     var running: Pack? = null
+        private set
+    var verification: Verification? = null
         private set
     var message = ""
         private set
@@ -53,7 +65,7 @@ class ModelJobs(private val app: DBoardApp) {
 
     fun download(pack: Pack) {
         if (pack !in Pack.featured) return
-        run(pack, "Connecting for", "Ready offline", download = true) {
+        run(pack, Operation.DOWNLOAD) {
             val total = app.models.catalog.size(pack)
             val size = Formatter.formatShortFileSize(app, total)
             var last = -1
@@ -71,28 +83,32 @@ class ModelJobs(private val app: DBoardApp) {
         }
     }
 
-    fun discard(pack: Pack) = run(pack, "Discarding", "Download discarded") { app.models.discard(pack) }
-    fun remove(pack: Pack) = run(pack, "Removing", "Removed") { app.models.remove(pack) }
-    fun verify(pack: Pack) = run(pack, "Checking", "Verified") { app.models.open(pack) {} }
+    fun discard(pack: Pack) = run(pack, Operation.DISCARD) { app.models.discard(pack) }
+    fun remove(pack: Pack) = run(pack, Operation.REMOVE) { app.models.remove(pack) }
+    fun verify(pack: Pack) = run(pack, Operation.VERIFY) { app.models.open(pack) {} }
 
-    private fun run(
-        pack: Pack, status: String, success: String,
-        download: Boolean = false, work: () -> Unit,
-    ) {
+    private fun run(pack: Pack, operation: Operation, work: () -> Unit) {
         if (running != null) return
+        val download = operation == Operation.DOWNLOAD
+        val verify = operation == Operation.VERIFY
+        verification = if (verify) Verification(pack, VerificationState.CHECKING) else null
         running = pack
         canPause = download
         cancelled = false
-        message = "$status ${pack.title}…"
+        message = "${operation.progress} ${pack.title}…"
         changed()
         val task = Runnable {
-            val result = try {
+            val failure = try {
                 work()
-                "$success · ${pack.title}"
+                null
             } catch (_: NoSpace) {
                 "Not enough storage. Free space and try again."
             } catch (_: BadModel) {
-                "Verification failed for ${pack.title}. The file was rejected. Try again."
+                when {
+                    !verify -> "Verification failed for ${pack.title}. The file was rejected. Try again."
+                    pack !in Pack.featured -> "${pack.title} has missing or damaged files. Choose another model."
+                    else -> "${pack.title} has missing or damaged files. Download it again."
+                }
             } catch (_: OutOfMemoryError) {
                 "Not enough memory. Close other apps and try again."
             } catch (error: Exception) {
@@ -102,7 +118,13 @@ class ModelJobs(private val app: DBoardApp) {
                     else -> "File operation failed. Check the file and free space, then try again."
                 }
             }
-            app.inspectModels { finish(result) }
+            app.inspectModels {
+                if (verify) {
+                    val state = if (failure == null) VerificationState.VERIFIED else VerificationState.FAILED
+                    verification = Verification(pack, state)
+                }
+                finish(failure ?: "${operation.success} · ${pack.title}")
+            }
         }
         if (!download) return transfers.execute(task)
 

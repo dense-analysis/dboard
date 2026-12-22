@@ -39,6 +39,14 @@ Existing installations of earlier models remain selectable.
    override Automatic. The first installed voice engine works
    immediately. Swipe can be toggled under Typing.
 
+### Verify installation
+
+On Model details, tap **Verify installation**. The spinner shows that
+DBoard is checking each local file against its expected SHA-256 hash.
+A tick and **Verified** mean every file passed. An X and a popup
+explain a failed check. Stay on the page to retry or download a repair.
+Verification works offline and never starts a download.
+
 ### Recovery
 
 After a pause, lost connection or process restart, open the model
@@ -73,11 +81,12 @@ data, and publishes only the complete pack. A partial model is never
 passed to the native decoder. See [tests](../testing.md).
 
 Each model opens only after another full hash check. The inventory
-initially checks sizes for speed. If verification fails, remove
-the damaged model and download it again. The update keeps existing
-models until a replacement passes verification. Startup recovers
-interrupted publications and clears obsolete staging files. Locks
-are per pack so a speech transfer cannot delay opening swipe.
+initially checks sizes for speed. For a damaged pack, tap Download
+to replace it. For an older pack no longer offered, choose another
+model. DBoard keeps existing models until a replacement passes
+verification. Startup recovers interrupted publications and clears
+obsolete staging files. Locks are per pack so a speech transfer cannot
+delay opening swipe.
 
 ## Model sources and licences
 
