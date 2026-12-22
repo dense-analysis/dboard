@@ -1,5 +1,54 @@
 # Testing
 
+## 0.1.3 packaging and checks
+
+On 22 December 2026 the sources based on 9686b74 plus this series were
+built with the [documented tools](building.md). In an isolated source
+directory, compare two release builds signed with the same evaluation
+key. For the control, omit only the packaging block from build.gradle.kts.
+Build both using the same directory. Keep the control APK separately.
+
+| APK | Signed bytes |
+| --- | ---: |
+| Control, stored DEX and native libraries | 82,957,674 |
+| Compressed DEX and native libraries | 32,138,602 |
+
+This saves 50,819,072 bytes (61.26%) per APK. Extract both to empty
+directories with unzip and run diff -rq. All 12 native libraries,
+classes.dex, 35 assets including the notices, and Android resources
+matched byte for byte. Signature metadata changed. The sole difference
+in aapt dump xmltree for AndroidManifest.xml was extractNativeLibs
+changing to true. Both arm64-v8a and x86_64 remain supported. Measure
+installed storage, startup and memory separately on hardware.
+
+Release assembly and debug lint passed in the clean directory after a
+stale handle in the workspace's host CMake output interrupted lint.
+Lint reported zero errors and four warnings about the available ONNX
+update, storage APIs and launcher artwork. Both APK audits, signature
+v3 verification, permission checks and 16 KiB alignment checks passed.
+The signed APK installed as an update on Android 11 x86-64.
+
+CTest passed its native language suite. With local packs the JVM suite
+passed 82 cases. The live HTTP transfer and speech benchmark were skipped.
+On the same emulator the compressed debug build before the emoji change
+passed all six IntegrationTest cases, including native dictionary, VAD
+and real swipe inference. The 32 recorded gestures scored 28 first
+choices and 30 top-four matches. These are smoke checks on a software
+emulator. In a separate editor the signed update passed all four live
+checks, covering IME switching, recorded swipe and deletion, correction
+undo and prediction, and emoji search and private recents. No new DBoard
+crash appeared. The signed APK still needs physical ARM64 evaluation.
+
+    ./gradlew :assembleDebug :assembleRelease :lintDebug
+    ./gradlew :testDebugUnitTest -PtestModels=.ignored/downloads
+    ctest --test-dir build/host --output-on-failure
+    bt="$ANDROID_HOME/build-tools/35.0.0"
+    apk=build/compact/DBoard-0.1.3.apk
+    "$bt/apksigner" verify --verbose --print-certs "$apk"
+    "$bt/zipalign" -c -P 16 4 "$apk"
+    "$bt/aapt" dump permissions "$apk"
+    "$bt/aapt" dump xmltree "$apk" AndroidManifest.xml
+
 ## Emoji picker
 
 The four EmojiTest JVM cases verify aliases and word matching against the

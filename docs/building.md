@@ -12,6 +12,19 @@ Debug builds are signed with a local debug key. Find the APK at
 build/outputs/apk/debug/DBoard-debug.apk. The default release build
 is unsigned. Keep release keys outside the repository.
 
+## Universal APK size
+
+DBoard compresses DEX and native libraries in the APK using the Android
+Gradle plugin's legacy packaging options. It keeps both supported ABIs,
+the complete language and speech runtimes, layouts, assets and licence
+texts. There is no runtime pack to obtain for ordinary typing. Dictionaries
+remain individually gzip-compressed. Signing and ELF checks still run
+separately. Android [extracts native libraries][pages] during installation.
+Allow room for the APK and the extracted device libraries. The download
+size reduction does not predict installed size or startup time.
+
+[pages]: https://developer.android.com/guide/practices/page-sizes
+
 ## Application permissions
 
 Debug and release include the same in-app downloader. Both builds

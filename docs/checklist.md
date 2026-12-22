@@ -11,7 +11,6 @@ Review [the proposed 1.0.0 priorities](road-to-1.0.md) before release.
 
 - [x] Fix shutdown during keyboard switching and confirm process
   continuity with a [cross-app test](testing.md#switching-keyboards).
-
 - [x] Apply the softer dark palette to the keyboard and settings.
 - [x] Use Android sans-serif without distributing fonts. Change Shift,
   Backspace and Enter geometry without altering touch targets.
@@ -23,6 +22,17 @@ Review [the proposed 1.0.0 priorities](road-to-1.0.md) before release.
 - [ ] Test real screenshot copying and the Signal attachment flow
   on the user's device. Gallery-only captures require Copy.
 - [ ] Verify navigation bar colour on the user's phone and Android 15.
+
+## 0.1.3
+
+- [x] Compare signed APKs built with and without lossless compression.
+  Match DEX, both sets of native libraries, assets and resources.
+- [x] Verify signature, install the update and exercise typing, swipe,
+  keyboard switching and emoji in a separate app. See [checks][compact].
+- [ ] Check installation, free space and cold startup on real ARM64
+  devices, including devices with 16 KiB pages.
+
+[compact]: testing.md#013-packaging-and-checks
 
 ## 0.1.2
 

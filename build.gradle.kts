@@ -26,13 +26,19 @@ android {
     compileSdk = 35
     buildToolsVersion = "35.0.0"
     androidResources.noCompress += "gzip"
+    // Compress both ABIs and DEX in the universal APK. Android extracts
+    // the device's native libraries at install time.
+    packaging {
+        jniLibs.useLegacyPackaging = true
+        dex.useLegacyPackaging = true
+    }
     ndkVersion = "28.2.13676358"
     defaultConfig {
         applicationId = "org.dboard"
         minSdk = 28
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             cmake {

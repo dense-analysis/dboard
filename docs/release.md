@@ -7,6 +7,23 @@ evaluation.
 Public source hosting and production signing remain open. This is an
 engineering review with the evidence limits below.
 
+## Changes in the 0.1.3 evaluation build
+
+Based on 9686b74 plus the current patch series. The keyboard switching
+fix, swipe filter and emoji picker introduce no new third-party code or
+data. Search uses the packaged Unicode names, DBoard aliases and system
+glyphs. Neither the reference screenshots nor external models enter the
+APK. The licence bundle is unchanged apart from the application version
+in Components.txt. The corresponding asset hash is updated. Compressing
+native libraries and DEX does not alter their licensing obligations.
+
+Use build/compact for this evaluation. Keep DBoard-0.1.3.apk with
+DBoard-0.1.3-source.tar.gz, source-archives.tsv, the matching CC0 data
+and SHA256SUMS. The APK is signed with the existing development key.
+The source tarball contains the actual screenshots. When exporting
+from [Git LFS](git-lfs.md), ensure that any future source export includes
+the images and that the signed original history is archived.
+
 ## Before sharing an APK
 
 1. Record the exact source tree, including all local changes and the
@@ -39,7 +56,7 @@ engineering review with the evidence limits below.
    apksigner and verify the checksums. Reissue the checksums after
    signing. Repeat the review when changing dependencies or data.
 
-### Local review files
+### Historical 0.1.2 review files
 
 The review directory is build/release-review. It contains
 DBoard-0.1.2-review.apk signed with the development key,

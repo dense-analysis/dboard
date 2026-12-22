@@ -1,6 +1,6 @@
 # Feature inventory
 
-This is the user-facing inventory for DBoard 0.1.2. All features require
+This is the user-facing inventory for DBoard 0.1.3. All features require
 Android 9 or later on a supported ABI. Unless specified, a feature is
 fixed and needs no permission or external model. **Implemented** means
 code is connected. **Verified** means the listed behaviour was exercised.

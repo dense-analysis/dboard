@@ -1,5 +1,17 @@
 # DBoard implementation plan
 
+## 0.1.3 evaluation update
+
+- [x] Ship one smaller universal APK under build/compact with the same
+  development key and a higher version code. Keep all models available
+  for download, both ABIs, all assets and notices.
+- [x] Compare unpacked builds, verify the signature and run the
+  [signed update checks](docs/testing.md#013-packaging-and-checks).
+- [x] Prepare six ordered patch and message pairs under .ignored/next
+  against 9686b74. No branch rewrite or publication is automatic.
+- [ ] Recheck switching on the reporting phone and follow the
+  [1.0.0 priorities](docs/road-to-1.0.md) before public distribution.
+
 ## Emoji picker
 
 - [x] Add the back arrow, local name search and remembered emoji.
