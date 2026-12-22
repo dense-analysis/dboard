@@ -19,13 +19,13 @@ class PreferencesTest {
         for (theme in Theme.entries) assertEquals(theme, Options.read(options.copy(theme = theme).values()).theme)
         assertTrue(options.clean)
         assertTrue(options.imagePreviews)
-        assertFalse(options.history || options.learn)
+        assertTrue(options.learn && !options.history)
         assertEquals(options, Options.read(mapOf(
             "language" to "bad", "clean" to 1, "keep" to -1, "speech" to "SWIPE", "height" to 0,
         )))
         val changed = Options(English.US, Theme.LIGHT, 120, true, Feedback.OFF,
             capitalise = false, correct = false, fullStop = false, swipe = false, predict = false,
-            learn = true, clean = false, history = true, expiryMinutes = 5, imagePreviews = false,
+            learn = false, clean = false, history = true, expiryMinutes = 5, imagePreviews = false,
             speech = Pack.BASE, silenceSeconds = 0, keepSeconds = 300)
         assertEquals(changed, Options.read(changed.values()))
     }

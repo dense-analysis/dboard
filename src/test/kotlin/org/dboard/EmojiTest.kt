@@ -60,7 +60,7 @@ class EmojiTest {
         val options = Options.read(emptyMap<String, Any>())
         val recent = RecentEmoji { fail("Private writes must not reach disk") }
         assertTrue(options.recentEmoji)
-        assertFalse(options.learn || options.history)
+        assertTrue(options.learn && !options.history)
         assertSame(recent, recent.forField(Field(), options))
         val off = Options.read(options.copy(recentEmoji = false).values())
         assertNull(recent.forField(Field(), off))

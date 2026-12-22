@@ -3,8 +3,9 @@
 DBoard is a GPLv3 Android keyboard by Dense Analysis for British and
 American English. Type with local correction and predictions, edit with
 gestures, pick emoji and clean tracking parameters from copied links.
-Word learning and clipboard history are opt-in. Recent emoji stay on
-your device by default. Turn them off in [Typing](docs/configuration.md).
+Word learning and recent emoji are on by default and stay on your
+device. Turn them off in [Typing](docs/configuration.md). Clipboard
+history is opt-in.
 DBoard uses internet access only for model downloads you request.
 All recognition runs locally.
 

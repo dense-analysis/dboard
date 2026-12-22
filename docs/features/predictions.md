@@ -7,6 +7,11 @@ marker when no previous text is available. The same evidence rewards
 contextual completions during typing. No speech or swipe files are
 needed. Unseen contexts can yield no predictions.
 
+With **Learn from typing** on, repeated words, explicit choices and
+manual corrections can take priority over the bundled suggestions.
+The [personal counts](personalisation.md) also work without model
+downloads. Private fields use the general models alone.
+
 ## Training data and reproduction
 
 The [Tatoeba][ta] English CC0 export from 19 December 2026 has compressed

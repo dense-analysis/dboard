@@ -5,6 +5,7 @@ import android.text.InputType.*
 import android.view.inputmethod.EditorInfo
 import org.dboard.editor.*
 import org.dboard.language.*
+import org.dboard.language.WordPreferences.Signal
 import org.dboard.settings.Options
 import org.junit.Assert.*
 import org.junit.Test
@@ -360,6 +361,15 @@ class TypingTest {
         assertEquals(listOf("worm", "work", "world"), visible())
     }
 
+    @Test fun personalCompletionDoesNotConcealAnAutomaticReplacement() {
+        vocabulary.preferences.apply { record(context(""), "Tehran", Signal.CHOSEN) }
+        val typing = open()
+        typing.typeAll("teh")
+        assertEquals(listOf("Teh", "The", "Tehran"), (0..2).map(typing::suggestionAt))
+        typing.typeAll(" ")
+        assertEquals("The ", editor.text)
+    }
+
     @Test fun noDelayedCorrectionAfterDeadlineOrSelectionChange() {
         val typing = open()
         source.delay = true
@@ -436,27 +446,22 @@ class TypingTest {
         assertFalse(vocabulary.contains("bar"))
     }
 
-    @Test fun staleWindowDropsOnlyTheAffectedSwipe() {
+    @Test fun swipeBackspaceOffersReplacementsAndLearnsCorrection() {
         val typing = open()
-        editor.text = "changed"
-        editor.select(7, 7)
-        typing.wordSwipe(gesture) { assertFalse(it) }
-        source.gesture!!(listOf("old"))
-        assertEquals("changed", editor.text)
+        typing.typeAll("my ")
         typing.wordSwipe(gesture) { assertTrue(it) }
-        source.gesture!!(listOf("again"))
-        assertEquals("changed again", editor.text)
-    }
-
-    @Test fun swipeRetriesAnInitiallyUnavailableEditorBeforeRecognition() {
-        editor.readable = false
-        val typing = open()
-        typing.wordSwipe(gesture) { assertFalse(it) }
-        assertNull(source.gesture)
-        editor.readable = true
-        typing.wordSwipe(gesture) { assertTrue(it) }
-        source.gesture!!(listOf("hello"))
-        assertEquals("Hello", editor.text)
+        source.gesture!!(listOf("cat", "car"))
+        source.delay = true
+        typing.backspace()
+        assertEquals("My ca", editor.text)
+        val (fragment, reply) = source.requests.last()
+        assertEquals("ca", fragment)
+        reply(Candidates(words = listOf("car", "cat")))
+        typing.choose("car")
+        assertEquals("My car", editor.text)
+        assertEquals("car", vocabulary.preferences.run { rank(context("my"), listOf("cat", "car")) }.first())
+        typing.backspace()
+        assertEquals("My ca", editor.text)
     }
 
     @Test fun choosingAtTheCursorReplacesTheWholeWordAndPreservesPunctuation() {
@@ -488,6 +493,75 @@ class TypingTest {
         editor.text = "a".repeat(29) + "x"
         typing.choose("answer")
         assertEquals("a".repeat(29) + "x", editor.text)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun navigationAloneDoesNotTeachAnExistingWord() {
+        editor.text = "some Existing"
+        editor.select(editor.text.length, editor.text.length)
+        val typing = open()
+        assertEquals(listOf("Existing"), typing.choices)
+        typing.typeAll(" ")
+        typing.backspace()
+        typing.typeAll(" ")
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun manualEditOutweighsOrdinaryChoice() {
+        val typing = open()
+        typing.typeAll("my cat")
+        typing.backspace()
+        typing.typeAll("r ")
+        val prefs = vocabulary.preferences
+        prefs.record(prefs.context("my"), "cat", Signal.CHOSEN)
+        assertEquals("car", prefs.rank(prefs.context("my"), emptyList(), "").first())
+        assertTrue(prefs.rank(prefs.context("other"), emptyList(), "").isEmpty())
+    }
+
+    @Test fun correctionsAndNamesBeforePunctuationNeedAWordBoundary() {
+        val typing = open()
+        typing.typeAll("my cat")
+        typing.backspace()
+        typing.typeAll("r.")
+        vocabulary.preferences.apply {
+            assertTrue(rank(context("my"), emptyList(), "").isEmpty())
+        }
+        typing.typeAll(" ")
+        vocabulary.preferences.apply {
+            assertEquals(listOf("car"), rank(context("my"), emptyList(), ""))
+        }
+        repeat(3) { typing.typeAll("swanland! ") }
+        assertTrue(vocabulary.contains("Swanland"))
+        repeat(3) { typing.typeAll("notaname.example ") }
+        assertFalse(vocabulary.contains("notaname"))
+        assertFalse(vocabulary.contains("example"))
+    }
+
+    @Test fun theNextSwipeCanConfirmACorrectionWithoutAnExplicitSpace() {
+        val typing = open()
+        typing.typeAll("my cat")
+        typing.backspace()
+        typing.typeAll("r")
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("works"))
+        assertEquals("My car works", editor.text)
+        vocabulary.preferences.apply {
+            assertEquals(listOf("car"), rank(context("my"), emptyList(), ""))
+        }
+    }
+
+    @Test fun completeCharacterByCharacterRewriteIsAlsoACorrection() {
+        val typing = open()
+        typing.typeAll("my ")
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("cat", "dog"))
+        repeat(3) { typing.backspace() }
+        assertEquals("My ", editor.text)
+        typing.typeAll("dog ")
+        vocabulary.preferences.apply {
+            record(context("my"), "cat", Signal.CHOSEN)
+            assertEquals(listOf("dog", "cat"), rank(context("my"), emptyList(), ""))
+        }
     }
 
     @Test fun choosingAtTheStartOfAnExistingWordLeavesNoSuffix() {
@@ -502,6 +576,59 @@ class TypingTest {
         assertTrue(typing.doc.matches())
     }
 
+    @Test fun forgottenPredictionStaysGoneAndCannotAutocorrect() {
+        val typing = open()
+        typing.forget("One")
+        assertFalse("One" in typing.choices)
+        typing.forget("the")
+        typing.typeAll("teh ")
+        assertEquals("Teh ", editor.text)
+        assertFalse("one" in typing.choices)
+    }
+
+    @Test fun removingASpellingAllowsLiteralInputWithoutRelearningIt() {
+        val typing = open()
+        typing.forget("Teh")
+        repeat(3) { typing.typeAll("teh ") }
+        assertEquals("Teh teh teh ", editor.text)
+        assertFalse(vocabulary.contains("teh"))
+        assertTrue(vocabulary.preferences.excludes("teh"))
+    }
+
+    @Test fun noLearningWhenOffOrPrivate() {
+        open(options = Options(learn = false)).typeAll("my name my name ")
+        val private = open(Field(privateMode = true))
+        private.typeAll("my name my name ")
+        private.forget("one")
+        val ended = open()
+        ended.close()
+        ended.forget("one")
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun staleWindowDropsOnlyTheAffectedSwipe() {
+        val typing = open()
+        editor.text = "changed"
+        editor.select(7, 7)
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        source.gesture!!(listOf("old"))
+        assertEquals("changed", editor.text)
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("again"))
+        assertEquals("changed again", editor.text)
+    }
+
+    @Test fun swipeRetriesAnInitiallyUnavailableEditorBeforeRecognition() {
+        editor.readable = false
+        val typing = open()
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        assertNull(source.gesture)
+        editor.readable = true
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("hello"))
+        assertEquals("Hello", editor.text)
+    }
+
     @Test fun editorRewriteDoesNotPermanentlyBlockBackspace() {
         val typing = open()
         typing.typeAll("dog")
@@ -511,5 +638,37 @@ class TypingTest {
         typing.backspace()
         assertEquals("Ca", editor.text)
         assertEquals(listOf("Ca"), typing.choices)
+    }
+
+    @Test fun repeatedManualNameSurvivesDelayedLookup() {
+        source.delay = true
+        val typing = open()
+        typing.typeAll("ask ")
+        repeat(3) { i ->
+            typing.shift(10000L + 1000 * i)
+            typing.typeAll("zelda ")
+        }
+        assertEquals(listOf("Zelda"), vocabulary.words)
+    }
+
+    @Test fun aChosenSwipeAlternativeIsPreferredNextTimeOnlyInEligibleFields() {
+        fun swipe(field: Field, options: Options = Options()): Typing {
+            editor.text = "my "
+            editor.select(3, 3)
+            val typing = open(field, options)
+            typing.wordSwipe(gesture) { assertTrue(it) }
+            source.gesture!!(listOf("cat", "car", "cap"))
+            return typing
+        }
+        swipe(Field()).choose("car")
+        swipe(Field(privateMode = true))
+        assertEquals("my cat", editor.text)
+        swipe(Field(), Options(learn = false))
+        assertEquals("my cat", editor.text)
+        val typing = swipe(Field())
+        assertEquals("my car", editor.text)
+        typing.forget("car")
+        swipe(Field())
+        assertEquals("my cat", editor.text)
     }
 }

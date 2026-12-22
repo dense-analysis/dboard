@@ -17,7 +17,7 @@ data class Options(
     val fullStop: Boolean = true,
     val correct: Boolean = true,
     val predict: Boolean = true,
-    val learn: Boolean = false,
+    val learn: Boolean = true,
     val swipe: Boolean = true,
     val clean: Boolean = true,
     val history: Boolean = false,
