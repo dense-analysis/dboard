@@ -9,15 +9,18 @@ The [notice files][assets] accompany the source and are displayed in
 DBoard → About and licences. They include copyright and licence text
 for the following components.
 
-- Standalone FUTO swipe-library 0.5.2 including itrie.h, GPLv3.
+- Standalone swipe-library 0.5.2 including itrie.h, GPLv3.
+  Copyright © 2026 Aleksandras Kostarevas.
   ExecuTorch 1.2.0, XNNPACK, cpuinfo, pthreadpool and PocketFFT use
   BSD licences. FP16, FXdiv and the JSON library use MIT. FlatBuffers,
   FlatCC and KleidiAI kernels use Apache 2.0 with component notices.
 - ONNX Runtime Android 1.28.0, Microsoft, MIT. The dependency notices
-  are preserved alongside its licence.
+  are preserved alongside its licence. See ONNX-Android.txt for
+  supplementary notices and the Eigen MPL 2.0 source and patches.
 - whisper.cpp with ggml, MIT. WebRTC VAD from py-webrtcvad, BSD and MIT.
 - Android NDK runtimes and headers. Kotlin standard library 2.1.20
-  and JetBrains annotations 13.0, Apache 2.0.
+  and JetBrains annotations 13.0, Apache 2.0 with additional credits
+  in Components.txt and the Boost notice in Kotlin-math.txt.
 - Android Open Source Project LatinIME v54 GB and US word lists,
   Apache 2.0. DBoard combined primary and secondary dialects.
 - CSpell technical, company and name lists by Street Side Software,
@@ -36,6 +39,9 @@ Swipe and speech weights are separate downloads. No model weights
 are distributed in this source tree or the APK. With the FUTO Swipe
 Model installed, recognition is powered by FUTO Swipe technology.
 The [model guide][guide] identifies terms for each optional pack.
+Ultra is NVIDIA Parakeet post-trained by Moondream and converted to
+ONNX by Olicorne. See Speech models.txt for the CC BY 4.0 sources
+and OpenAI's MIT licence for Whisper.
 No implementation from the Source First keyboard is included.
 
 [assets]: src/main/assets/licenses/

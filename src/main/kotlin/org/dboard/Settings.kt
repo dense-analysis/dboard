@@ -340,7 +340,7 @@ class Settings : Activity() {
         val creator = when {
             !pack.isSpeech -> "FUTO"
             pack.isWhisper -> "OpenAI · ggerganov"
-            pack == Pack.ULTRA -> "NVIDIA · Olicorne"
+            pack == Pack.ULTRA -> "Moondream · Olicorne"
             else -> "NVIDIA · istupakov"
         }
         val terms = when {
@@ -355,7 +355,9 @@ class Settings : Activity() {
             "Model" to creator,
             "Licence" to terms,
         )
-        if (!pack.isSpeech) secondary("Read model terms") { showNotice("FUTO Model Weights.txt") }
+        secondary("Read model terms") {
+            showNotice(if (pack.isSpeech) "Speech models.txt" else "FUTO Model Weights.txt")
+        }
         if (storage.installed) {
             section("On this device")
             if (pack.isSpeech && !active) primary("Use for voice input") {
@@ -446,16 +448,19 @@ class Settings : Activity() {
     }
 
     private fun about() = with(ui) {
-        note("DBoard 0.1.2 by Dense Analysis · GPLv3\n" +
-            "Internet access is used only for downloads you request. " +
+        note("DBoard 0.1.2 · © 2026 Dense Analysis\n" +
+            "You may modify and redistribute DBoard under GNU GPL version 3 only. " +
+            "DBoard comes without warranty.")
+        button("GNU General Public License v3") { showNotice("GPL-3.0.txt") }
+        note("Internet access is used only for downloads you request. " +
             "Only dictation needs microphone access. No telemetry or backups.")
         section("Acknowledgements")
         note("Powered by FUTO Swipe technology. Swipe and speech model weights are independently licensed.")
-        note("English data from Android Open Source Project, Tatoeba CC0 and FUTO Swipe training prompts. " +
+        note("English data from Android Open Source Project, CSpell, Tatoeba CC0 and FUTO training prompts. " +
             "Emoji data from Unicode. Speech uses ONNX Runtime, whisper.cpp and WebRTC voice activity detection.")
         section("Included notices")
         app.modelWorker.execute {
-            val names = assets.list("licenses").orEmpty().sorted()
+            val names = assets.list("licenses").orEmpty().filterNot { it == "GPL-3.0.txt" }.sorted()
             runOnUiThread {
                 if (page == "about" && this@with === ui && !isDestroyed) names.forEach { name ->
                     button(name.removeSuffix(".txt")) { showNotice(name) }

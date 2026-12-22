@@ -56,6 +56,10 @@ class SettingsViewTest {
         tap("Parakeet Ultra")
         assertNotNull(find("Hugging Face"))
         assertNotNull(find("CC BY 4.0"))
+        assertNotNull(find("Moondream · Olicorne"))
+        tap("Read model terms")
+        assertNotNull(find("Speech models"))
+        tap("Back")
         tap("Back")
         tap("English swipe")
         tap("Read model terms")
@@ -65,6 +69,13 @@ class SettingsViewTest {
         tap("Back")
         assertNotNull(find("Parakeet Ultra"))
         assertNull(app.jobs.running)
+    }
+
+    @Test fun aboutLinksDirectlyToTheLicence() = withSettings("about", "GNU General Public License v3") {
+        tap("GNU General Public License v3")
+        assertNotNull(find("GPL-3.0"))
+        tap("Back")
+        assertNotNull(find("Acknowledgements"))
     }
 
     @Test fun choiceAndBackStayInsideThePage() = withSettings("appearance", "Theme") {

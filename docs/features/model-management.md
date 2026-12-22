@@ -25,9 +25,9 @@ Existing installations of earlier models remain selectable.
 
 1. Tap a model to open its details. Review the size, publisher,
    source and licence in [light](../images/parakeet.png) or
-   [dark](../images/parakeet-dark.png) mode. For English swipe,
-   tap Read model terms and use Back to return. Viewing details or
-   reading a licence never starts a transfer.
+   [dark](../images/parakeet-dark.png) mode. Tap Read model terms
+   on any model and use Back to return. Viewing details or reading
+   a licence never starts a transfer.
 2. Tap Download. Transfers can use mobile data. On Android 13 or
    newer, allow notifications for a quiet progress bar. You can
    decline and still download. Switch apps whenever you like.
@@ -84,10 +84,13 @@ are per pack so a speech transfer cannot delay opening swipe.
 - [FUTO Swipe Model][swipe] uses a separate [weights licence][terms].
   With this pack installed, swipe is powered by FUTO Swipe technology.
 - [Parakeet v3][v3] and [Ultra][ultra] exports use CC BY 4.0.
+  [Moondream] post-trained NVIDIA's original model for Ultra.
+  Olicorne converted and quantised Ultra for ONNX.
 - [Whisper models][ggml] are English tiny, base and small GGML files.
 
 [swipe]: https://huggingface.co/futo-org/futo-swipe
 [terms]: https://huggingface.co/futo-org/futo-swipe/blob/main/LICENSE.md
+[Moondream]: https://huggingface.co/moondream/parakeet-ultra
 [v3]: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 [ultra]: https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx
 [ggml]: https://huggingface.co/ggerganov/whisper.cpp

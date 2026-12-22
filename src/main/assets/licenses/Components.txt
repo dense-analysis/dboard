@@ -1,7 +1,11 @@
-DBoard 0.1.2 by Dense Analysis
-GPL-3.0-only, no warranty. See GPL-3.0.txt.
+DBoard 0.1.2 · Copyright © 2026 Dense Analysis
+You may copy, redistribute and modify DBoard under GNU GPL version 3 only.
+No warranty. See GPL-3.0.txt. Obtain the matching source and build
+instructions alongside the APK from your distributor.
 
-FUTO standalone Swipe library 0.5.2 (GPLv3)
+Standalone swipe-library 0.5.2 (GPLv3)
+Copyright (C) 2026 Aleksandras Kostarevas
+Includes the original include/swipe_decoder/itrie.h interface.
 https://code.futo.org/keyboard/swipe-library/src/tag/v0.5.2
 ExecuTorch v1.2.0 and its dependencies are covered by the included notices.
 The FUTO Swipe Model is optional and separately licensed.
@@ -10,27 +14,32 @@ Powered by FUTO Swipe technology.
 Android Open Source Project LatinIME English word lists v54
 Copyright 2008 The Android Open Source Project. Apache License 2.0.
 Modified by DBoard to include reduced-weight secondary English spellings.
-See LatinIME.txt.
+See LatinIME.txt. CSpell terms, companies and names were filtered
+and reweighted for DBoard. See CSpell.txt.
 
 Prediction data generated from Tatoeba English CC0 and MIT-licensed FUTO
 swipe corpus prompts. See FUTO-corpus.txt.
 Unicode Emoji 16.0 data. See Unicode.txt and emoji-test.txt.
 
 Kotlin standard library 2.1.20 and JetBrains annotations 13.0
-Copyright JetBrains s.r.o. and respective contributors.
+Copyright 2010-2025 JetBrains s.r.o. and Kotlin Programming Language contributors.
+Copyright 2000-2013 JetBrains s.r.o. (annotations).
+Kotlin library adaptations include GWT collections (Copyright 2007 Google Inc.),
+Guava UnsignedLongs (Copyright 2011 The Guava Authors) and ThreeTenBP
+(Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos).
+See also Kotlin-math.txt.
 Apache License 2.0. See Apache-2.0.txt.
 FlatBuffers 595bf000 by Google, Apache License 2.0.
 Android NDK and toolchain notices cover the C++ runtime and headers.
 
-Microsoft ONNX Runtime 1.28.0, MIT, with dependency notices.
+Microsoft ONNX Runtime 1.28.0, MIT. See ONNX-Runtime.txt,
+ONNX-Runtime-dependencies.txt and ONNX-Android.txt for source locations,
+component terms and additional notices for the Android build.
 whisper.cpp and ggml 2eeeba56, MIT, including contributions in CPU ops
 Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng.
 See whisper.cpp.txt.
 WebRTC VAD from py-webrtcvad e283ca41. See WebRTC.txt.
+Copyright 2006, 2011-2013, 2016-2018 The WebRTC project authors.
+All rights reserved.
 
-Speech weights are optional and installed independently.
-Parakeet-TDT 0.6B v3 by NVIDIA, ONNX conversion by istupakov.
-Parakeet Ultra export by Olicorne based on NVIDIA Parakeet.
-CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
-Whisper by OpenAI, ggml conversion by ggerganov. MIT.
-See the model guide for sources and terms.
+For optional speech models see Speech models.txt.

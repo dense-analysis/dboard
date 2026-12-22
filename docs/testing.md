@@ -1,5 +1,20 @@
 # Testing
 
+## Licence review on 22 December 2026
+
+On Android 11 x86-64, two SettingsViewTest cases passed. The About
+page opened the GPL and returned to acknowledgements. Both speech
+and swipe details opened their terms and returned without starting a
+transfer. The screenshots show [About](images/licences.png) and
+Parakeet Ultra in [light](images/parakeet.png) and
+[dark](images/parakeet-dark.png) modes.
+
+    t=org.dboard.SettingsViewTest
+    tests="$t#aboutLinksDirectlyToTheLicence"
+    tests="$tests,$t#modelPageAndTermsNeverStartADownload"
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class "$tests" org.dboard.test/$runner
+
 ## Single APK in 0.1.2
 
 Debug and release include the same downloader. On 21 December 2026

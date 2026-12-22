@@ -125,5 +125,6 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   permanent number row off. Both configurable under Keyboard.
 - **Implemented** — [Haptics](features/appearance.md). System by
   default. Set feedback in Keyboard. Requires haptic hardware.
-- **Implemented** — [About and licences](licensing.md).
-  Launcher displays software and data notices on demand.
+- **Verified** — [About and licences](licensing.md).
+  The launcher links to the GPL, notices and credits. Local models
+  also shows terms before downloading. Android 11 navigation tested.

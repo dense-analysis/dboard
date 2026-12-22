@@ -1,0 +1,82 @@
+Optional speech model terms
+
+DBoard downloads the selected files from Hugging Face on request.
+The application licence does not cover these models. DBoard verifies
+the files and uses them locally without changing them.
+
+Parakeet Ultra
+
+NVIDIA created Parakeet TDT 0.6B v3. Moondream post-trained that model
+to produce Parakeet Ultra. Olicorne converted and quantised Ultra for
+ONNX. The download includes the INT8 encoder and decoder, the nemo128
+preprocessor and vocabulary.
+
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+https://huggingface.co/moondream/parakeet-ultra
+https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx/tree/1024c48eabd5238be40858ec784ddd2c67ab0a5a
+
+Previously installed Parakeet TDT 0.6B v3
+
+NVIDIA model, ONNX conversion and quantisation by istupakov.
+https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/tree/676e7dfc730a954fba4463b3c03611ab513fa273
+
+Both Parakeet exports use Creative Commons Attribution 4.0 International.
+If you share them, give credit, link to the source and licence, keep
+supplied notices and indicate modifications. The licence disclaims
+warranties. No endorsement is implied.
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/licenses/by/4.0/legalcode.en
+
+Whisper small.en and previously installed tiny.en and base.en
+
+OpenAI Whisper, converted to GGML by the whisper.cpp project.
+https://github.com/openai/whisper
+https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1
+
+OpenAI model terms
+
+MIT License
+
+Copyright (c) 2022 OpenAI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Conversion project
+
+MIT License
+
+Copyright (c) 2023-2024 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
