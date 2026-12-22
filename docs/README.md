@@ -4,6 +4,7 @@
 - [Install DBoard](installation.md)
 - [Alpha status and limitations](checklist.md#v01-alpha)
 - [Acceptance checklist](checklist.md)
+- [Release priorities for 1.0.0](road-to-1.0.md)
 - [Model downloads](features/model-management.md)
 - [Choose a theme](features/appearance.md)
 - [Swipe](features/swipe-typing.md)

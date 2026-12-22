@@ -5,6 +5,8 @@ item only with evidence. An unchecked item includes partial work. The
 [plan](../PLAN.md) records active engineering work. The [feature
 inventory](features.md) distinguishes implementation from verification.
 
+Review [the proposed 1.0.0 priorities](road-to-1.0.md) before release.
+
 ## Phone feedback
 
 - [x] Fix shutdown during keyboard switching and confirm process

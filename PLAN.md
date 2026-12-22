@@ -1,5 +1,14 @@
 # DBoard implementation plan
 
+## Release readiness
+
+- [x] Review pending work and prioritise [the path to 1.0.0][one].
+  Continue with hardware testing and privacy before publishing.
+- [ ] Before publishing sign with the intended key, check upgrading
+  and build from the exact corresponding source. Verify public links.
+
+[one]: docs/road-to-1.0.md
+
 ## Switching keyboards
 
 - [x] Reproduce the crash, let the framework finish input while workers
