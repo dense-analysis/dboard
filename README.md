@@ -16,9 +16,10 @@ ordinary typing without installing any models.
 
 ## Try it
 
-Use an ARM64 Android 9+ device or x86-64 emulator. For the signed
-0.1.3 APK, see [installation and optional packs](docs/installation.md).
-To build from source, follow the [SDK setup](docs/building.md) and run
+Use an ARM64 Android 9+ device or x86-64 emulator. See the
+[installation guide](docs/installation.md) for the previous signed
+0.1.3 APK. To build the 0.1.4 alpha from source, follow the
+[SDK setup](docs/building.md) and run
 
     ./gradlew :assembleDebug
     adb install -r build/outputs/apk/debug/DBoard-debug.apk

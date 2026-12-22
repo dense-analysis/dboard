@@ -1,5 +1,11 @@
 # Testing
 
+## 0.1.4 alpha
+
+The source version is 0.1.4 with Android version code 5. The asset
+checksums passed after updating the bundled notice. The build was
+stopped before packaging. No 0.1.4 APK or upgrade was verified.
+
 ## Swipe recovery and local learning
 
 On 22 December 2026 the offline debug and release builds and both APK

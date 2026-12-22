@@ -1,4 +1,4 @@
-DBoard 0.1.3 · Copyright © 2026 Dense Analysis
+DBoard 0.1.4 · Copyright © 2026 Dense Analysis
 You may copy, redistribute and modify DBoard under GNU GPL version 3 only.
 No warranty. See GPL-3.0.txt. Obtain the matching source and build
 instructions alongside the APK from your distributor.
