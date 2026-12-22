@@ -4,10 +4,13 @@ package org.dboard.keyboard
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.*
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.*
 import org.dboard.R
 import org.dboard.editor.Field
@@ -17,7 +20,7 @@ import org.dboard.settings.Options
 interface BoardActions : KeyActions {
     fun settings()
     fun choose(word: String)
-    fun dictionary(word: String)
+    fun removeSuggestion(word: String)
     fun microphone()
     fun clipboard()
 }
@@ -35,6 +38,8 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         { task, delay -> main.postDelayed(task, delay) }, main::removeCallbacks, ::renderSuggestions,
     )
     private var displayedSession: Typing? = null
+    private var drag: SuggestionDrag? = null
+    private var singleTouch = false
     private var panel: View? = null
     private var notice: View? = null
     private var preview: View? = null
@@ -86,10 +91,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
                 if (label.isEnabled) events.choose(label.text.toString())
             }
             label.isEnabled = false
-            label.setOnLongClickListener {
-                if (label.isEnabled && policy.personal) events.dictionary(label.text.toString())
-                true
-            }
+            if (policy.personal) enableRemoval(label)
             label.setAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, TypedValue.COMPLEX_UNIT_SP)
             label.setPadding(dp(3), 0, dp(3), 0)
             label.typeface = if (i == 1) Typeface.create("sans-serif-medium", Typeface.NORMAL) else Typeface.DEFAULT
@@ -104,6 +106,62 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
             else if (policy.clipboard) SymbolButton(context, Icon.GEAR, "Settings", colours, click = events::settings)
             else Space(context)
         strip.addView(right, dp(44), dp(44))
+    }
+
+    private fun enableRemoval(label: TextView) {
+        label.setOnLongClickListener {
+            if (!singleTouch || !label.isPressed || !label.isEnabled || drag != null) {
+                return@setOnLongClickListener false
+            }
+            label.isPressed = false
+            drag = SuggestionDrag(this, label)
+            true
+        }
+        label.accessibilityDelegate = object : AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.removeAction(AccessibilityAction.ACTION_LONG_CLICK)
+                if (label.isEnabled) info.addAction(AccessibilityAction(R.id.remove_suggestion,
+                    context.getString(R.string.word_remove, label.text)))
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+                if (action != R.id.remove_suggestion) return super.performAccessibilityAction(host, action, args)
+                if (!label.isEnabled || !label.isShown || label !in labels) return false
+                events.removeSuggestion(label.text.toString())
+                return true
+            }
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // The original button owns the gesture even above the keyboard.
+        // Its consumed long click suppresses the normal tap on release.
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) {
+            singleTouch = event.actionMasked == MotionEvent.ACTION_DOWN
+        }
+        val held = drag
+        if (held != null) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> held.move(event.x, event.y)
+                MotionEvent.ACTION_UP -> {
+                    val drop = held.move(event.x, event.y)
+                    cancelDrag()
+                    if (drop && held.label.isEnabled && held.label.text == held.word) {
+                        events.removeSuggestion(held.word)
+                    }
+                }
+                else -> cancelDrag()
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    fun cancelDrag(): Boolean {
+        val held = drag ?: return false
+        drag = null
+        held.dismiss()
+        return true
     }
 
     fun render(session: Typing) {
@@ -127,6 +185,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
             val enabled = word.isNotEmpty() && latest.getOrNull(i) == word
             if (label.isEnabled && (!enabled || label.text != word)) {
                 // A held finger or a posted click must never select the replacement.
+                if (drag?.label === label) cancelDrag()
                 label.cancelLongPress()
                 label.cancelPendingInputEvents()
                 label.isPressed = false
@@ -138,6 +197,8 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     }
 
     private fun clearSuggestions() {
+        singleTouch = false
+        cancelDrag()
         displayedSession = null
         updates.clear()
         suggestions.visibility = INVISIBLE
@@ -151,6 +212,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     private fun updateStrip() {
         suggestions.visibility = if (notice == null && preview == null && labels.any { it.text.isNotEmpty() })
             VISIBLE else INVISIBLE
+        if (suggestions.visibility != VISIBLE) cancelDrag()
         preview?.visibility = if (notice == null) VISIBLE else INVISIBLE
     }
 
@@ -200,39 +262,6 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         centre.addView(row, 1, LayoutParams(dp(176), dp(40), Gravity.CENTER))
     }
 
-    fun wordActions(word: String, save: (() -> Unit)?, remove: () -> Unit) {
-        clearNotice()
-        val row = LinearLayout(context).apply {
-            setBackgroundColor(colours.board)
-            gravity = Gravity.CENTER
-        }
-        val label = TextView(context).apply {
-            text = word
-            gravity = Gravity.CENTER
-            setTextColor(colours.ink)
-            isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
-            setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, TypedValue.COMPLEX_UNIT_SP)
-        }
-        fun button(icon: Icon, description: String, action: () -> Unit) {
-            row.addView(SymbolButton(context, icon, description, colours, click = action), dp(44), -1)
-        }
-        row.addView(label, LinearLayout.LayoutParams(0, -1, 1f))
-        val cancel = context.getString(R.string.cancel)
-        if (save != null) button(Icon.ADD, context.getString(R.string.word_save, word)) { clearNotice(); save() }
-        button(Icon.BIN, context.getString(R.string.word_remove, word)) {
-            row.removeViews(1, row.childCount - 1)
-            label.text = context.getString(R.string.word_remove_prompt, word)
-            button(Icon.CHECK, context.getString(R.string.word_remove_confirm, word)) { clearNotice(); remove() }
-            button(Icon.CLOSE, cancel, ::clearNotice)
-        }
-        button(Icon.CLOSE, cancel, ::clearNotice)
-        centre.addView(row, -1, -1)
-        notice = row
-        updateStrip()
-    }
-
     fun message(text: String, action: (() -> Unit)? = null) {
         clearNotice()
         val item = context.textButton(text, colours) {
@@ -265,6 +294,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     }
 
     fun show(view: View) {
+        cancelDrag()
         clearNotice()
         closePanel()
         keys.cancelTouch()

@@ -68,12 +68,12 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   the centre and follows Shift. Tap successive predictions to
   append separated words. On by default. Toggle in Typing.
 - **Implemented** — [Personal dictionary](features/personalisation.md).
-  Empty initially. Hold a suggestion or open Personal dictionary to add,
-  remove or clear local words. Internal apostrophes and hyphens work.
+  Empty initially. Open Personal dictionary to add, remove or clear
+  local words. Internal apostrophes and hyphens work.
 - **Verified** — [Learning](features/personalisation.md).
   On by default. DBoard remembers names and word choices on the device.
   Turn off Learn from typing in Typing to opt out. Hold a suggestion
-  and tap the bin to remove it after confirmation.
+  and drag it to the bin to remove it.
 - **Implemented** — [Private fields](privacy.md). Passwords skip
   surrounding text. Private input disables personal data, clipboard
   tools and speech. Controlled by the editor.

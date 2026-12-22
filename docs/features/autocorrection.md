@@ -33,9 +33,10 @@ a ready, high-confidence correction. Backspace immediately afterwards
 restores the typed text and remembers that rejection in this process.
 Place the cursor on a word to see alternatives. Choosing one replaces
 the whole word, including letters after the cursor. Hold a suggestion
-to [save or remove it](personalisation.md). Turn off Auto-correction
-in Typing to require explicit acceptance. Private mode avoids personal
-data. Passwords, URL, email and no-suggestions fields skip the ranker.
+and drag it to the bin to [remove it](personalisation.md).
+Turn off Auto-correction in Typing to require explicit acceptance.
+Private mode avoids personal data. Passwords, URL, email and
+no-suggestions fields skip the ranker.
 See Typing.kt and TypingTest.kt for editor behaviour.
 
 On Android 11 the test editor received “Teh”, then “The ” on space.

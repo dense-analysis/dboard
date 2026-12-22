@@ -1,4 +1,5 @@
 <resources>
+    <item type="id" name="remove_suggestion" />
     <item type="id" name="lock_shift" />
     <item type="id" name="move_left" />
     <item type="id" name="move_right" />

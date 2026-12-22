@@ -6,12 +6,14 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.inputmethod.BaseInputConnection
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.dboard.clipboard.ClipboardPanel
@@ -42,7 +44,7 @@ class KeyboardViewTest {
         override fun settings() { pressed.add("settings") }
         override fun emoji() { pressed.add("emoji") }
         override fun choose(word: String) = fail()
-        override fun dictionary(word: String) = fail()
+        override fun removeSuggestion(word: String) { pressed.add("remove $word") }
         override fun microphone() = fail()
         override fun clipboard() = fail()
     }
@@ -145,32 +147,62 @@ class KeyboardViewTest {
         }
     }
 
-    @Test fun wordActionsKeepConfirmationAndCancelReachable() = onMain {
-        val view = Keyboard(screen(320, 480, 160, 1.5f), Actions())
-        view.configure(Field(), options)
-        val word = "A".repeat(32)
-        var saved = 0
-        var removed = 0
-        fun click(description: String) {
-            view.arrange()
-            val items = ArrayList<View>()
-            view.findViewsWithText(items, description, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
-            val item = items.single { it.contentDescription == description }
-            assertTrue(item.width >= view.dp(40))
-            assertTrue(item.performClick())
+    @Test fun dragOnlyRemovesTheCurrentSuggestionOnDrop() = onMain {
+        val context = screen(360, 720, 160, 1.5f)
+        val actions = Actions()
+        val keyboard = Keyboard(context, actions)
+        val root = FrameLayout(context)
+        root.addView(keyboard, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        val field = Field()
+        keyboard.configure(field, options)
+        val source = object : WordSource {
+            override fun suggest(
+                typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
+            ) = done(Candidates())
+
+            override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) =
+                done(listOf("help", "helping", "helps", "a".repeat(32)))
         }
-        view.wordActions(word, { saved++ }) { removed++ }
-        click("Save $word")
-        assertEquals(1, saved)
-        view.wordActions(word, null) { removed++ }
-        click("Remove $word")
-        click("Cancel")
-        assertEquals(0, removed)
-        view.wordActions(word, null) { removed++ }
-        click("Remove $word")
-        assertEquals(0, removed)
-        click("Confirm removal of $word")
-        assertEquals(1, removed)
+        val doc = Document(AndroidEditor(BaseInputConnection(keyboard, true)) { true }, field, 0, 0)
+        lateinit var typing: Typing
+        typing = Typing(doc, field, options, Vocabulary {}, source) { keyboard.render(typing) }
+        typing.start()
+        val points = floatArrayOf(0f, 1f)
+        typing.wordSwipe(Gesture(points, points, points)) { assertTrue(it) }
+        root.measure(MeasureSpec.makeMeasureSpec(360, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(720, MeasureSpec.EXACTLY))
+        root.layout(0, 0, 360, 720)
+        val labels = ArrayList<View>()
+        keyboard.findViewsWithText(labels, "Helping", View.FIND_VIEWS_WITH_TEXT)
+        val label = labels.single()
+        val node = label.createAccessibilityNodeInfo()
+        label.onInitializeAccessibilityNodeInfo(node)
+        assertEquals("Remove Helping", node.actionList.single { it.id == R.id.remove_suggestion }.label)
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, y: Float) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, 180f, y, 0)
+            try { keyboard.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+        fun hold() {
+            send(MotionEvent.ACTION_DOWN, 22f)
+            assertTrue(label.performLongClick())
+        }
+        hold()
+        root.draw(Canvas(Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888)))
+        send(MotionEvent.ACTION_MOVE, -114f)
+        send(MotionEvent.ACTION_UP, 22f)
+        hold()
+        send(MotionEvent.ACTION_CANCEL, -114f)
+        assertTrue(actions.pressed.isEmpty())
+        hold()
+        send(MotionEvent.ACTION_UP, -114f)
+        assertEquals(listOf("remove Helping"), actions.pressed)
+        hold()
+        typing.forget("Helping")
+        send(MotionEvent.ACTION_UP, -114f)
+        assertEquals(1, actions.pressed.size)
+        assertEquals("Help", doc.before)
+        keyboard.endSession()
     }
 
     @Test fun keyboardThemeFollowsSystemAndCanBeOverridden() = onMain {

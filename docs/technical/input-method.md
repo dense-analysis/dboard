@@ -31,6 +31,18 @@ bypass the timer. SuggestionUpdatesTest passed with a simulated clock.
 On an Android 11 emulator, KeyboardViewTest checked the main-thread
 timer, stale taps and holds, and clearing the strip on deletion.
 
+Android clamps keyboard touches to the input method window. Board
+extends the transparent window above the keys and anchors the input
+frame at the bottom. The frame still defines the editor's insets and
+the area where a new keyboard touch can start.
+
+SuggestionDrag draws the bin and floating word inside that window.
+The button keeps tracking the finger above the strip. The drag never
+uses Android's clipboard or system drag and drop. Changing the held
+suggestion, closing the keyboard or switching fields cancels the drag.
+Only releasing over the bin removes the word. Accessibility services
+have a separate named removal action.
+
 InputOrder queues edits made after an unfinished gesture. A cold
 model has up to 30 seconds to open, and a ready model gets eight
 seconds. Once a tap is pending, each previous gesture uses only the

@@ -98,8 +98,7 @@ fun Canvas.icon(glyph: Icon, pen: Paint, path: Path, x: Float, y: Float, size: F
             if (glyph == Icon.NEXT) line(21, 6, 21, 18)
         }
         Icon.LEFT -> { line(20, 12, 4, 12); line(4, 12, 10, 6); line(4, 12, 10, 18) }
-        Icon.DONE, Icon.CHECK -> { line(4, 12, 10, 18); line(10, 18, 21, 6) }
-        Icon.ADD -> { line(4, 12, 20, 12); line(12, 4, 12, 20) }
+        Icon.DONE -> { line(4, 12, 10, 18); line(10, 18, 21, 6) }
         Icon.CLOSE -> { line(5, 5, 19, 19); line(19, 5, 5, 19) }
         Icon.STOP -> { pen.style = Paint.Style.FILL; round(5, 5, 19, 19) }
         Icon.SEARCH -> { drawCircle(10f, 10f, 6.5f, pen); line(15, 15, 21, 21) }

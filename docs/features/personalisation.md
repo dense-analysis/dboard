@@ -7,8 +7,11 @@ remain available. Private fields skip personal data.
 
 ## Saving and removing words
 
-Hold a suggestion. Tap plus to save the spelling. To forget a word, tap
-the bin, then the tick to confirm. Tap the cross or keep typing to cancel.
+Hold a suggestion until **Remove suggestion** appears. Drag the word
+to the bin. Release over the highlighted bin to forget it immediately
+or anywhere else to cancel. The text in the editor stays as it was.
+Use **Personal dictionary → Add word** to save a spelling manually.
+
 Removing a word hides it from suggestions, swipe results and automatic
 replacements in ordinary fields. You can still type it yourself.
 

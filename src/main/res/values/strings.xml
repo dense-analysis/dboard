@@ -7,11 +7,8 @@
     <string name="paste_image">Paste image</string>
     <string name="dismiss_image">Dismiss image preview</string>
     <string name="clear_history">Clear history</string>
-    <string name="word_save">Save %1$s</string>
+    <string name="remove_suggestion">Remove suggestion</string>
     <string name="word_remove">Remove %1$s</string>
-    <string name="word_remove_prompt">Remove “%1$s”?</string>
-    <string name="word_remove_confirm">Confirm removal of %1$s</string>
-    <string name="cancel">Cancel</string>
     <string name="history_off">History is off. Only the current plain text can appear here.</string>
     <string name="history_empty">Copy plain text to see it here.</string>
     <string name="starting_microphone">Starting microphone…</string>

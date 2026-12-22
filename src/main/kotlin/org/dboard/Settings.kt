@@ -223,7 +223,7 @@ class Settings : Activity() {
             "Saved words stay available when off. Clear learning in Personal dictionary.") {
             app.configure(options.copy(learn = it))
         }
-        note("Hold a suggestion to save it or tap the bin and confirm removal. " +
+        note("Hold a suggestion and drag it to the bin to remove it. " +
             "Backspace edits swiped words one character at a time and undoes automatic corrections.")
         section("Emoji")
         toggle("Remember recent emoji", options.recentEmoji,
@@ -467,7 +467,7 @@ class Settings : Activity() {
         }
         section("Saved words")
         val sorted = vocabulary.words.sortedBy { it.lowercase() }
-        if (sorted.isEmpty()) note("Hold a suggestion while typing to save a word.")
+        if (sorted.isEmpty()) note("No saved words yet.")
         var next = 0
         var showMore: View? = null
         fun more() {

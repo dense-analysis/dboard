@@ -16,6 +16,28 @@ the command. LayoutTest checked the bottom row and password policy.
 KeyboardViewTest exercised the named accessibility action. Physical
 devices and TalkBack remain untested.
 
+### Drag to remove a suggestion
+
+On a disposable Android 11 emulator, all eight KeyboardViewTest cases
+passed. They include leaving the bin before release, cancelling a
+gesture, changing the held suggestion and exposing a removal action.
+The debug build, APK audit and 114 JVM tests passed. The optional HTTP
+and speech benchmark tests were skipped.
+
+The first live check exposed a window that clipped drags at the top
+of the strip. After extending the window, screenshots showed the
+floating word and highlighted bin above the keys. The editor fixture
+verified that releasing outside the bin cancelled, a drop hid the word
+without editing the text and the editor's Clear button still took taps.
+A second run in a new keyboard process verified that the exclusion
+survived and direct typing still worked.
+
+These checks used isolated test installs with distinct package IDs.
+In the standard fixture, use KeyboardTest#dragSuggestionToBin with the
+two phases [below](#swipe-recovery-and-local-learning). The live test
+used a 720 × 1440 portrait display at 320 dpi. Short split-screen
+windows, other Android versions and physical devices remain untested.
+
 ### Model verification
 
 On a disposable Android profile with the debug and test APKs installed,
@@ -113,8 +135,8 @@ After restarting, use `-e forget verify` to check the hidden suggestion
 and type the word directly. **Clear words and learning** resets the
 disposable profile's dictionary, counts and exclusions.
 
-The Android 11 fixture verified cancellation and confirmation, then
-checked the hidden suggestion after an app update. Direct input of the
+The earlier Android 11 fixture verified the former confirmation flow
+and checked the hidden suggestion after an app update. Direct input of the
 hidden word still worked. A recorded swipe entered “The”. Backspace
 left “Th”, choosing “The” restored the word and another backspace again
 left “Th”. Another check replaced “teh” in “A teh!” from inside

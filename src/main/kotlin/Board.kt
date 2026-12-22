@@ -10,13 +10,16 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.*
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.widget.LinearLayout
 import org.dboard.clipboard.ClipboardPanel
 import org.dboard.clipboard.SystemClipboard
 import org.dboard.editor.*
@@ -63,6 +66,17 @@ class Board : InputMethodService(), BoardActions {
     }
 
     override fun onEvaluateFullscreenMode() = false
+
+    override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        // SoftInputWindow clamps touches to its bounds. Give the drag room
+        // above the keys, keeping the input frame (and its insets) at the bottom.
+        val input = win.findViewById<View>(android.R.id.inputArea) ?: return
+        val panel = input.parent as? LinearLayout ?: return
+        panel.gravity = Gravity.BOTTOM
+        panel.layoutParams = panel.layoutParams.apply { height = WindowManager.LayoutParams.MATCH_PARENT }
+        win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+    }
 
     override fun onCreateInputView(): View {
         keyboard?.keys?.cancelTouch()
@@ -350,23 +364,9 @@ class Board : InputMethodService(), BoardActions {
         })
     }
 
-    override fun dictionary(word: String) {
-        if (!field.personal || !app.ready) return
-        val view = keyboard ?: return
-        val vocabulary = app.vocabulary
+    override fun removeSuggestion(word: String) {
         val session = typing ?: return
-        val save: (() -> Unit)? = if (vocabulary.contains(word) || !Vocabulary.valid(word)) null else ({
-            if (typing === session) {
-                if (vocabulary.add(word)) view.message("Saved to dictionary")
-                else view.message("Personal dictionary full")
-            }
-        })
-        view.wordActions(word, save) {
-            if (typing === session) {
-                session.forget(word)
-                view.message("Word removed")
-            }
-        }
+        if (app.ready && session.field.personal && word in session.choices) session.forget(word)
     }
 
     override fun settings() = open("home")
@@ -384,6 +384,7 @@ class Board : InputMethodService(), BoardActions {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && keyboard?.cancelDrag() == true) return true
         if (keyCode == KeyEvent.KEYCODE_BACK && keyboard?.showingPanel == true) {
             if (keyboard?.backInEmoji() == true) return true
             closePanel()

@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.PointF
 import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -81,8 +82,9 @@ class KeyboardTest {
         }
     }
 
-    private fun tap(key: String) {
-        val rect = bounds(key)
+    private fun tap(key: String) = tap(bounds(key))
+
+    private fun tap(rect: Rect) {
         val time = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             inject(MotionEvent.obtain(time, time + action, action, rect.exactCenterX(), rect.exactCenterY(), 0),
@@ -90,16 +92,18 @@ class KeyboardTest {
         }
     }
 
-    private fun hold(key: String) {
+    private fun hold(key: String, drop: PointF? = null) {
         val rect = bounds(key)
         val start = SystemClock.uptimeMillis()
-        fun send(action: Int) {
-            inject(MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
-                rect.exactCenterX(), rect.exactCenterY(), 0), synchronous = true)
+        val from = PointF(rect.exactCenterX(), rect.exactCenterY())
+        fun send(action: Int, point: PointF) {
+            inject(MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, point.x, point.y, 0),
+                synchronous = true)
         }
-        send(MotionEvent.ACTION_DOWN)
-        SystemClock.sleep(ViewConfiguration.getLongPressTimeout().coerceIn(350, 1500) + 200L)
-        send(MotionEvent.ACTION_UP)
+        send(MotionEvent.ACTION_DOWN, from)
+        SystemClock.sleep(ViewConfiguration.getLongPressTimeout().coerceAtLeast(350) + 200L)
+        if (drop != null) send(MotionEvent.ACTION_MOVE, drop)
+        send(MotionEvent.ACTION_UP, drop ?: from)
     }
 
     @Before fun open() {
@@ -349,22 +353,20 @@ class KeyboardTest {
         expect("Th")
     }
 
-    @Test fun forgetSuggestionRequiresConfirmation() {
+    @Test fun dragSuggestionToBin() {
         val mode = args.getString("forget")
         assumeTrue("This hides a suggestion on the test profile", mode == "true" || mode == "verify")
         for (c in "fuc") tap(c.toString())
-        fun ask() {
-            bounds("Fuck")
-            assertTrue(node("Fuck")!!.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
-            tap("Remove Fuck")
-            bounds("Confirm removal of Fuck")
-        }
         if (mode == "true") {
-            ask()
-            tap("Cancel")
-            ask()
-            tap("Confirm removal of Fuck")
+            val suggestion = bounds("Fuck")
+            val centre = bounds("Space").exactCenterX()
+            val y = suggestion.top - 114f * runner.targetContext.resources.displayMetrics.density
+            hold("Fuck", PointF(centre / 3, y))
             expect("Fuc")
+            bounds("Fuck")
+            hold("Fuck", PointF(centre, y))
+            expect("Fuc")
+            waitFor("removed suggestion") { node("Fuck") == null }
             tap("Backspace")
             tap("c")
         }
@@ -374,6 +376,15 @@ class KeyboardTest {
         tap("k")
         tap("Space")
         expect("Fuck ")
+        // The transparent part of the IME window must still pass taps to the editor app.
+        val clear = main {
+            val view = activity.window.decorView.findViewWithTag<Button>("Clear")
+            val xy = IntArray(2)
+            view.getLocationOnScreen(xy)
+            Rect(xy[0], xy[1], xy[0] + view.width, xy[1] + view.height)
+        }
+        tap(clear)
+        expect("")
     }
 
     @Test fun alternativesReplaceWordAcrossCursor() {

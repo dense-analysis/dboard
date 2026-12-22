@@ -10,7 +10,7 @@ import org.dboard.settings.Options
 enum class Page { ABC, SYMBOLS, MORE, KEYPAD }
 enum class Action { TYPE, SHIFT, DELETE, ENTER, SPACE, ABC, SYMBOLS, MORE, NONE }
 enum class Icon {
-    SHIFT, LOCK, BIN, DELETE, ENTER, SEARCH, GO, NEXT, DONE, EMOJI, CLIP, MIC, GEAR, LEFT, CLOSE, STOP, ADD, CHECK, CLOCK,
+    SHIFT, LOCK, BIN, DELETE, ENTER, SEARCH, GO, NEXT, DONE, EMOJI, CLIP, MIC, GEAR, LEFT, CLOSE, STOP, CLOCK,
 }
 
 data class Key(
