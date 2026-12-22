@@ -7,6 +7,9 @@ inventory](features.md) distinguishes implementation from verification.
 
 ## Phone feedback
 
+- [x] Fix shutdown during keyboard switching and confirm process
+  continuity with a [cross-app test](testing.md#switching-keyboards).
+
 - [x] Apply the softer dark palette to the keyboard and settings.
 - [x] Use Android sans-serif without distributing fonts. Change Shift,
   Backspace and Enter geometry without altering touch targets.

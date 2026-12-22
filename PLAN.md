@@ -1,5 +1,14 @@
 # DBoard implementation plan
 
+## Switching keyboards
+
+- [x] Reproduce the crash, let the framework finish input while workers
+  are alive and exercise three real switches with typing in a separate
+  editor on Android 11. See [the regression test][switch].
+- [ ] Repeat on hardware while dictating or loading a model.
+
+[switch]: docs/testing.md#switching-keyboards
+
 ## Swipe recognition
 
 - [x] Filter sustained jitter after tap routing on the language worker.

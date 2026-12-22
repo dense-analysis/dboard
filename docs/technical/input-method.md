@@ -48,6 +48,16 @@ the AOSP nm and noMicrophoneKey hints and private learning exclusions.
 https://developer.android.com/reference/android/view/inputmethod/SurroundingText
 [type]: https://developer.android.com/reference/android/text/InputType
 
+## Switching keyboards
+
+When Android stops the IME, InputMethodService.onDestroy can synchronously
+call onFinishInputView and onFinishInput. Those paths cancel requests and
+may use the clipboard and speech workers. Board detaches its preferences
+observer first and keeps workers open for the framework callbacks. It
+then cancels any remaining session even if Android skipped those callbacks,
+removes delayed releases and closes each worker. Shutting down language
+work first previously caused a RejectedExecutionException on switching.
+
 ## Navigation area
 
 Board sets the input window's navigation background and divider to

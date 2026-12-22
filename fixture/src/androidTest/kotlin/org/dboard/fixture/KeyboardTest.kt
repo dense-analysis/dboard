@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Rect
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.InputDevice
@@ -107,6 +108,39 @@ class KeyboardTest {
 
     @After fun close() {
         if (::activity.isInitialized) main { activity.finishAndRemoveTask() }
+    }
+
+    @Test fun switchingKeyboardsKeepsServiceProcessAlive() {
+        assumeTrue("Opt in on the AOSP test emulator", args.getString("switchIme") == "true")
+        fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(
+            automation.executeShellCommand(command)
+        ).bufferedReader().use { it.readText().trim() }
+
+        val other = "com.android.inputmethod.latin/.LatinIME"
+        val board = "org.dboard/.Board"
+        assertTrue("Enable LatinIME first", other in shell("ime list -s").lines())
+        val pid = shell("pidof org.dboard")
+        assertTrue(pid.isNotEmpty())
+        tap("t")
+        expect("T")
+        try {
+            repeat(3) {
+                shell("ime set $other")
+                waitFor("LatinIME") {
+                    automation.windows.any {
+                        it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                            it.root?.packageName == "com.android.inputmethod.latin"
+                    }
+                }
+                shell("ime set $board")
+                bounds("Space")
+                assertEquals("DBoard process restarted", pid, shell("pidof org.dboard"))
+            }
+            tap("h")
+            expect("Th")
+        } finally {
+            shell("ime set $board")
+        }
     }
 
     @Test fun correctionUndoAndNextWord() {

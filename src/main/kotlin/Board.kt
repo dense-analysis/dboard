@@ -267,13 +267,15 @@ class Board : InputMethodService(), BoardActions {
 
     override fun onDestroy() {
         app.removeObserver(observe)
+        // Android can synchronously finish the view and input here. Their
+        // callbacks still need the clipboard, language and voice workers.
+        super.onDestroy()
         stopSession()
         main.removeCallbacksAndMessages(null)
         keyboard = null
         language.close()
         voice.close()
         clips.close()
-        super.onDestroy()
     }
 
     override fun key(key: Key, x: Float, y: Float, time: Long) {

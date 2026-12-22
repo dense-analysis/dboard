@@ -1,5 +1,30 @@
 # Testing
 
+## Switching keyboards
+
+The Android 11 x86-64 emulator reproduced two main-thread crashes on
+22 December 2026 with the previous 0.1.2 build. InputMethodService
+finished the input view inside Board.onDestroy after LanguageWorker
+shutdown. Its cancellation request raised RejectedExecutionException.
+
+With the [teardown order](technical/input-method.md#switching-keyboards)
+fixed, the separate editor typed T, changed from DBoard to LatinIME and
+back three times while visible, then entered h. The editor held Th and
+the same DBoard PID survived all three round trips. The test changes
+the selected keyboard. Use a dedicated AOSP emulator with the
+[fixture installed](#remote-editor-automation) and DBoard selected.
+
+    adb shell ime enable com.android.inputmethod.latin/.LatinIME
+    t=org.dboard.fixture.KeyboardTest
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e liveIme true -e switchIme true \
+        -e class "$t#switchingKeyboardsKeepsServiceProcessAlive" \
+        org.dboard.fixture.test/$runner
+
+Also check rapid switching on a phone, including during voice capture
+and model loading. Run the test on an idle device. Under memory pressure
+a system kill can change the PID independently of a crash.
+
 ## Swipe path processing
 
 On 22 December 2026 GestureTest (4) and TypingTest (22) passed on the

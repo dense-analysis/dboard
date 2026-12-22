@@ -12,7 +12,8 @@ for all selectable values and [checklist](checklist.md) for acceptance.
 
 - **Implemented** — [Keyboard setup](installation.md). The launcher
   opens Android's enable and selection controls. The user must select
-  DBoard. Android owns the default input method setting.
+  DBoard. Android owns the default input method setting. Switching
+  back and forth was [tested on Android 11](testing.md#switching-keyboards).
 - **Verified** — [QWERTY](features/keyboard-layout.md). A three-row
   grid above a control row commits ordinary taps to another app.
   Portrait search field exercised on API 30.
