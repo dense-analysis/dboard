@@ -18,7 +18,7 @@ ordinary typing without installing any models.
 
 Use an ARM64 Android 9+ device or x86-64 emulator. See the
 [installation guide](docs/installation.md) for the previous signed
-0.1.3 APK. To build the 0.1.4 alpha from source, follow the
+0.1.3 APK. To build the 0.2.0 alpha from source, follow the
 [SDK setup](docs/building.md) and run
 
     ./gradlew :assembleDebug

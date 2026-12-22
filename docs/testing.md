@@ -1,8 +1,13 @@
 # Testing
 
+## 0.2.0 alpha
+
+The source version is 0.2.0 with Android version code 6. No build,
+tests or upgrade checks were run for this version bump.
+
 ## 0.1.4 alpha
 
-The source version is 0.1.4 with Android version code 5. The initial
+The source version was 0.1.4 with Android version code 5. The initial
 build stopped before packaging. The subsequent debug build and APK
 audit passed. No upgrade was tested for this version.
 
