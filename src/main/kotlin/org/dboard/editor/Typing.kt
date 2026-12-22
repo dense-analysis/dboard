@@ -14,7 +14,10 @@ class Typing(
     private val changed: () -> Unit,
 ) {
     private data class Undo(val inserted: String, val original: String, val reject: Boolean = false)
-    private data class Accepted(val inserted: String, val space: String, val swipe: Boolean = false)
+    private data class Accepted(
+        val inserted: String, val space: String,
+        val swipe: Boolean = false, val prediction: Boolean = false,
+    )
     private data class PendingCorrection(
         val request: Long, val word: String, val separator: String, val capital: Boolean, val start: Long,
     )
@@ -27,6 +30,9 @@ class Typing(
     private var version = 0L
     private var active = true
     private var automatic = false
+    // When revisiting a word, typed spans both sides of the cursor. Keep
+    // the right side so a selected replacement never leaves a suffix.
+    private var reviewedTail: String? = null
     private var intentional = false
     private val offsets = FloatArray(64)
     private var gapAfterPunctuation = false
@@ -44,7 +50,7 @@ class Typing(
         return locked || (forced ?: (automatic && before.needsCapital(this.field.capitals)))
     }
 
-    fun start() = predict()
+    fun start() = resumeWord()
 
     fun close() {
         active = false
@@ -54,7 +60,7 @@ class Typing(
     fun selectionChanged(start: Int, end: Int): Boolean {
         if (!doc.selectionChanged(start, end)) return false
         reset()
-        predict()
+        resumeWord()
         return true
     }
 
@@ -90,6 +96,7 @@ class Typing(
         predictions = emptyList()
         typed = ""
         prior = emptyList()
+        reviewedTail = null
         automatic = false
         intentional = false
         accepted = null
@@ -122,6 +129,14 @@ class Typing(
     }
 
     private fun letter(text: String, x: Float, y: Float) {
+        if (!reviewedTail.isNullOrEmpty()) {
+            // Direct input edits at the actual cursor, not at the word end.
+            val inserted = doc.put(text.formatted(upper, locked))
+            reset()
+            if (inserted) resumeWord()
+            return
+        }
+        reviewedTail = null
         val first = typed.isEmpty()
         val start = doc.before
         val space = if (accepted != null || gapAfterPunctuation) nextSpace() else ""
@@ -240,7 +255,7 @@ class Typing(
             PendingCorrection(version, typed, separator, automatic, nanos()) else null
         undo = null
         val saved = typed
-        val typedNewWord = answer?.known == false && saved.length >= 3
+        val typedNewWord = reviewedTail == null && answer?.known == false && saved.length >= 3
         when {
             double && doc.put(". ", " ") -> undo = Undo(". ", " ")
             fix.isNotEmpty() && fix != saved && doc.put(fix + separator, saved) ->
@@ -259,14 +274,17 @@ class Typing(
     fun choose(word: String) {
         if (!active || word !in choices) return
         val priorChoice = accepted?.takeIf { it.swipe }
-        val original = priorChoice?.inserted ?: typed
+        val tail = reviewedTail.orEmpty()
+        val original = priorChoice?.inserted ?: typed.dropLast(tail.length)
+        val prediction = priorChoice == null && typed.isEmpty()
         val gap = priorChoice?.space ?: if (typed.isEmpty()) nextSpace() else ""
         val suffix = if (original.isEmpty()) "" else priorChoice?.space.orEmpty() + original
-        if (suffix.isEmpty() && !doc.matches()) return
-        if (word == typed && field.personal) vocabulary.reject(typed)
-        if (suffix == gap + word || doc.put(gap + word, suffix)) {
+        val unchanged = tail.isEmpty() && suffix == gap + word
+        if ((suffix.isEmpty() || unchanged) && !doc.matches()) return
+        if (unchanged || doc.put(gap + word, suffix, tail)) {
+            if (word == typed && field.personal) vocabulary.reject(typed)
             reset()
-            accepted = Accepted(word, gap)
+            accepted = Accepted(word, gap, prediction = prediction)
             predict()
             changed()
         }
@@ -292,15 +310,42 @@ class Typing(
                     request()
                 } else predict()
             }
-            last != null && doc.put("", last.space + last.inserted) -> { clearWord(); predict() }
-            !doc.erase() -> reset()
-            typed.isNotEmpty() && doc.before.endsWith(typed.dropLast(1)) -> {
-                typed = typed.dropLast(1)
-                if (typed.isNotEmpty()) request() else { clearWord(); predict() }
+            last?.prediction == true && doc.put("", last.space + last.inserted) -> { clearWord(); predict() }
+            !doc.erase() -> {
+                // An editor can rewrite the text without moving the cursor.
+                // Refuse this deletion, then re-anchor the following key.
+                reset()
+                doc.refresh()
+                resumeWord()
             }
-            else -> { clearWord(); predict() }
+            reviewedTail == null && typed.isNotEmpty() && doc.before.endsWith(typed.dropLast(1)) -> {
+                intentional = true
+                typed = typed.dropLast(1)
+                if (typed.isNotEmpty()) request() else resumeWord()
+            }
+            else -> resumeWord()
         }
         changed()
+    }
+
+    private fun resumeWord() {
+        clearWord()
+        if (!field.words || !doc.hasContext || doc.selection) return
+        val head = doc.before.takeLastWhile { it.wordPart() }
+        val tail = doc.after.takeWhile { it.wordPart() }
+        val start = doc.before.dropLast(head.length)
+        val word = head + tail
+        if (!Vocabulary.valid(word) || !start.canStartWord() ||
+            doc.after.getOrNull(tail.length)?.joined() == true) {
+            predict()
+            return
+        }
+        typed = word
+        reviewedTail = tail
+        prior = start.history()
+        intentional = true
+        offsets.fill(0f)
+        request()
     }
 
     fun wordSwipe(gesture: Gesture, complete: (Boolean) -> Unit) {
@@ -368,7 +413,7 @@ class Typing(
     fun move(steps: Int, select: Boolean) {
         if (!active || !field.canMove || !doc.move(steps, select)) return
         reset()
-        predict()
+        resumeWord()
         changed()
     }
 

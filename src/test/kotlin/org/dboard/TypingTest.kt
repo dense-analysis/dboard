@@ -174,7 +174,7 @@ class TypingTest {
         typing.choose("doer")
         assertEquals("Car doer", editor.text)
         typing.backspace()
-        assertEquals("Car", editor.text)
+        assertEquals("Car doe", editor.text)
     }
 
     @Test fun predictionsCanBeChainedWithoutOverwritingTheLastChoice() {
@@ -267,7 +267,11 @@ class TypingTest {
         editor.select(0, 0)
         assertTrue(typing.selectionChanged(0, 0))
         late(Candidates(false, "the", listOf("the")))
-        assertTrue(typing.choices.isEmpty())
+        // The cursor now reviews the word to its right. Only that lookup
+        // may supply alternatives, even if the typed spelling is the same.
+        assertEquals(listOf("Teh"), typing.choices)
+        source.requests.last().second(Candidates(words = listOf("tech")))
+        assertEquals(listOf("Teh", "Tech"), typing.choices)
         typing.typeAll(" ")
         assertEquals(" Teh", editor.text)
     }
@@ -453,5 +457,59 @@ class TypingTest {
         typing.wordSwipe(gesture) { assertTrue(it) }
         source.gesture!!(listOf("hello"))
         assertEquals("Hello", editor.text)
+    }
+
+    @Test fun choosingAtTheCursorReplacesTheWholeWordAndPreservesPunctuation() {
+        editor.text = "A cat, yes"
+        editor.select(3, 3)
+        source.delay = true
+        val typing = open()
+        val (word, reply) = source.requests.last()
+        assertEquals("cat", word)
+        reply(Candidates(true, words = listOf("car", "cap")))
+        typing.choose("car")
+        assertEquals("A car, yes", editor.text)
+        assertEquals(5, editor.right)
+        assertTrue(typing.doc.matches())
+        typing.backspace()
+        assertEquals("A ca, yes", editor.text)
+        typing.move(-1, false)
+        typing.typeAll("o")
+        assertEquals("A coa, yes", editor.text)
+        assertEquals("coa", source.requests.last().first)
+    }
+
+    @Test fun cursorSuggestionsCannotReplaceAnExternallyChangedTail() {
+        editor.text = "a".repeat(30)
+        editor.select(1, 1)
+        source.delay = true
+        val typing = open()
+        source.requests.last().second(Candidates(words = listOf("answer")))
+        editor.text = "a".repeat(29) + "x"
+        typing.choose("answer")
+        assertEquals("a".repeat(29) + "x", editor.text)
+    }
+
+    @Test fun choosingAtTheStartOfAnExistingWordLeavesNoSuffix() {
+        editor.text = "my cat."
+        editor.select(3, 3)
+        source.delay = true
+        val typing = open()
+        assertEquals("cat", source.requests.last().first)
+        source.requests.last().second(Candidates(true, words = listOf("cattle")))
+        typing.choose("cattle")
+        assertEquals("my cattle.", editor.text)
+        assertTrue(typing.doc.matches())
+    }
+
+    @Test fun editorRewriteDoesNotPermanentlyBlockBackspace() {
+        val typing = open()
+        typing.typeAll("dog")
+        editor.text = "Cat"
+        typing.backspace()
+        assertEquals("Cat", editor.text)
+        typing.backspace()
+        assertEquals("Ca", editor.text)
+        assertEquals(listOf("Ca"), typing.choices)
     }
 }

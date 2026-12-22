@@ -7,7 +7,8 @@ Hold comma for settings. Hold backspace to repeat deletion. It starts
 after 385 ms and accelerates after twelve deletions.
 
 Two quick spaces after a letter or number insert a full stop and space.
-Backspace can reverse a correction, a double-space stop or a swipe.
+Backspace can reverse a correction or a double-space stop.
+It removes one character at a time from swiped words.
 After accepting a suggestion you can type punctuation such as `?!`.
 The next letter starts a new word with a space and sentence case.
 The keyboard commits ordinary taps without waiting for language work.

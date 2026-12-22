@@ -2,8 +2,9 @@
 
 Slide over the letters in a word and lift. The top result appears at
 the cursor. Tap an alternative above the keys to replace that word or
-press backspace to remove it. Swipe the next word without pressing
-space. A following comma or full stop attaches to the previous word.
+press backspace to delete a character and see completions for the
+remaining letters. Swipe the next word without pressing space. A
+following comma or full stop attaches to the previous word.
 
 Swipe typing is enabled by default under Typing. [Install the English
 pack](model-management.md) once. Until then a swipe offers setup and
@@ -40,3 +41,12 @@ interaction. It does not measure recognition quality on a phone.
 [results]: ../benchmarks.md
 
 [Swipe alternatives in the test editor](../images/swipe.png)
+
+## Recovery
+
+After a recognition error or three consecutive empty results, the next
+gesture requests a fresh decoder. The same applies after a full model
+timeout. A 350 ms tap deadline leaves the model alone. If the editor window
+has changed unexpectedly, DBoard discards the stale result and refreshes
+the window. Swipe again to insert at the current cursor. Recovery needs
+the native worker to return and the editor to provide readable context.
