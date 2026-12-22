@@ -22,6 +22,12 @@ personal data. Passwords, literal input and number pads disable swipes.
 Pausing briefly at a turn can help with repeated letters. Proper names
 outside the dictionaries may need to be typed.
 
+DBoard checks for sustained jitter once you lift your finger. It leaves
+short paths and isolated corners alone. On very uneven traces it smooths
+the interior points while keeping the first and last positions and the
+original timing. The trail still follows the raw touch events. This runs
+on the language worker and needs no setting or extra model.
+
 Board.kt, Touch.kt, Trace in Gesture.kt, LanguageWorker.kt, Swipe.kt
 and Typing.kt handle the path from touch to insertion. See [technical
 details](../architecture.md) and [measurements][results].

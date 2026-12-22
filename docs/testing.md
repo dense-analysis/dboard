@@ -1,5 +1,13 @@
 # Testing
 
+## Swipe path processing
+
+On 22 December 2026 GestureTest (4) and TypingTest (22) passed on the
+JVM. Cases cover original path retention, sharp corners, sparse timing,
+short paths, jitter reduction, endpoints, tap routing and editor order.
+The [paired replay](benchmarks.md#selective-swipe-smoothing) exercises
+the real models on the host. Check on-device accuracy separately.
+
 ## Image paste
 
 On 22 December 2026, Android 11 x86-64 passed five ClipboardImageTest

@@ -1,5 +1,13 @@
 # DBoard implementation plan
 
+## Swipe recognition
+
+- [x] Filter sustained jitter after tap routing on the language worker.
+  Compare on separate development and test splits. See the [paired
+  results](docs/benchmarks.md#selective-swipe-smoothing).
+- [ ] Check the filter with real phone sampling and fast direction
+  changes. Clean replay accuracy was unchanged.
+
 ## Copied pictures
 
 - [x] Add a temporary paste button for supported clipboard images.

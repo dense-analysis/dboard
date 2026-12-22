@@ -116,13 +116,13 @@ struct Replay {
         size_t rough = 0;
         for (size_t i = 1; i + 1 < x.size(); ++i) {
             const auto span = t[i + 1] - t[i - 1];
-            if (span <= 0 || span > 52) continue;
+            if (span <= 0 || span > 48) continue;
             const auto fraction = (t[i] - t[i - 1]) / span;
             auto residual = [&](const auto& a) { return a[i] - (a[i - 1] + fraction * (a[i + 1] - a[i - 1])); };
             const auto dx = 10 * residual(x), dy = 3 * residual(y);
             if (dx * dx + dy * dy > .105f * .105f) ++rough;
         }
-        return rough >= 3 && rough * 5 >= 3 * (x.size() - 2);
+        return rough >= 6 && rough * 10 >= 7 * (x.size() - 2);
     }
 
     bool smooth(std::vector<float>& x, std::vector<float>& y, const std::vector<float>& t) const {

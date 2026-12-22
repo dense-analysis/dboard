@@ -75,6 +75,7 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   default with the external FUTO Swipe Model. Toggle in Typing.
   Follows the finger, inserts the first result and offers alternatives.
   The dictionaries include names, technical terms and compounds.
+  Sustained jitter is filtered on the recognition worker.
   Model opening leaves the dictionary worker available. Gestures
   can time out when taps follow. See [measurements](benchmarks.md)
   and [alpha checks](testing.md).

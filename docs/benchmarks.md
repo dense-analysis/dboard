@@ -424,6 +424,47 @@ away from sentence starts scored 78.54% and 85.15%. These are web
 traces. They omit competing touches, long presses, Android dispatch
 and editor delays. The machine was also running speech experiments.
 
+### Selective swipe smoothing
+
+On 22 December 2026, tested the changes based on 9686b74 on the same
+Linux x86-64 AMD EPYC host. Used the GB dictionary above, the full FP32
+pack, beam 100, reference history and Android-style routing. The C++
+replay mirrors the Kotlin filter. It excludes UI, worker queuing and JNI.
+Each comparison took the first 10,000 rows in file order, none skipped.
+Use the development and test splits and hashes above. Set DATA to each
+file in turn. Append --jitter=0.12 to each command for the stress case.
+
+    replay=build/host/swipe_bench
+    "$replay" "$DICT" "$MODEL_DIR" "$DATA" 10000 100 full 0.65 --android
+    "$replay" "$DICT" "$MODEL_DIR" "$DATA" 10000 100 full 0.65 --android \
+        --adaptive --smooth=27
+
+Use the second command for the new behaviour. For each interior point
+compare its position with the time-interpolated line between neighbours.
+Count deviations over 0.105 key units when the neighbours span 1–48 ms.
+At least six and 70% of all interior samples must qualify. Then apply
+triangular weights falling to zero at 27 ms, keeping endpoints and time.
+This protects short gestures, deliberate corners and sparse paths.
+
+On development data the original paths scored 92.27% top one and 95.79%
+top four with either policy. With added jitter these rose from 90.59%
+and 94.92% to 91.31% and 95.06%. Chose the filter on development data.
+The following results use the separate test split. Four concurrent runs
+shared the host, so timing differences are descriptive only.
+
+| Input / filter | Top 1 | Top 4 | p50 ms | p95 ms | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original / off | 91.43% | 95.52% | 4.35 | 5.08 | 39884 |
+| Original / on | 91.43% | 95.52% | 4.34 | 5.06 | 39888 |
+| Jitter / off | 89.64% | 94.35% | 4.34 | 5.25 | 39840 |
+| Jitter / on | 90.28% | 94.62% | 4.39 | 5.24 | 39836 |
+
+Filtering activated on 4 original and 7,459 perturbed traces. With
+jitter the net improvement was 64 first choices, including 5 among 989
+repeated-letter words. OOV error among 282 words stayed at 93.97% clean
+and 94.33% with jitter. Added noise is synthetic. The recorded sample
+does not establish a clean accuracy gain or an advantage on real phones.
+
 ## Recorded taps
 
 Use Keith Vertanen and Per Ola Kristensson's [IUI 2023 corpus][iui].

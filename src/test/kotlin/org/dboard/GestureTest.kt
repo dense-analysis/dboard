@@ -1,11 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard
 
+import org.dboard.language.Gesture
 import org.dboard.language.Trace
 import org.junit.Assert.*
 import org.junit.Test
 
 class GestureTest {
+    @Test fun recognitionPreservesCornersAndSparsePaths() {
+        val turn = Gesture(FloatArray(18) { minOf(it, 8) / 10f },
+            FloatArray(18) { maxOf(it - 8, 0) / 10f }, FloatArray(18) { 16f * it })
+        assertSame(turn, turn.forRecognition())
+        val sparse = Gesture(FloatArray(10) { (it % 2) * .4f }, FloatArray(10), FloatArray(10) { it * 28f })
+        assertSame(sparse, sparse.forRecognition())
+        val short = Gesture(sparse.x.copyOf(7), FloatArray(7), FloatArray(7) { it * 8f })
+        assertSame(short, short.forRecognition())
+    }
+
+    @Test fun sustainedJitterIsReducedWithoutMovingEndpointsOrChangingTime() {
+        val path = Gesture(FloatArray(12) { it * .06f + .1f }, FloatArray(12) {
+            if (it % 2 == 0) .45f else .55f
+        }, FloatArray(12) { it * 15f })
+        val original = path.y.copyOf()
+        val filtered = path.forRecognition()
+        assertNotSame(path, filtered)
+        assertArrayEquals(original, path.y, 0f)
+        assertSame(path.time, filtered.time)
+        assertArrayEquals(path.x, filtered.x, .00001f)
+        assertEquals(path.y.first(), filtered.y.first())
+        assertEquals(path.y.last(), filtered.y.last())
+        for (i in 1 until path.y.lastIndex) assertEquals(.5f, filtered.y[i], .004f)
+    }
+
     @Test fun resolutionRowOffsetAndRateIndependence() {
         for (width in listOf(320f, 720f, 1440f, 2100f)) {
             for (row in listOf(40f, 132f, 168f)) {

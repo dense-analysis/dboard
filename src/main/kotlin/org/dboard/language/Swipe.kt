@@ -28,8 +28,9 @@ internal class Swipe(folder: File) : AutoCloseable {
             check(decoder.setMode(letters, cx, cy, tries))
             bound = tries
         }
+        val gesture = path.forRecognition()
         return withHistory(history) {
-            decoder.recognize(path.x, path.y, path.time).map { it.word }.distinct()
+            decoder.recognize(gesture.x, gesture.y, gesture.time).map { it.word }.distinct()
         }
     }
 

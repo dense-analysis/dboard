@@ -205,12 +205,15 @@ not imply hardware validation. Use [installation](installation.md) and
 - [ ] Insert immediately, show alternatives and support reliable replacement.
 - [ ] Keep tap typing responsive while recognition runs.
 - [ ] Preserve order for rapid consecutive gestures and reject stale results.
+- [x] Check selective smoothing on [recorded and perturbed paths][filter].
 - [x] Test noisy paths, fast, short and repeated-letter words and names.
 - [x] Test variable rates, resolutions, dimensions and missing models.
 - [x] Reproduce a licensed held-out benchmark with controlled conditions.
 - [x] Measure top-1, top-4, OOV, median, p95 latency and peak memory.
 - [x] Analyse failures, iterate on development data and report limits.
 - [ ] Compare with Gboard only if representative comparable data exists.
+
+[filter]: benchmarks.md#selective-swipe-smoothing
 
 ## Dictation
 
