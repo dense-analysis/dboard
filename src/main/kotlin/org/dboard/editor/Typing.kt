@@ -51,7 +51,7 @@ class Typing(
         context = contextOf(before)
     }
 
-    private fun blocked(word: String) = field.personal && preferences.excludes(word)
+    internal fun blocked(word: String) = field.personal && preferences.excludes(word)
 
     private fun rank(words: List<String>, context: WordPreferences.Context?, prefix: String? = null) =
         if (field.personal) preferences.rank(context, words, prefix)
@@ -75,6 +75,7 @@ class Typing(
     var choices: List<String> = emptyList()
         private set
     internal val blankField get() = doc.before.isBlank() && doc.after.isBlank()
+    internal val showingSwipeAlternatives get() = accepted?.swipe == true
     var locked = false
         private set
     val upper: Boolean get() {

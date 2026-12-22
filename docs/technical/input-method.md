@@ -19,6 +19,18 @@ conditional on matching text.
 An editor that rewrites text can invalidate a pending result. Prefer
 leaving its text intact over applying a delayed change at a new cursor.
 
+The suggestion strip keeps only the latest set of labels. Each change
+restarts a 65 ms timer. Repeated results leave the deadline alone.
+Only display waits. Key presses, candidate searches and corrections
+continue immediately. A label that no longer matches its slot cannot
+be tapped or held while the next set is pending.
+
+Empty and whitespace-only fields, selections and session changes clear
+the strip immediately. Swipe alternatives and explicit removals also
+bypass the timer. SuggestionUpdatesTest passed with a simulated clock.
+On an Android 11 emulator, KeyboardViewTest checked the main-thread
+timer, stale taps and holds, and clearing the strip on deletion.
+
 InputOrder queues edits made after an unfinished gesture. A cold
 model has up to 30 seconds to open, and a ready model gets eight
 seconds. Once a tap is pending, each previous gesture uses only the

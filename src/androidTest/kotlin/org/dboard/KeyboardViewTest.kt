@@ -5,17 +5,19 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
+import android.view.inputmethod.BaseInputConnection
 import android.widget.Button
+import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.dboard.clipboard.ClipboardPanel
-import org.dboard.editor.Field
-import org.dboard.editor.Kind
+import org.dboard.editor.*
 import org.dboard.keyboard.*
-import org.dboard.language.Gesture
+import org.dboard.language.*
 import org.dboard.settings.Feedback
 import org.dboard.settings.Options
 import org.dboard.settings.Theme
@@ -75,6 +77,72 @@ class KeyboardViewTest {
     private val KeyGrid.tiles get() = List(childCount) { getChildAt(it) as Tile }
     private val Tile.centreX get() = (left + right) / 2f
     private val Tile.centreY get() = (top + bottom) / 2f
+
+    @Test fun suggestionsSettleAfterTypingAndClearImmediately() {
+        lateinit var keyboard: Keyboard
+        lateinit var typing: Typing
+        val source = object : WordSource {
+            override fun suggest(
+                typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
+            ) = done(Candidates(words = if (typed.isEmpty()) listOf("next") else emptyList()))
+
+            override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) =
+                fail("Unexpected gesture")
+        }
+        fun label(word: String): TextView? {
+            val matches = ArrayList<View>()
+            keyboard.findViewsWithText(matches, word, View.FIND_VIEWS_WITH_TEXT)
+            return matches.filterIsInstance<TextView>().firstOrNull { it.text.toString().equals(word, true) }
+        }
+        onMain {
+            keyboard = Keyboard(screen(360, 720, 320), Actions())
+            val field = Field()
+            keyboard.configure(field, options)
+            val editor = BaseInputConnection(keyboard, true)
+            val doc = Document(AndroidEditor(editor) { true }, field, 0, 0)
+            val vocabulary = Vocabulary {}
+            vocabulary.preferences.apply { record(context(""), "Orchid", WordPreferences.Signal.CHOSEN) }
+            typing = Typing(doc, field, options, vocabulary, source) { keyboard.render(typing) }
+            typing.start()
+            keyboard.render(typing)
+            keyboard.arrange()
+            assertNull(label("Orchid"))
+            assertNull(label("Next"))
+            typing.type("o", 100)
+            typing.type("r", 140)
+            assertNull(label("Orchid"))
+        }
+        // Let the real main-thread timer run between bursts of input.
+        SystemClock.sleep(100)
+        onMain {
+            assertNotNull(label("Or"))
+            val old = checkNotNull(label("Orchid"))
+            assertTrue(old.isEnabled)
+            typing.type("x", 300)
+            assertFalse(old.isEnabled)
+            old.performClick() // Actions fails on a stale tap or long press.
+            old.performLongClick()
+            typing.backspace()
+            typing.choose("Orchid")
+        }
+        SystemClock.sleep(100)
+        onMain {
+            assertNotNull(label("next"))
+            typing.deleteWords(1)
+            assertEquals("", typing.doc.before)
+            assertNull(label("next"))
+            typing.insert(" \t\n ")
+            typing.type("o", 500)
+            typing.backspace()
+            assertEquals(" \t\n ", typing.doc.before)
+        }
+        SystemClock.sleep(100)
+        onMain {
+            assertNull(label("Orchid"))
+            assertNull(label("Next"))
+            keyboard.endSession()
+        }
+    }
 
     @Test fun wordActionsKeepConfirmationAndCancelReachable() = onMain {
         val view = Keyboard(screen(320, 480, 160, 1.5f), Actions())

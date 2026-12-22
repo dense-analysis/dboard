@@ -4,6 +4,8 @@ package org.dboard.keyboard
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
@@ -27,6 +29,11 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     private val centre = FrameLayout(context)
     private val suggestions = LinearLayout(context)
     private val labels = mutableListOf<TextView>()
+    private val main = Handler(Looper.getMainLooper())
+    private val updates = SuggestionUpdates(
+        { task, delay -> main.postDelayed(task, delay) }, main::removeCallbacks, ::renderSuggestions,
+    )
+    private var displayedSession: Typing? = null
     private var panel: View? = null
     private var notice: View? = null
     private var preview: View? = null
@@ -56,6 +63,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     }
 
     fun configure(policy: Field, options: Options) {
+        clearSuggestions()
         closePanel()
         clearNotice()
         clearPreview()
@@ -72,13 +80,13 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         left.setOnLongClickListener { events.settings(); true }
         strip.addView(left, dp(44), dp(44))
         repeat(3) { i ->
-            val label = context.textButton("", colours) {
-                val text = labels[i].text.toString()
-                if (text.isNotEmpty()) events.choose(text)
+            lateinit var label: TextView
+            label = context.textButton("", colours) {
+                if (label.isEnabled) events.choose(label.text.toString())
             }
+            label.isEnabled = false
             label.setOnLongClickListener {
-                val text = label.text.toString()
-                if (text.isNotEmpty() && policy.personal) events.dictionary(text)
+                if (label.isEnabled && policy.personal) events.dictionary(label.text.toString())
                 true
             }
             label.setAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, TypedValue.COMPLEX_UNIT_SP)
@@ -99,12 +107,44 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
 
     fun render(session: Typing) {
         keys.case(session.upper, session.locked)
+        if (displayedSession !== session) {
+            updates.clear()
+            displayedSession = session
+        }
+        if (session.blankField || session.doc.selection) {
+            updates.clear()
+            return
+        }
+        val words = if (session.choices.isEmpty()) emptyList() else List(3, session::suggestionAt)
+        val immediate = session.showingSwipeAlternatives || updates.visible.any(session::blocked)
+        updates.offer(words, immediate)
+    }
+
+    private fun renderSuggestions(visible: List<String>, latest: List<String>) {
         labels.forEachIndexed { i, label ->
-            val word = session.suggestionAt(i)
+            val word = visible.getOrNull(i).orEmpty()
+            val enabled = word.isNotEmpty() && latest.getOrNull(i) == word
+            if (label.isEnabled && (!enabled || label.text != word)) {
+                // A held finger or a posted click must never select the replacement.
+                label.cancelLongPress()
+                label.cancelPendingInputEvents()
+                label.isPressed = false
+            }
             if (label.text != word) label.text = word
-            label.isEnabled = word.isNotEmpty()
+            label.isEnabled = enabled
         }
         updateStrip()
+    }
+
+    private fun clearSuggestions() {
+        displayedSession = null
+        updates.clear()
+        suggestions.visibility = INVISIBLE
+    }
+
+    override fun onDetachedFromWindow() {
+        clearSuggestions()
+        super.onDetachedFromWindow()
     }
 
     private fun updateStrip() {
@@ -217,11 +257,10 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
 
     fun endSession() {
         keys.cancelTouch()
+        clearSuggestions()
         closePanel()
         clearNotice()
         clearPreview()
-        labels.forEach { it.text = "" }
-        suggestions.visibility = INVISIBLE
     }
 
     fun show(view: View) {
