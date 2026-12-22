@@ -13,15 +13,23 @@ import kotlin.math.roundToInt
 data class Colours(
     val dark: Boolean, val board: Int, val key: Int, val ink: Int, val muted: Int, val modifier: Int,
     val accent: Int, val onAccent: Int, val pressed: Int, val line: Int, val trail: Int,
+    val enter: Int = accent,
 ) {
     companion object {
-        private val light = Colours(false,
-            0xffe8efee.toInt(), Color.WHITE, 0xff182322.toInt(), 0xff405d5a.toInt(), 0xffc9dedb.toInt(),
-            0xff006b61.toInt(), Color.WHITE, 0xffacdcd2.toInt(), 0xffb6c9c5.toInt(), 0xff008775.toInt(),
+        private val light = Colours(
+            dark = false,
+            board = 0xfff0f2f5.toInt(), key = Color.WHITE, modifier = 0xffd6dce3.toInt(),
+            ink = 0xff20262b.toInt(), muted = 0xff455566.toInt(), line = 0xffbdc6d0.toInt(),
+            accent = 0xff155bbb.toInt(), onAccent = Color.WHITE,
+            pressed = 0xffc2dbff.toInt(), trail = 0xff246edf.toInt(),
         )
-        private val night = Colours(true,
-            0xff171f22.toInt(), 0xff303b3e.toInt(), 0xfff0f5f5.toInt(), 0xffb7cdca.toInt(), 0xff395354.toInt(),
-            0xff89dfcb.toInt(), 0xff003831.toInt(), 0xff496f6d.toInt(), 0xff485b5c.toInt(), 0xff82f5d3.toInt(),
+        private val night = Colours(
+            dark = true,
+            board = 0xff282e32.toInt(), key = 0xff474c4f.toInt(), modifier = 0xff363c40.toInt(),
+            ink = Color.WHITE, muted = 0xffc4c5c7.toInt(), line = 0xff62696e.toInt(),
+            accent = 0xffadcfff.toInt(), onAccent = 0xff0d315c.toInt(),
+            pressed = 0xff546d95.toInt(), trail = 0xff84baff.toInt(),
+            enter = 0xff4692f5.toInt(),
         )
 
         fun of(context: Context, theme: Theme): Colours {
@@ -75,8 +83,8 @@ fun Canvas.icon(glyph: Icon, pen: Paint, path: Path, x: Float, y: Float, size: F
             line(11, 9, 17, 15); line(17, 9, 11, 15)
         }
         Icon.ENTER -> {
-            line(20, 5, 20, 14); line(20, 14, 4, 14)
-            line(4, 14, 9, 9); line(4, 14, 9, 19)
+            line(22, 7, 22, 13); line(22, 13, 2, 13)
+            line(2, 13, 7, 8); line(2, 13, 7, 18)
         }
         Icon.GO, Icon.NEXT -> {
             line(4, 12, 18, 12); line(12, 6, 18, 12); line(12, 18, 18, 12)

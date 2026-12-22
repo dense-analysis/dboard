@@ -1,9 +1,23 @@
 # Appearance and feedback
 
-Open Keyboard → Theme. Follow system tracks Android night mode. Light
-uses white keys on a pale blue-green surface. Dark uses dark slate
-keys. The enter or search key uses a contrasting accent. Shift fills
-when active and shows a second stroke in lock mode.
+[Dark keyboard](../images/keyboard-dark.png) ·
+[Light keyboard](../images/keyboard-light.png)
+
+Open Keyboard → Theme. Follow system tracks Android night mode.
+Light uses white keys on a cool pale grey surface. Dark uses a charcoal
+background (#282E32) and grey letter keys (#474C4F). Settings uses
+the same surface with lighter blue controls for legibility. The blue
+Enter or search key has a white icon and a pill shape. Shift and
+Backspace use rounded rectangles. Shift fills when active and shows
+a second stroke in lock mode.
+
+The keys use Android's sans-serif family with medium weight for hints.
+The system selects the font, so the shapes can vary between phones.
+KeyGrid.kt changes only the painted faces. Touch targets and swipe
+coordinates stay the same. The keyboard asks Android to match the
+navigation bar and pick contrasting button icons while it is visible.
+The operating system still controls button positions and may override
+colours. See [editor sessions](../technical/input-method.md).
 
 The theme applies to settings, model details and the keyboard. The initial
 launch screen is dark while preferences load. Dark is the default
@@ -14,10 +28,9 @@ Tap a setting to expand its choices. Tap a value to select it. Back
 closes the list without changing the value. Destructive actions show
 their consequences and a second confirmation beside Cancel.
 
-On Android 11 with the device in light mode, the
-[selector](../images/theme.png) opened with Dark selected when no
-preference was saved. Follow system also updated the
-[keyboard](../images/dark.png) while visible. See [testing](../testing.md).
+With the Android 11 emulator in light mode, Dark was selected when
+no preference was saved. Follow system also updated the keyboard
+while visible. See [testing](../testing.md).
 
 Keyboard height adjusts letter rows from 80 to 130 percent. The
 suggestion strip remains 44 dp tall. Landscape uses a smaller base

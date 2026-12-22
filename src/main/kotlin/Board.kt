@@ -5,10 +5,16 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Paint
+import android.graphics.Canvas
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.*
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import org.dboard.clipboard.ClipboardPanel
 import org.dboard.clipboard.SystemClipboard
@@ -61,7 +67,40 @@ class Board : InputMethodService(), BoardActions {
         keyboard?.keys?.cancelTouch()
         return Keyboard(this, this).also {
             it.configure(field, app.options)
+            navigation(it.colours)
             keyboard = it
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun navigation(colours: Colours) {
+        val bar = window.window ?: return
+        bar.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        bar.navigationBarColor = colours.board
+        bar.navigationBarDividerColor = colours.board
+        if (Build.VERSION.SDK_INT >= 29) bar.isNavigationBarContrastEnforced = false
+        val decor = bar.decorView
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            bar.insetsController?.setSystemBarsAppearance(if (colours.dark) 0 else light, light)
+        } else {
+            val light = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val flags = decor.systemUiVisibility
+            decor.systemUiVisibility = if (colours.dark) flags and light.inv() else flags or light
+        }
+        if (Build.VERSION.SDK_INT >= 35) {
+            // Edge-to-edge can force a transparent bar. Keep the area above the IME transparent.
+            bar.setBackgroundDrawable(object : ColorDrawable(colours.board) {
+                override fun getOpacity() = PixelFormat.TRANSLUCENT
+                override fun draw(canvas: Canvas) {
+                    val bottom = decor.rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())?.bottom ?: return
+                    if (bottom == 0) return
+                    canvas.save()
+                    canvas.clipRect(0, bounds.bottom - bottom, bounds.right, bounds.bottom)
+                    super.draw(canvas)
+                    canvas.restore()
+                }
+            })
         }
     }
 
@@ -87,6 +126,7 @@ class Board : InputMethodService(), BoardActions {
         configuration = app.options
         val view = keyboard ?: return
         view.configure(field, app.options)
+        navigation(view.colours)
         clips.configure(field.privateMode)
         clips.onPrimaryClipChanged()
         val connection = currentInputConnection ?: return

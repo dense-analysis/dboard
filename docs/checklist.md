@@ -5,6 +5,15 @@ item only with evidence. An unchecked item includes partial work. The
 [plan](../PLAN.md) records active engineering work. The [feature
 inventory](features.md) distinguishes implementation from verification.
 
+## Phone feedback
+
+- [x] Apply the softer dark palette to the keyboard and settings.
+- [x] Use Android sans-serif without distributing fonts. Change Shift,
+  Backspace and Enter geometry without altering touch targets.
+- [x] Apply keyboard colours to the navigation area and choose
+  contrasting Android icons for the current theme.
+- [ ] Verify navigation bar colour on the user's phone and Android 15.
+
 ## 0.1.2
 
 - [x] Default to Dark when no preference exists. Keep Light and

@@ -1,5 +1,17 @@
 # Testing
 
+## Keyboard colours on 22 December 2026
+
+Android 11, 720 × 1440, 320 dpi, three-button navigation. The
+KeyboardViewTest suite passed six checks including drawing key
+corners into a bitmap, five layout configurations and theme overrides.
+Follow system switched between [light](images/keyboard-light.png)
+and [dark](images/keyboard-dark.png). Samples from the navigation
+background and suggestion strip matched in both modes (#F0F2F5 and
+#282E32). Android animated the icon colour separately. Check the
+settled frame after switching modes.
+Gesture navigation, Android 15 and OEM variants remain unverified.
+
 ## Licence review on 22 December 2026
 
 On Android 11 x86-64, two SettingsViewTest cases passed. The About

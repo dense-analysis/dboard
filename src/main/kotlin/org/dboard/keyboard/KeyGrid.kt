@@ -24,6 +24,10 @@ interface KeyActions {
 }
 
 internal class Tile(context: Context) : View(context) {
+    private companion object {
+        val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val path = Path()
     private val scale = resources.displayMetrics.density
@@ -61,14 +65,11 @@ internal class Tile(context: Context) : View(context) {
         val x = width * .5f
         val y = height * .5f
         val action = key.action
-        val gap = min(2.2f * scale, width * .061f)
-        val top = min(3f * scale, height * .06f)
+        val gap = min(2.5f * scale, width * .07f)
+        val top = min(5f * scale, height * .1f)
         val enter = action == Action.ENTER
-        val radius = when {
-            enter || action == Action.SHIFT || action == Action.DELETE || action == Action.SYMBOLS ||
-                action == Action.ABC || action == Action.MORE -> y
-            else -> min(7f * scale, width * .22f)
-        }
+        val capsule = enter || action == Action.SYMBOLS || action == Action.ABC || action == Action.MORE
+        val radius = if (capsule) y - top else min(5.5f * scale, width * .22f)
         val left = gap
         val right = width - gap
         val bottom = height - top
@@ -76,25 +77,37 @@ internal class Tile(context: Context) : View(context) {
             pen.color = colours.line
             canvas.drawRoundRect(left, top + scale, right, bottom + scale, radius, radius, pen)
         }
+        val active = isPressed || isFocused
+        val modifier = key.special || action == Action.SPACE && width < height * 1.8f
         pen.color = when {
-            isPressed || isFocused -> colours.pressed
-            enter -> colours.accent
-            key.special || action == Action.SPACE && width < height * 1.8f -> colours.modifier
+            active -> colours.pressed
+            enter -> colours.enter
+            modifier -> colours.modifier
             else -> colours.key
         }
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, pen)
-        val ink = if (enter && !isPressed && !isFocused) colours.onAccent else colours.ink
+        val ink = when {
+            active -> colours.ink
+            enter -> Color.WHITE
+            modifier -> colours.muted
+            else -> colours.ink
+        }
         val symbol = key.icon
         if (symbol != null) {
             val glyph = if (symbol == Icon.SHIFT && locked) Icon.LOCK else symbol
-            val size = min(23f * scale, min(height * .59f, width * .64f))
+            val size = min(25f * scale, min(height * .59f, width * .64f))
             canvas.icon(glyph, pen, path, x, y, size, ink, upper && symbol == Icon.SHIFT)
             return
         }
         val text = key.display(upper)
         val compact = action == Action.SPACE || text.length > 1
-        pen.color = if (action == Action.SPACE) colours.muted else ink
-        val preferred = if (compact) 13.5f else 22f
+        pen.color = ink
+        pen.typeface = if (capsule) medium else Typeface.SANS_SERIF
+        val preferred = when {
+            capsule -> 15f
+            compact -> 13.5f
+            else -> 23f
+        }
         pen.textSize = min(scale * preferred, height * (if (compact) .37f else .51f))
         val max = width - 2 * gap - 5 * scale
         val actual = pen.measureText(text)
@@ -103,7 +116,8 @@ internal class Tile(context: Context) : View(context) {
         val cy = y - .5f * (pen.ascent() + pen.descent()) + if (hint) scale * 1.5f else 0f
         canvas.drawText(text, x, cy, pen)
         if (hint) {
-            pen.color = colours.muted
+            pen.color = if (active) colours.ink else colours.muted
+            pen.typeface = medium
             pen.textSize = 9.5f * scale
             canvas.drawText(key.hint, right - 6f * scale, top + 9.7f * scale, pen)
         }

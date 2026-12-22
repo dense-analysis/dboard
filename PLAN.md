@@ -1,5 +1,14 @@
 # DBoard implementation plan
 
+## Keyboard and settings appearance
+
+- [x] Use charcoal and blue with Android sans-serif. Adjust key faces
+  without moving the touch grid. Align system navigation in both themes.
+- [x] Exercise theme overrides, key face shapes and layout tests on
+  Android 11. See [appearance](docs/features/appearance.md).
+- [ ] Check the navigation area with gesture navigation, manufacturer
+  overlays and Android 15 edge-to-edge on a phone.
+
 ## Licence review for 0.1.2
 
 - [x] Inventory the release dependencies and upstream data. Reproduce

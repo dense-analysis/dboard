@@ -151,7 +151,9 @@ for the code.futo.org v0.5.2 tar.gz without submodules.
   No font or glyph artwork ships with DBoard.
 - Original DBoard icons and URL predicates, GPL-3.0-only. No filters
   from ClearURLs or AdGuard, proprietary artwork, FUTO Source First
-  code or external library supplied by a user.
+  code or external library supplied by a user. Letter keys use Android
+  sans-serif and medium system faces. The colour and key geometry
+  changes use no bundled fonts, Gboard code, images or glyph assets.
 
 ## External packs
 

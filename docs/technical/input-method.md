@@ -47,3 +47,17 @@ the AOSP nm and noMicrophoneKey hints and private learning exclusions.
 [around]:
 https://developer.android.com/reference/android/view/inputmethod/SurroundingText
 [type]: https://developer.android.com/reference/android/text/InputType
+
+## Navigation area
+
+Board sets the input window's navigation background and divider to
+the keyboard colour when creating or reconfiguring its view. It asks
+Android for dark icons on light backgrounds and the reverse in Dark.
+The IME never changes the editor app's window. Android 10 and later
+allow disabling the automatic navigation contrast overlay. On Android
+15 and later, a background clipped to the bottom navigation inset
+also covers [edge-to-edge windows][edge] with a transparent bar. The
+settings activity draws its own background behind the insets.
+Check manufacturer overrides, rotation and gesture mode on a phone.
+
+[edge]: https://developer.android.com/reference/android/view/Window

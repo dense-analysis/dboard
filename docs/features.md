@@ -121,6 +121,8 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   in Clipboard independently of history. Android 11 standard paste tested.
 - **Verified** — [Theme](features/appearance.md). Dark by default.
   Select Light, Dark or Follow system under Keyboard → Theme.
+  The keyboard, settings and system navigation area share the chosen
+  background. System navigation styling depends on the device.
 - **Implemented** — [Size](features/appearance.md). Height 100%,
   permanent number row off. Both configurable under Keyboard.
 - **Implemented** — [Haptics](features/appearance.md). System by

@@ -3,6 +3,8 @@ package org.dboard
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
@@ -93,6 +95,22 @@ class KeyboardViewTest {
             keyboard.configure(Field(), options.copy(theme = Theme.SYSTEM))
             assertEquals(if (night) dark else light, keyboard.colours)
         }
+    }
+
+    @Test fun keyFacesDistinguishShiftFromEnter() = onMain {
+        val board = Keyboard(screen(360, 720, 320), Actions())
+        board.configure(Field(), Options())
+        board.arrange()
+        fun corner(action: Action): Int {
+            val tile = board.keys.tiles.first { it.key.action == action }
+            val image = Bitmap.createBitmap(tile.width, tile.height, Bitmap.Config.ARGB_8888)
+            image.eraseColor(board.colours.board)
+            tile.draw(Canvas(image))
+            return image.getPixel(board.dp(5), board.dp(7))
+        }
+        assertEquals(board.colours.modifier, corner(Action.SHIFT))
+        assertEquals(board.colours.modifier, corner(Action.DELETE))
+        assertEquals(board.colours.board, corner(Action.ENTER))
     }
 
     @Test fun layoutsAndOverlayHeight() {

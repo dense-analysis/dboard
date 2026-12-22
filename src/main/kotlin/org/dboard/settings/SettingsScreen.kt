@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.os.Build
 import android.view.*
 import android.widget.*
+import org.dboard.R
 import org.dboard.keyboard.*
 
 /** Native controls and shared spacing for preference pages. */
@@ -16,8 +17,7 @@ internal class SettingsScreen(
     title: String,
     back: (() -> Unit)?,
 ) {
-    private val context = ContextThemeWrapper(activity, if (colours.dark)
-        android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+    private val context = ContextThemeWrapper(activity, if (colours.dark) R.style.AppTheme else R.style.LightSettings)
     private val body = LinearLayout(context)
     val scroll = ScrollView(context)
     private var expanded: View? = null
@@ -41,6 +41,8 @@ internal class SettingsScreen(
             setBackgroundDrawable(android.graphics.drawable.ColorDrawable(colours.board))
             statusBarColor = colours.board
             navigationBarColor = colours.board
+            navigationBarDividerColor = colours.board
+            if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
             decorView.systemUiVisibility = if (colours.dark) 0 else
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
