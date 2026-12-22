@@ -772,3 +772,17 @@ editor and displayed next-word suggestions.
 Physical ARM64 testing is still needed for microphone quality, speed,
 memory limits and the unmodified signed build's HTTPS connection on
 a regular network. The emulator's audio input is unavailable.
+
+## 0.2.1 publication checks
+
+At 84f86e7 the version edit changed licenses/Components.txt without
+updating its expected hash. After refreshing that entry, all 35 assets
+passed sha256sum -c against gradle/assets.sha256 from src/main/assets.
+Gradle :assembleDebug passed, including :auditDebugApk. All 32 local
+LFS objects matched their hashes. Screenshot review used thumbnails.
+
+Commit 7281b65 restored the GPL appendix examples in the bundled copy
+and added missing credits. The original 0.1.0 and 0.1.2 version commits
+precede this correction. Review permission to publish those historical
+copies before sharing main, even without tags. See [release](release.md)
+for further provenance limits.
