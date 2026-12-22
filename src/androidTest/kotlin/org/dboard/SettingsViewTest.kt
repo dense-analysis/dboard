@@ -89,6 +89,17 @@ class SettingsViewTest {
         assertEquals(theme, app.options.theme)
     }
 
+    @Test fun imagePreviewsAreIndependentOfHistoryAndCleaning() =
+        withSettings("clipboard", "Show copied image previews") {
+            val before = app.options
+            try {
+                tap("Show copied image previews")
+                assertEquals(before.copy(imagePreviews = !before.imagePreviews), app.options)
+            } finally {
+                app.configure(before)
+            }
+        }
+
     @Test fun dictionaryRemovalCanBeCancelledInline() = withSettings("words", "Clear words and learning") {
         val before = app.vocabulary.words.toList()
         tap("Clear words and learning")

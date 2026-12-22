@@ -1,5 +1,15 @@
 # DBoard implementation plan
 
+## Copied pictures
+
+- [x] Add a temporary paste button for supported clipboard images.
+  Respect editor privacy, expire it and keep pictures out of history.
+- [x] Check the independent preference and transfer an original PNG
+  between DBoard and a separate editor on Android 11. See
+  [test evidence](docs/testing.md#image-paste).
+- [ ] Test the screenshot provider and Signal on a real phone. Check
+  app-specific format support and temporary permission handling.
+
 ## Keyboard and settings appearance
 
 - [x] Use charcoal and blue with Android sans-serif. Adjust key faces

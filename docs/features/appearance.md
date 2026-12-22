@@ -1,7 +1,8 @@
 # Appearance and feedback
 
 [Dark keyboard](../images/keyboard-dark.png) ·
-[Light keyboard](../images/keyboard-light.png)
+[Light keyboard](../images/keyboard-light.png) ·
+[Settings](../images/settings-dark.png)
 
 Open Keyboard → Theme. Follow system tracks Android night mode.
 Light uses white keys on a cool pale grey surface. Dark uses a charcoal

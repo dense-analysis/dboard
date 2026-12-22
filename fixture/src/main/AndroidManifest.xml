@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:allowBackup="false">
+        <provider android:name=".Picture" android:authorities="org.dboard.fixture.picture"
+            android:exported="false" android:grantUriPermissions="true" />
         <activity android:name="org.dboard.fixture.EditorActivity"
             android:label="DBoard tests" android:exported="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar"

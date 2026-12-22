@@ -16,6 +16,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import org.dboard.clipboard.ClipboardPanel
 import org.dboard.clipboard.SystemClipboard
 import org.dboard.editor.*
@@ -123,7 +124,7 @@ class Board : InputMethodService(), BoardActions {
         stopSession()
         main.removeCallbacks(release)
         field = Field.of(info.inputType, info.imeOptions, info.privateImeOptions)
-        configuration = app.options
+        configuration = app.options.takeIf { app.ready }
         val view = keyboard ?: return
         view.configure(field, app.options)
         navigation(view.colours)
@@ -142,6 +143,7 @@ class Board : InputMethodService(), BoardActions {
         typing = session
         session.start()
         view.render(session)
+        if (field.clipboard && app.options.imagePreviews) offerImages(info, connection, session, view)
         val granted = app.microphoneResult
         app.microphoneResult = null
         if (field.voice && granted != null) {
@@ -154,6 +156,25 @@ class Board : InputMethodService(), BoardActions {
                     startActivity(details)
                 } catch (_: android.content.ActivityNotFoundException) {
                     view.message("Check microphone access in Settings")
+                }
+            }
+        }
+    }
+
+    private fun offerImages(info: EditorInfo, connection: InputConnection, session: Typing, view: Keyboard) {
+        fun live() = typing === session && currentInputConnection === connection &&
+            keyboard === view && !view.showingPanel
+
+        clips.watchImages(info) { bitmap ->
+            if (typing !== session) return@watchImages
+            view.imagePreview(bitmap, dismiss = clips::dismissImage) {
+                if (bitmap == null) return@imagePreview
+                order.tap {
+                    if (!live()) return@tap
+                    session.cancelPending()
+                    clips.pasteImage(bitmap, connection, ::live) { ok ->
+                        if (!ok) view.message("Image couldn’t be pasted")
+                    }
                 }
             }
         }
@@ -183,6 +204,7 @@ class Board : InputMethodService(), BoardActions {
     private fun stopSession() {
         generation++
         panelVersion++
+        clips.stopImages()
         clips.dismiss()
         order.clear()
         typing?.close()
@@ -232,6 +254,7 @@ class Board : InputMethodService(), BoardActions {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
+            clips.dismissImage()
             if (voice.active && level == TRIM_MEMORY_RUNNING_CRITICAL) {
                 closePanel()
                 keyboard?.message("Not enough memory for dictation")
@@ -255,6 +278,7 @@ class Board : InputMethodService(), BoardActions {
 
     override fun key(key: Key, x: Float, y: Float, time: Long) {
         val view = keyboard ?: return
+        clips.dismissImage()
         view.clearNotice()
         when (key.action) {
             Action.ABC -> view.keys.show(Page.ABC)
@@ -279,7 +303,10 @@ class Board : InputMethodService(), BoardActions {
         }
     }
 
-    override fun alternate(text: String) = order.tap { typing?.type(text, SystemClock.uptimeMillis()) }
+    override fun alternate(text: String) {
+        clips.dismissImage()
+        order.tap { typing?.type(text, SystemClock.uptimeMillis()) }
+    }
     override fun caps() = order.tap { typing?.caps() }
     override fun choose(word: String) = order.tap { typing?.choose(word) }
     override fun move(steps: Int, selecting: Boolean) = order.tap { typing?.move(steps, selecting) }
@@ -287,6 +314,7 @@ class Board : InputMethodService(), BoardActions {
 
     override fun gesture(path: Gesture) {
         val view = keyboard ?: return
+        clips.dismissImage()
         if (Pack.SWIPE !in app.installed) {
             view.message("Set up swipe typing") { open("models") }
             return

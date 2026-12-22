@@ -97,6 +97,7 @@ class KeyboardTest {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
         val intent = Intent(context, EditorActivity::class.java)
+            .putExtra("images", args.getString("images") == "true")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         activity = runner.startActivitySync(intent) as EditorActivity
         waitFor("editor focus") { main { activity.hasWindowFocus() } }
@@ -127,6 +128,45 @@ class KeyboardTest {
         expect("Thank ")
         tap("you")
         expect("Thank you")
+    }
+
+    @Test fun imagePasteAndDismissal() {
+        assumeTrue("Enable the rich editor with -e images true", args.getString("images") == "true")
+        val clipboard = activity.getSystemService(ClipboardManager::class.java)!!
+        button("Copy image")
+        bounds("Paste image")
+        assertEquals(0, main { activity.receivedImages })
+        tap("Dismiss image preview")
+        waitFor("preview dismissal") { node("Paste image") == null }
+        button("Copy image")
+        tap("Paste image")
+        waitFor("original image") { main { activity.receivedImages == 1 } }
+        assertEquals(Picture.uri, main { clipboard.primaryClip?.getItemAt(0)?.uri })
+        expect("")
+        button("Copy image")
+        bounds("Paste image")
+        button("Sensitive image")
+        waitFor("sensitive replacement") { node("Paste image") == null }
+        button("Copy image")
+        bounds("Paste image")
+        tap("t")
+        expect("T")
+        assertNull(node("Paste image"))
+        button("Private")
+        bounds("Settings")
+        button("Copy image")
+        SystemClock.sleep(700)
+        assertNull(node("Paste image"))
+        button("Only text")
+        bounds("Clipboard")
+        button("Copy image")
+        SystemClock.sleep(700)
+        assertNull(node("Paste image"))
+        button("Images")
+        bounds("Paste image")
+        button("Copy")
+        waitFor("text replacement") { node("Paste image") == null }
+        assertEquals(1, main { activity.receivedImages })
     }
 
     @Test fun clipboardAndSystemPaste() {

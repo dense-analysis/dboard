@@ -111,6 +111,11 @@ for all selectable values and [checklist](checklist.md) for acceptance.
 - **Implemented** — [Clipboard](features/clipboard.md).
   The strip opens Android's current supported text for paste.
   Access depends on Android clipboard policy.
+- **Verified** — [Paste image](features/clipboard.md). A compatible
+  editor can receive one recently copied image by tapping its preview.
+  On by default under Clipboard → Show copied image previews.
+  Uses Android's temporary clipboard grant without photo access.
+  Verified in the Android 11 editor fixture. Real messaging apps vary.
 - **Implemented** — [History](features/clipboard.md). Off by default.
   Retention defaults to 1 hour from the source copy. Configure or
   clear in Clipboard. The panel rechecks expiry before paste.

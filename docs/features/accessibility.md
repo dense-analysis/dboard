@@ -10,6 +10,8 @@ space offers cursor and selection actions. Backspace can delete the
 previous word. Android's standard controls provide settings choices,
 document selection and emoji cells.
 
+The image suggestion exposes separate Paste image and Dismiss image
+preview buttons. It does not read the image URI or source clip label.
 Suggestion text shrinks to fit the strip and can truncate long words.
 Phone portrait letter widths are smaller than the usual 48 dp target
 because ten columns must fit. Touch exploration and the action menus

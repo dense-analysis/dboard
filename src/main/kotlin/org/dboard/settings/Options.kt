@@ -25,6 +25,7 @@ data class Options(
     val speech: Pack? = null,
     val silenceSeconds: Int = 4,
     val keepSeconds: Int = 60,
+    val imagePreviews: Boolean = true,
 ) {
     fun engine(installed: Set<Pack>): Pack? = speech?.takeIf { it.isSpeech && it in installed }
         ?: engines.firstOrNull { it in installed }
@@ -43,6 +44,7 @@ data class Options(
         "swipe" to swipe,
         "clean" to clean,
         "history" to history,
+        "imagePreviews" to imagePreviews,
         "expiry" to expiryMinutes,
         "speech" to speech?.name.orEmpty(),
         "silence" to silenceSeconds,
@@ -75,6 +77,7 @@ data class Options(
                 swipe = bool("swipe", defaults.swipe),
                 clean = bool("clean", defaults.clean),
                 history = bool("history", defaults.history),
+                imagePreviews = bool("imagePreviews", defaults.imagePreviews),
                 expiryMinutes = number("expiry", expiry, defaults.expiryMinutes),
                 speech = Pack.entries.find { it.isSpeech && it.name == data["speech"] },
                 silenceSeconds = number("silence", silence, defaults.silenceSeconds),

@@ -15,6 +15,8 @@
 - [Architecture](architecture.md)
 - [Features](features.md)
 - [Settings](configuration.md)
+- [Clipboard and image paste](features/clipboard.md)
+- [Clipboard implementation](technical/clipboard.md)
 - [Clipboard rules](features/link-cleaning.md)
 - [Testing](testing.md)
 - [Benchmarks](benchmarks.md)

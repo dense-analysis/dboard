@@ -2,10 +2,12 @@
 package org.dboard.keyboard
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
+import org.dboard.R
 import org.dboard.editor.Field
 import org.dboard.editor.Typing
 import org.dboard.settings.Options
@@ -27,6 +29,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     private val labels = mutableListOf<TextView>()
     private var panel: View? = null
     private var notice: TextView? = null
+    private var preview: View? = null
     private val dismiss = Runnable { clearNotice() }
     val colours get() = keys.colours
     val showingPanel get() = panel != null
@@ -55,6 +58,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     fun configure(policy: Field, options: Options) {
         closePanel()
         clearNotice()
+        clearPreview()
         keys.configure(policy, options, Colours.of(context, options.theme))
         setBackgroundColor(colours.board)
         strip.removeAllViews()
@@ -96,12 +100,58 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     fun render(session: Typing) {
         keys.case(session.upper, session.locked)
         val words = session.choices
-        suggestions.visibility = if (words.isEmpty()) INVISIBLE else VISIBLE
+        suggestions.visibility = if (words.isEmpty() || preview != null) INVISIBLE else VISIBLE
         labels.forEachIndexed { i, label ->
             val word = session.suggestionAt(i)
             if (label.text != word) label.text = word
             label.isEnabled = word.isNotEmpty()
         }
+    }
+
+    private fun clearPreview() {
+        preview?.let { centre.removeView(it) }
+        preview = null
+        suggestions.visibility = if (labels.any { it.text.isNotEmpty() }) VISIBLE else INVISIBLE
+    }
+
+    fun imagePreview(bitmap: Bitmap?, dismiss: () -> Unit, paste: () -> Unit) {
+        clearPreview()
+        if (bitmap == null) return
+        val row = LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = context.round(colours.modifier, 22)
+        }
+        val pasteButton = object : LinearLayout(context) {
+            override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
+        }.apply {
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = context.getString(R.string.paste_image)
+            isFocusable = true
+            setPadding(dp(5), 0, dp(4), 0)
+            background = context.ripple(colours, radius = 22)
+            setOnClickListener { paste() }
+        }
+        pasteButton.addView(ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = context.round(colours.key, 13)
+            clipToOutline = true
+            setImageBitmap(bitmap)
+        }, dp(40), dp(30))
+        pasteButton.addView(TextView(context).apply {
+            setText(R.string.paste_image)
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            setTextColor(colours.ink)
+            setPadding(dp(9), 0, dp(2), 0)
+            isSingleLine = true
+            setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(pasteButton, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(SymbolButton(context, Icon.CLOSE, context.getString(R.string.dismiss_image), colours,
+            size = 17, click = dismiss), dp(40), -1)
+        preview = row
+        suggestions.visibility = INVISIBLE
+        centre.addView(row, 1, LayoutParams(dp(176), dp(40), Gravity.CENTER))
     }
 
     fun message(text: String, action: (() -> Unit)? = null) {
@@ -128,6 +178,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         keys.cancelTouch()
         closePanel()
         clearNotice()
+        clearPreview()
         labels.forEach { it.text = "" }
         suggestions.visibility = INVISIBLE
     }

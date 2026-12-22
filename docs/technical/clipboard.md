@@ -47,3 +47,38 @@ contents. Each tap rechecks the panel selection on the worker. The
 text must still be an eligible current item or belong to unexpired
 history. Closing the panel releases its callback. A generation check
 prevents the result from being pasted into a different field.
+
+## Copied images
+
+Board asks SystemClipboard to watch only while a non-private editor
+advertises compatible [image MIME types][keyboard] and the preference
+is enabled. This is independent of the text worker. For a single
+image-only content URI, ClipboardImages checks the timestamp, selected
+IME, declared type, sensitivity, file bounds and decoder type. A
+separate worker decodes a thumbnail up to 160 pixels on its long side.
+It goes in the suggestion strip and never in the text panel. There
+is no file cache. The Android content provider serves the original.
+
+- Accept PNG, JPEG, WebP, GIF, BMP, HEIF, HEIC and AVIF when supported
+  by both the device decoder and the editor. No animation is needed
+  for a still thumbnail. Mixed clips and generic URI-only descriptions
+  without a concrete image MIME type are skipped.
+- Require a regular descriptor with a known length up to 32 MiB
+  (16 MiB on Android 9, which buffers it in memory). Limit dimensions
+  to 16,384 on either axis and 64 million pixels overall. Reject pipes,
+  missing permission or undecodable content. Provider latency and
+  mutation of bytes behind an unchanged URI are outside DBoard's control.
+- A generation check excludes stale work. A timer expires the preview
+  two minutes after copy. Dismissal and typing hide it for this field.
+  A new session may offer the current unpasted image again within that
+  window. The clipboard listener keeps no bitmap after leaving the field.
+- On tap, recheck the clip and the live editor. Call commitContent with
+  the original URI, a neutral label, the image format and a temporary
+  read permission flag. Never paste the URI as text on failure. A true
+  return means the app accepted the request. The app must obtain the
+  permission and handle the attachment. DBoard cannot confirm delivery.
+
+See [image tests](../testing.md#image-paste) and [privacy](../privacy.md).
+
+[keyboard]:
+  https://developer.android.com/develop/ui/views/touch-and-input/image-keyboard

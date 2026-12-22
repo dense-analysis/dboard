@@ -51,6 +51,10 @@ explains the limits.
 - **Remove tracking parameters from copied links** is on. It can
   replace the system clipboard even with history off. See the
   [cleaning rules](features/link-cleaning.md).
+- **Show copied image previews** is on. A compatible editor gets a
+  [paste button](features/clipboard.md) for a recently copied image.
+  Switching it off prevents automatic image previews. It does not
+  change text history or link cleaning.
 - **Clipboard history** is off. Turn it on for up to 24 distinct plain
   text items in RAM. Turning it off clears history. Enabling cleaning
   after it was off also clears history.

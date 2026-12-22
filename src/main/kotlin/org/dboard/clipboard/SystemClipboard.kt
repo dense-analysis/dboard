@@ -2,19 +2,26 @@
 package org.dboard.clipboard
 
 import android.content.*
+import android.graphics.Bitmap
 import android.os.*
 import android.provider.Settings
 import android.text.Spanned
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import org.dboard.DBoardApp
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+
+internal fun ClipDescription.sensitive(): Boolean {
+    val key = "android.content.extra.IS_SENSITIVE"
+    return extras?.let { it.containsKey(key) && it[key] != false } == true
+}
 
 internal fun plain(clip: ClipData): PlainClip? {
     val description = clip.description
     if (clip.itemCount != 1 || description.mimeTypeCount != 1 ||
         description.getMimeType(0) != ClipDescription.MIMETYPE_TEXT_PLAIN) return null
-    val sensitive = "android.content.extra.IS_SENSITIVE"
-    if (description.extras?.let { it.containsKey(sensitive) && it[sensitive] != false } == true) return null
+    if (description.sensitive()) return null
     if (Build.VERSION.SDK_INT >= 31 && description.isStyledText) return null
     val item = clip.getItemAt(0)
     if (item.intent != null || item.uri != null || item.htmlText != null) return null
@@ -30,13 +37,19 @@ class SystemClipboard(private val app: DBoardApp) : AutoCloseable, ClipboardMana
     private val epoch = AtomicLong()
     private val changes = AtomicLong()
     private val manager = app.getSystemService(ClipboardManager::class.java)!!
+    private val images = ClipboardImages(manager, app.contentResolver, main, ::defaultIme)
     private var registered = false
     private var private = false
     private var current = ClipOptions(false, false, 60)
     private var panel: ((List<String>) -> Unit)? = null
     private val refresh = Runnable { if (panel != null) collect(true) }
     private val core = ClipboardCore(object : ClipAccess {
-        override fun read() = manager.primaryClip?.let(::plain)
+        override fun read(): PlainClip? {
+            // Avoid acquiring URI grants when only text processing is active.
+            val description = manager.primaryClipDescription ?: return null
+            if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) || description.sensitive()) return null
+            return manager.primaryClip?.let(::plain)
+        }
         override fun replace(source: PlainClip, value: String, live: () -> Boolean): Boolean {
             val latest = manager.primaryClip ?: return false
             if (plain(latest) != source) return false
@@ -52,21 +65,48 @@ class SystemClipboard(private val app: DBoardApp) : AutoCloseable, ClipboardMana
         if (private && !privateMode) app.history.pause()
         val options = app.options
         val next = ClipOptions(options.clean, options.history && !privateMode, options.expiryMinutes)
-        if (next == current && private == privateMode && registered == (next.clean || next.save)) return
+        if (next == current && private == privateMode && registered == shouldListen()) return
         epoch.incrementAndGet()
         private = privateMode
         current = next
-        val enabled = app.ready && (next.clean || next.save)
+        if (privateMode) images.stop()
+        listen()
+        if (registered) onPrimaryClipChanged()
+    }
+
+    private fun shouldListen() = app.ready && !private && (current.clean || current.save || images.watching)
+
+    private fun listen() {
+        val enabled = shouldListen()
         if (enabled != registered) {
             if (enabled) manager.addPrimaryClipChangedListener(this)
             else manager.removePrimaryClipChangedListener(this)
             registered = enabled
         }
-        if (enabled && !privateMode) onPrimaryClipChanged()
     }
 
     override fun onPrimaryClipChanged() {
-        if (registered && !private) collect(false)
+        if (!registered || private) return
+        if (current.clean || current.save || panel != null) collect(panel != null)
+        images.refresh()
+    }
+
+    fun watchImages(info: EditorInfo, show: (Bitmap?) -> Unit) {
+        if (private || !app.ready) return
+        images.watch(info.contentMimeTypes, show)
+        listen()
+        images.refresh()
+    }
+
+    fun stopImages() {
+        images.stop()
+        listen()
+    }
+
+    fun dismissImage() = images.dismiss()
+
+    fun pasteImage(bitmap: Bitmap, connection: InputConnection, live: () -> Boolean, done: (Boolean) -> Unit) {
+        if (!private) images.paste(bitmap, connection, live, done)
     }
 
     private fun defaultIme(): Boolean {
@@ -125,6 +165,7 @@ class SystemClipboard(private val app: DBoardApp) : AutoCloseable, ClipboardMana
 
     override fun close() {
         dismiss()
+        images.close()
         epoch.incrementAndGet()
         if (registered) manager.removePrimaryClipChangedListener(this)
         registered = false

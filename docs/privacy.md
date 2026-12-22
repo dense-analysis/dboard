@@ -39,10 +39,15 @@ hides the notification. See [Android permissions][network] and
 - The active Android editor receives keys, selection changes, text and
   requested editor actions. Its app controls what it does with the text.
   This also applies to a pasted clip and the final dictation result.
+- While a compatible editor is open, DBoard can ask the clipboard
+  provider for the current image. That provider controls access to
+  its file and can observe the read. Only tapping **Paste image**
+  shares the image URI and a temporary read grant with the editor.
+  DBoard never scans the gallery or saves an image to history.
 - By default, the selected keyboard can replace the **system** clipboard
   with cleaned text. Apps with clipboard access may see that change.
-  To stop automatic reads entirely, turn off both options in
-  [Clipboard](configuration.md#clipboard).
+  To stop automatic reads, turn off link cleaning, image previews
+  and history under [Clipboard](configuration.md#clipboard).
 - Android controls the input method, system settings,
   spoken accessibility feedback, microphone and OS clipboard prompts.
   There is no cloud sync or analytics service.
@@ -55,7 +60,8 @@ hides the notification. See [Android permissions][network] and
 | Preferences | App data | [Settings](configuration.md) |
 | Saved words | App data | Personal dictionary → Clear words and learning |
 | Learning evidence and vetoes | Memory | Clear words and learning |
-| History | Memory, up to 24 entries | Clipboard → Clear history |
+| History | Memory, up to 24 text entries | Clipboard → Clear history |
+| Image thumbnail | In memory, up to 2 minutes | Dismiss or leave the field |
 | Model files | Private, excluded from backup | Local models → Remove model |
 | Partial files | Private until resumed or discarded | Discard download |
 | Audio | Active capture and bounded work queue | Stop or cancel |

@@ -1,5 +1,32 @@
 # Testing
 
+## Image paste
+
+On 22 December 2026, Android 11 x86-64 passed five ClipboardImageTest
+checks and the SettingsViewTest image preference case. They cover
+MIME negotiation, expiry, sensitive and mixed clips, bounded thumbnails,
+grant flags, a rejected commit and independent settings. ClipboardTest
+and PreferencesTest passed all 13 JVM cases. Both APK variants passed
+their audits. Debug lint passed with the seven existing warnings.
+
+Two cross-app KeyboardTest cases passed in a separate editor. The
+[image preview](images/image-paste.png) attached the original 400 × 320
+generated PNG, preserved the system URI and inserted no text. Typing,
+dismissal and a replacement clip removed the preview. Private and
+text-only fields offered no image. The text cleaning and Android paste
+test also passed. The editor owns the test provider, so the IME needed
+cross-app read access but the editor could already read the original.
+Test real third-party providers, Signal, Android 9 and recent phones
+before assuming that every receiving app can read the grant.
+
+Use the [test profile setup](#remote-editor-automation). For the image
+flow, run the following with DBoard selected and image previews on.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    t=org.dboard.fixture.KeyboardTest
+    adb shell am instrument -w -e liveIme true -e images true \
+        -e class "$t#imagePasteAndDismissal" org.dboard.fixture.test/$runner
+
 ## Keyboard colours on 22 December 2026
 
 Android 11, 720 × 1440, 320 dpi, three-button navigation. The

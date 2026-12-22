@@ -4,6 +4,7 @@ package org.dboard.fixture
 import android.app.Activity
 import android.content.*
 import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.os.*
 import android.text.InputType
 import android.view.Gravity
@@ -14,6 +15,8 @@ import android.widget.*
 class EditorActivity : Activity() {
     lateinit var editor: EditText
         private set
+    var receivedImages = 0
+        private set
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -22,7 +25,32 @@ class EditorActivity : Activity() {
         val dp = resources.displayMetrics.density.toInt().coerceAtLeast(1)
         container.setPadding(12 * dp, 5 * dp, 12 * dp, 8 * dp)
         container.setBackgroundColor(Color.WHITE)
-        editor = EditText(this)
+        var images = intent.getBooleanExtra("images", false)
+        editor = object : EditText(this) {
+            override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
+                val target = super.onCreateInputConnection(info) ?: return null
+                if (!images) return target
+                info.contentMimeTypes = arrayOf("image/*")
+                return object : InputConnectionWrapper(target, false) {
+                    override fun commitContent(content: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
+                        if (content.contentUri != Picture.uri || !content.description.hasMimeType("image/png") ||
+                            flags != InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION) return false
+                        content.requestPermission()
+                        try {
+                            val image = contentResolver.openInputStream(content.contentUri)?.use {
+                                BitmapFactory.decodeStream(it)
+                            } ?: return false
+                            if (image.width != 400 || image.height != 320) return false
+                            receivedImages++
+                            hint = "Received picture"
+                            return true
+                        } finally {
+                            content.releasePermission()
+                        }
+                    }
+                }
+            }
+        }
         val ime = getSystemService(InputMethodManager::class.java)!!
         val manager = getSystemService(ClipboardManager::class.java)!!
         fun mode(type: Int, flags: Int = EditorInfo.IME_ACTION_NONE) {
@@ -58,6 +86,13 @@ class EditorActivity : Activity() {
         }
         val normal = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
             InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        fun copyImage(sensitive: Boolean) {
+            val image = ClipData.newUri(contentResolver, "Landscape", Picture.uri)
+            image.description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", sensitive)
+            }
+            manager.setPrimaryClip(image)
+        }
         bar("Copy" to { sample(false) }, "Sensitive" to { sample(true) },
             "Paste" to { editor.onTextContextMenuItem(android.R.id.paste); Unit },
             "Clear" to { editor.text.clear() })
@@ -65,6 +100,9 @@ class EditorActivity : Activity() {
             mode(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         }, "Private" to { mode(normal, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) },
             "Number" to { mode(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) })
+        if (images) bar("Copy image" to { copyImage(false) }, "Sensitive image" to { copyImage(true) },
+            "Only text" to { images = false; mode(normal) },
+            "Images" to { images = true; mode(normal) })
         editor.hint = "Write a note"
         editor.inputType = normal
         editor.importantForAutofill = EditText.IMPORTANT_FOR_AUTOFILL_NO

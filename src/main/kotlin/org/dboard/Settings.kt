@@ -188,7 +188,7 @@ class Settings : Activity() {
         button("Keyboard", "Layout, height, theme and haptics") { navigate("appearance") }
         button("Typing", "Language, gestures and corrections") { navigate("typing") }
         button("Personal dictionary", "${app.vocabulary.words.size} saved words") { navigate("words") }
-        button("Clipboard", "Link cleaning and history") { navigate("clipboard") }
+        button("Clipboard", "Image previews, link cleaning and history") { navigate("clipboard") }
         section("DBoard")
         button("About and licences", "Privacy, software and language data") { navigate("about") }
         if (selected) button("Choose keyboard") { ime.showInputMethodPicker() }
@@ -227,6 +227,10 @@ class Settings : Activity() {
             "Clean supported links on the system clipboard, including when history is off.") {
             app.configure(options.copy(clean = it))
         }
+        toggle("Show copied image previews", options.imagePreviews,
+            "Tap a preview to paste a recent image in a compatible app. Images stay out of history.") {
+            app.configure(options.copy(imagePreviews = it))
+        }
         toggle("Clipboard history", options.history, "Keep up to 24 plain-text clips in memory.") {
             app.configure(options.copy(history = it))
         }
@@ -237,7 +241,7 @@ class Settings : Activity() {
             app.history.clear()
             render()
         }
-        note("Android may delay clipboard access. Files, rich text and sensitive entries are skipped.")
+        note("For a screenshot, copy it to the clipboard. DBoard skips sensitive clips and never scans your photos.")
     }
 
     private fun duration(seconds: Int) = when {

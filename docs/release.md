@@ -1,8 +1,9 @@
 # Release licence review
 
 Reviewed on 22 December 2026 for DBoard 0.1.2 at 4e3a0d4 plus the
-notice and release checks in this tree. No confirmed GPL conflict
-was found in the reviewed application. The build is for evaluation.
+notice, release, theme and clipboard changes in this tree. No confirmed
+GPL conflict was found in the reviewed application. The build is for
+evaluation.
 Public source hosting and production signing remain open. This is an
 engineering review with the evidence limits below.
 
@@ -99,6 +100,11 @@ The file names in the first column are local names.
   APK. Do not assume a right to republish a raw text collection.
   Source tests include 32 development traces and one credited
   LibriSpeech extract. Neither ships in the app.
+- **Theme and clipboard** use Android graphics and system fonts.
+  The external screenshots were design references and stay out of
+  the release. The fixture generates its own landscape in Kotlin.
+  Its private provider exists only in the separate fixture application.
+  There are no new runtime dependencies, packaged fonts or permissions.
 - **Model weights** were excluded from the source and APK. The
   [licensing guide](licensing.md) covers each publisher, licence,
   derivative use and research credit. The model licences do not

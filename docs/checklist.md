@@ -12,6 +12,11 @@ inventory](features.md) distinguishes implementation from verification.
   Backspace and Enter geometry without altering touch targets.
 - [x] Apply keyboard colours to the navigation area and choose
   contrasting Android icons for the current theme.
+- [x] Preview a copied image in compatible fields and deliver the
+  original on tap. Verify dismissal and privacy in the Android fixture.
+- [x] Make previews optional and independent of history and cleaning.
+- [ ] Test real screenshot copying and the Signal attachment flow
+  on the user's device. Gallery-only captures require Copy.
 - [ ] Verify navigation bar colour on the user's phone and Android 15.
 
 ## 0.1.2
@@ -249,7 +254,8 @@ not imply hardware validation. Use [installation](installation.md) and
       “Remove tracking parameters from copied links”.
 - [x] Configurable history retention, expiry, deduplication and clearing.
 - [x] Only clean and save eligible plain text, never rich or sensitive clips.
-- [x] Exclude images, files, URIs, intents and unsupported content.
+- [x] Keep images, files, URIs, intents and unsupported content out
+  of text history and link rewriting.
 - [x] Preserve metadata where possible, avoid redundant access and writes.
 - [x] Silent system clipboard replacement available to standard paste.
 - [x] No original tracking IDs in history, logs or temporary storage.
