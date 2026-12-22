@@ -10,6 +10,11 @@ space offers cursor and selection actions. Backspace can delete the
 previous word. Android's standard controls provide settings choices,
 document selection and emoji cells.
 
+Long-click a suggestion in an ordinary field to show actions in the
+strip. The bin and confirmation controls both name the word. Cancel is
+available at both steps. There is no confirmation timeout. Returning
+to typing dismisses the controls without removing anything.
+
 The image suggestion exposes separate Paste image and Dismiss image
 preview buttons. It does not read the image URI or source clip label.
 Suggestion text shrinks to fit the strip and can truncate long words.

@@ -325,6 +325,47 @@ class KeyboardTest {
             throw AssertionError("Swipe result differed, character count=$length", failure)
         }
         tap("Backspace")
-        expect("")
+        expect("Th")
+        tap("The")
+        expect("The")
+        tap("Backspace")
+        expect("Th")
+    }
+
+    @Test fun forgetSuggestionRequiresConfirmation() {
+        val mode = args.getString("forget")
+        assumeTrue("This hides a suggestion on the test profile", mode == "true" || mode == "verify")
+        for (c in "fuc") tap(c.toString())
+        fun ask() {
+            bounds("Fuck")
+            assertTrue(node("Fuck")!!.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            tap("Remove Fuck")
+            bounds("Confirm removal of Fuck")
+        }
+        if (mode == "true") {
+            ask()
+            tap("Cancel")
+            ask()
+            tap("Confirm removal of Fuck")
+            expect("Fuc")
+            tap("Backspace")
+            tap("c")
+        }
+        bounds("Fuc")
+        waitFor("replacement suggestions") { node("Fuchs") != null }
+        assertNull(node("Fuck"))
+        tap("k")
+        tap("Space")
+        expect("Fuck ")
+    }
+
+    @Test fun alternativesReplaceWordAcrossCursor() {
+        main {
+            activity.editor.setText("A teh!")
+            activity.editor.setSelection(3)
+        }
+        bounds("teh")
+        tap("the")
+        expect("A the!")
     }
 }

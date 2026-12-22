@@ -28,7 +28,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     private val suggestions = LinearLayout(context)
     private val labels = mutableListOf<TextView>()
     private var panel: View? = null
-    private var notice: TextView? = null
+    private var notice: View? = null
     private var preview: View? = null
     private val dismiss = Runnable { clearNotice() }
     val colours get() = keys.colours
@@ -99,19 +99,24 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
 
     fun render(session: Typing) {
         keys.case(session.upper, session.locked)
-        val words = session.choices
-        suggestions.visibility = if (words.isEmpty() || preview != null) INVISIBLE else VISIBLE
         labels.forEachIndexed { i, label ->
             val word = session.suggestionAt(i)
             if (label.text != word) label.text = word
             label.isEnabled = word.isNotEmpty()
         }
+        updateStrip()
+    }
+
+    private fun updateStrip() {
+        suggestions.visibility = if (notice == null && preview == null && labels.any { it.text.isNotEmpty() })
+            VISIBLE else INVISIBLE
+        preview?.visibility = if (notice == null) VISIBLE else INVISIBLE
     }
 
     private fun clearPreview() {
         preview?.let { centre.removeView(it) }
         preview = null
-        suggestions.visibility = if (labels.any { it.text.isNotEmpty() }) VISIBLE else INVISIBLE
+        updateStrip()
     }
 
     fun imagePreview(bitmap: Bitmap?, dismiss: () -> Unit, paste: () -> Unit) {
@@ -150,8 +155,41 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         row.addView(SymbolButton(context, Icon.CLOSE, context.getString(R.string.dismiss_image), colours,
             size = 17, click = dismiss), dp(40), -1)
         preview = row
-        suggestions.visibility = INVISIBLE
+        updateStrip()
         centre.addView(row, 1, LayoutParams(dp(176), dp(40), Gravity.CENTER))
+    }
+
+    fun wordActions(word: String, save: (() -> Unit)?, remove: () -> Unit) {
+        clearNotice()
+        val row = LinearLayout(context).apply {
+            setBackgroundColor(colours.board)
+            gravity = Gravity.CENTER
+        }
+        val label = TextView(context).apply {
+            text = word
+            gravity = Gravity.CENTER
+            setTextColor(colours.ink)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+            setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, TypedValue.COMPLEX_UNIT_SP)
+        }
+        fun button(icon: Icon, description: String, action: () -> Unit) {
+            row.addView(SymbolButton(context, icon, description, colours, click = action), dp(44), -1)
+        }
+        row.addView(label, LinearLayout.LayoutParams(0, -1, 1f))
+        val cancel = context.getString(R.string.cancel)
+        if (save != null) button(Icon.ADD, context.getString(R.string.word_save, word)) { clearNotice(); save() }
+        button(Icon.BIN, context.getString(R.string.word_remove, word)) {
+            row.removeViews(1, row.childCount - 1)
+            label.text = context.getString(R.string.word_remove_prompt, word)
+            button(Icon.CHECK, context.getString(R.string.word_remove_confirm, word)) { clearNotice(); remove() }
+            button(Icon.CLOSE, cancel, ::clearNotice)
+        }
+        button(Icon.CLOSE, cancel, ::clearNotice)
+        centre.addView(row, -1, -1)
+        notice = row
+        updateStrip()
     }
 
     fun message(text: String, action: (() -> Unit)? = null) {
@@ -165,13 +203,16 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         item.setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_SP)
         centre.addView(item, -1, -1)
         notice = item
+        updateStrip()
         postDelayed(dismiss, if (action == null) 2600 else 5400)
     }
 
     fun clearNotice() {
+        val item = notice ?: return
         removeCallbacks(dismiss)
-        notice?.let { centre.removeView(it) }
+        centre.removeView(item)
         notice = null
+        updateStrip()
     }
 
     fun endSession() {
@@ -184,6 +225,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     }
 
     fun show(view: View) {
+        clearNotice()
         closePanel()
         keys.cancelTouch()
         panel = view

@@ -205,10 +205,12 @@ class Settings : Activity() {
         toggle("Next-word suggestions", options.predict) { app.configure(options.copy(predict = it)) }
         toggle("Automatic capitalisation", options.capitalise) { app.configure(options.copy(capitalise = it)) }
         toggle("Double-space full stop", options.fullStop) { app.configure(options.copy(fullStop = it)) }
-        toggle("Learn new words", options.learn, "Save unfamiliar words used repeatedly on this device.") {
+        toggle("Learn from typing", options.learn, "Learn names and word choices on this device. " +
+            "Saved words stay available when off. Clear learning in Personal dictionary.") {
             app.configure(options.copy(learn = it))
         }
-        note("Hold a suggested word to save or remove it. Backspace undoes the last automatic correction.")
+        note("Hold a suggestion to save it or tap the bin and confirm removal. " +
+            "Backspace edits swiped words one character at a time and undoes automatic corrections.")
         section("Emoji")
         toggle("Remember recent emoji", options.recentEmoji,
             "Keep up to 24 emoji on this device. Turning this off clears the list.") {
@@ -437,7 +439,9 @@ class Settings : Activity() {
             }
         }
         confirmButton("Clear words and learning", "${vocabulary.words.size} of ${Vocabulary.MAX_WORDS} words",
-            "Delete all saved words and local learning?", "Clear") { vocabulary.clear() }
+            "Delete saved words and learning, including the list of hidden suggestions?", "Clear") {
+            vocabulary.clear()
+        }
         section("Saved words")
         val sorted = vocabulary.words.sortedBy { it.lowercase() }
         if (sorted.isEmpty()) note("Hold a suggestion while typing to save a word.")
@@ -446,7 +450,7 @@ class Settings : Activity() {
         fun more() {
             showMore?.let { (it.parent as? ViewGroup)?.removeView(it) }
             for (word in sorted.subList(next, minOf(next + 50, sorted.size))) {
-                confirmButton(word, warning = "Remove “$word” from your dictionary?", actionLabel = "Remove") {
+                confirmButton(word, warning = "Remove “$word” and hide it from suggestions?", actionLabel = "Remove") {
                     vocabulary.remove(word)
                 }
                 next++

@@ -245,6 +245,7 @@ class Board : InputMethodService(), BoardActions {
         start = newSelStart
         end = newSelEnd
         if (typing?.selectionChanged(newSelStart, newSelEnd) == true) {
+            keyboard?.clearNotice()
             order.clear()
             language.cancelSwipe()
             if (voice.active) closePanel()
@@ -307,16 +308,24 @@ class Board : InputMethodService(), BoardActions {
     }
 
     override fun alternate(text: String) {
+        keyboard?.clearNotice()
         clips.dismissImage()
         order.tap { typing?.type(text, SystemClock.uptimeMillis()) }
     }
     override fun caps() = order.tap { typing?.caps() }
     override fun choose(word: String) = order.tap { typing?.choose(word) }
-    override fun move(steps: Int, selecting: Boolean) = order.tap { typing?.move(steps, selecting) }
-    override fun delete(count: Int) = order.tap { typing?.deleteWords(count) }
+    override fun move(steps: Int, selecting: Boolean) {
+        keyboard?.clearNotice()
+        order.tap { typing?.move(steps, selecting) }
+    }
+    override fun delete(count: Int) {
+        keyboard?.clearNotice()
+        order.tap { typing?.deleteWords(count) }
+    }
 
     override fun gesture(path: Gesture) {
         val view = keyboard ?: return
+        view.clearNotice()
         clips.dismissImage()
         if (Pack.SWIPE !in app.installed) {
             view.message("Set up swipe typing") { open("models") }
@@ -347,14 +356,19 @@ class Board : InputMethodService(), BoardActions {
         if (!field.personal || !app.ready) return
         val view = keyboard ?: return
         val vocabulary = app.vocabulary
-        if (vocabulary.contains(word)) {
-            view.message("Remove from dictionary") {
-                vocabulary.remove(word)
+        val session = typing ?: return
+        val save: (() -> Unit)? = if (vocabulary.contains(word) || !Vocabulary.valid(word)) null else ({
+            if (typing === session) {
+                if (vocabulary.add(word)) view.message("Saved to dictionary")
+                else view.message("Personal dictionary full")
+            }
+        })
+        view.wordActions(word, save) {
+            if (typing === session) {
+                session.forget(word)
                 view.message("Word removed")
             }
-        } else if (vocabulary.add(word)) {
-            view.message("Saved to dictionary")
-        } else view.message("Use an English word of up to 32 letters")
+        }
     }
 
     override fun settings() = open("home")

@@ -31,8 +31,10 @@ that a missing letter has a unique interpretation. See the synthetic
 Tap a suggestion to accept it. Space and common punctuation can apply
 a ready, high-confidence correction. Backspace immediately afterwards
 restores the typed text and remembers that rejection in this process.
-A held suggestion can save the spelling. Turn off Auto-correction in
-Typing to require explicit acceptance. Private mode avoids personal
+Place the cursor on a word to see alternatives. Choosing one replaces
+the whole word, including letters after the cursor. Hold a suggestion
+to [save or remove it](personalisation.md). Turn off Auto-correction
+in Typing to require explicit acceptance. Private mode avoids personal
 data. Passwords, URL, email and no-suggestions fields skip the ranker.
 See Typing.kt and TypingTest.kt for editor behaviour.
 

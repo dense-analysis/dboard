@@ -76,6 +76,13 @@ fun Canvas.icon(glyph: Icon, pen: Paint, path: Path, x: Float, y: Float, size: F
             if (glyph == Icon.LOCK) line(8, 22, 16, 22)
             if (solid) pen.style = Paint.Style.FILL_AND_STROKE
         }
+        Icon.BIN -> {
+            round(6, 6, 18, 21)
+            line(4, 6, 20, 6)
+            line(9, 3, 15, 3)
+            line(10, 10, 10, 17)
+            line(14, 10, 14, 17)
+        }
         Icon.DELETE -> {
             path.moveTo(2f, 12f); path.lineTo(8f, 5f); path.lineTo(20f, 5f)
             path.quadTo(22f, 5f, 22f, 7f); path.lineTo(22f, 17f)

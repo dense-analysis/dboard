@@ -76,6 +76,34 @@ class KeyboardViewTest {
     private val Tile.centreX get() = (left + right) / 2f
     private val Tile.centreY get() = (top + bottom) / 2f
 
+    @Test fun wordActionsKeepConfirmationAndCancelReachable() = onMain {
+        val view = Keyboard(screen(320, 480, 160, 1.5f), Actions())
+        view.configure(Field(), options)
+        val word = "A".repeat(32)
+        var saved = 0
+        var removed = 0
+        fun click(description: String) {
+            view.arrange()
+            val items = ArrayList<View>()
+            view.findViewsWithText(items, description, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            val item = items.single { it.contentDescription == description }
+            assertTrue(item.width >= view.dp(40))
+            assertTrue(item.performClick())
+        }
+        view.wordActions(word, { saved++ }) { removed++ }
+        click("Save $word")
+        assertEquals(1, saved)
+        view.wordActions(word, null) { removed++ }
+        click("Remove $word")
+        click("Cancel")
+        assertEquals(0, removed)
+        view.wordActions(word, null) { removed++ }
+        click("Remove $word")
+        assertEquals(0, removed)
+        click("Confirm removal of $word")
+        assertEquals(1, removed)
+    }
+
     @Test fun keyboardThemeFollowsSystemAndCanBeOverridden() = onMain {
         val app = runner.targetContext
         for (night in listOf(false, true)) {

@@ -8,7 +8,10 @@ import android.view.ViewGroup
 import android.widget.RadioButton
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
+import org.dboard.language.WordPreferences
+import org.dboard.language.WordPreferences.Signal
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.util.concurrent.FutureTask
 
@@ -118,5 +121,45 @@ class SettingsViewTest {
         tap("Cancel")
         assertNull(find("Clear"))
         assertEquals(before, app.vocabulary.words)
+    }
+
+    /** Run seed and verify as separate instrumentation processes on an empty profile. */
+    @Test fun learningAcrossRestarts() {
+        val mode = InstrumentationRegistry.getArguments().getString("learning")
+        assumeTrue(mode == "seed" || mode == "verify")
+        withSettings("typing", "Learn from typing") {
+            assertTrue(app.options.learn)
+            val vocabulary = app.vocabulary
+            val memory = vocabulary.preferences
+            assertTrue(vocabulary.words.isEmpty())
+            if (mode == "seed") {
+                assertEquals("", memory.snapshot().encode())
+                vocabulary.remove("Discarded")
+                repeat(2) { vocabulary.observe("Swanland") }
+                memory.record(memory.context("arrive in"), "Swanland", Signal.CORRECTED)
+            } else {
+                assertTrue(memory.excludes("discarded"))
+                assertEquals(listOf("Swanland"), memory.rank(memory.context("arrive in"), emptyList(), ""))
+                vocabulary.observe("Swanland")
+                assertEquals(listOf("Swanland"), vocabulary.words)
+                tap("Learn from typing")
+                assertFalse(app.options.learn)
+                assertTrue(vocabulary.contains("Swanland"))
+                tap("Learn from typing")
+                assertTrue(app.options.learn)
+                vocabulary.remove("Swanland")
+            }
+        }
+        val disk = app.getSharedPreferences("board", android.content.Context.MODE_PRIVATE)
+        val deadline = SystemClock.elapsedRealtime() + 20_000
+        while (true) {
+            val restored = WordPreferences.load(disk.getString("successors", null))
+            val ranked = restored.rank(restored.context("arrive in"), emptyList(), "")
+            if (mode == "seed" && ranked == listOf("Swanland")) break
+            if (mode == "verify" && restored.excludes("Swanland") && ranked.isEmpty() &&
+                disk.getStringSet("words", null)?.isEmpty() == true && disk.getBoolean("learn", false)) break
+            assertTrue("Learning did not reach storage", SystemClock.elapsedRealtime() < deadline)
+            SystemClock.sleep(100)
+        }
     }
 }
