@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while (false)
@@ -14,7 +15,7 @@ static std::string asset(const std::string& name) {
 
 int main() {
     dboard::Language small;
-    small.dictionary.load(" word=car,f=140\n word=cat,f=110\n word=cap,f=40,flags=offensive\n");
+    small.dictionary.load(" word=car,f=140\n word=cat,f=110\n word=cap,f=0\n");
     CHECK(small.suggest("ca", "", "", {}).choices.front() == "car");
     auto inContext = small.suggest("ca", "", "", {}, false, {"cap", "CAT", "cat", "missing9"});
     CHECK(inContext.choices.front() == "cat");
@@ -24,8 +25,12 @@ int main() {
     CHECK(small.suggest("ca", "", "", {}).choices.front() == "car");
     dboard::Lexicon forms;
     forms.load(" word=shell,f=124\n word=she'll,f=100\n word=shells,f=88\n word=shelter,f=96\n"
+               " word=muted,f=0,originalFreq=0,possibly_offensive=true\n"
+               " word=hidden,f=0,flags=offensive,originalFreq=96\n"
                " word=filtered,f=15,flags=offensive,originalFreq=15\n");
-    CHECK(!forms.find("filtered") && forms.excluded("filtered"));
+    CHECK(forms.find("filtered") && !forms.excluded("filtered"));
+    CHECK(forms.form(forms.match("muted")).frequency == 75);
+    CHECK(forms.form(forms.match("hidden")).frequency == 96);
     const auto stem = forms.find("shel");
     CHECK(forms.node(stem).count == 3);
     CHECK(forms.match("shell") && forms.match("she'll") && forms.match("shelter"));
@@ -37,7 +42,33 @@ int main() {
     for (const std::string dialect : {"GB", "US"}) {
         dboard::Language engine;
         auto& dict = engine.dictionary;
-        dict.load(asset("en_" + dialect + "_wordlist.combined"));
+        const auto combined = asset("en_" + dialect + "_wordlist.combined");
+        dict.load(combined);
+        std::istringstream rows(combined);
+        size_t flagged = 0;
+        for (std::string row; std::getline(rows, row);) {
+            if (row.rfind(" word=", 0) || (row.find("possibly_offensive=true") == std::string::npos &&
+                row.find("flags=offensive") == std::string::npos && row.find(":offensive") == std::string::npos))
+                continue;
+            const auto word = dboard::lower(row.substr(6, row.find(",f=") - 6));
+            CHECK(dict.match(word) && !dict.excluded(word));
+            // The decoder sees packed terminal nodes, not the full list
+            // of tap spellings on a path. Check both entry points.
+            const auto path = dboard::letters(word);
+            const auto parent = dict.find(path.substr(0, path.size() - 1));
+            auto* trie = dict.api();
+            bool reachable = false;
+            for (int i = 0; i < trie->get_child_count(parent); ++i) {
+                const auto child = trie->get_child(parent, i);
+                if (trie->is_word(child) && dboard::lower(trie->get_word(child)) == word) {
+                    reachable = true;
+                    break;
+                }
+            }
+            CHECK(reachable);
+            ++flagged;
+        }
+        CHECK(flagged > 1000);
         engine.loadContext(asset("context.tsv"));
         CHECK(dict.size() > 200000);
         CHECK(dict.match("Kotlin") && dict.match("GitHub") && dict.match("JSON"));
@@ -74,6 +105,13 @@ int main() {
         CHECK(correct("dont") == "don't");
         CHECK(correct("thankyou") == "thank you");
         CHECK(correct("i") == "I");
+        CHECK(correct("fukc") == "fuck");
+        CHECK(correct("fucknig") == "fucking");
+        CHECK(engine.suggest("shti", "", "", {}).choices.front() == "shit");
+        for (const std::string word : {"fuck", "shit", "fucking"}) {
+            CHECK(correct(word).empty());
+            CHECK(dict.api()->get_word(dict.find(word)) == word);
+        }
         for (auto word : {"cant", "lets", "it's", "centre", "center", "thud", "HeLo", "WiFi", "JK", "é"}) {
             CHECK(correct(word).empty());
         }

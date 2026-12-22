@@ -114,12 +114,21 @@ void Lexicon::load(std::string_view combined, bool alternatives) {
         int frequency = 0;
         auto parsed = std::from_chars(row.data() + sep + 3, row.data() + row.size(), frequency);
         if (parsed.ec != std::errc{}) continue;
+        // Some source entries have their frequency zeroed for content.
+        // Recover the corpus weight or use the ordinary correction threshold.
+        if (frequency == 0 && (row.find("possibly_offensive=true") != std::string_view::npos ||
+                               row.find("flags=offensive") != std::string_view::npos ||
+                               row.find(":offensive") != std::string_view::npos)) {
+            constexpr std::string_view marker = ",originalFreq=";
+            const auto pos = row.find(marker);
+            if (pos != std::string_view::npos)
+                std::from_chars(row.data() + pos + marker.size(), row.data() + row.size(), frequency);
+            if (frequency <= 0) frequency = 75;
+        }
         const auto word = row.substr(0, sep);
         if (row.find("not_a_word=true") != std::string_view::npos) {
             key = lower(word);
-        } else if (frequency <= 0 || row.find("possibly_offensive=true") != std::string_view::npos ||
-                   row.find("flags=offensive") != std::string_view::npos ||
-                   row.find(":offensive") != std::string_view::npos) {
+        } else if (frequency <= 0) {
             excluded_.insert(lower(word));
         } else {
             add(word, frequency);
@@ -187,7 +196,8 @@ void Lexicon::clear() {
 }
 
 bool Lexicon::excluded(std::string_view word) const {
-    return excluded_.count(std::string(word)) != 0;
+    // An excluded case variant must not veto an available spelling.
+    return excluded_.count(std::string(word)) != 0 && !match(word);
 }
 
 std::string Lexicon::shortcut(const std::string& typed) const {

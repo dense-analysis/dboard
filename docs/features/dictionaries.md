@@ -18,7 +18,8 @@ English index. Unknown names can be [added](personalisation.md).
 - AOSP LatinIME GB and US version 54 lists provide frequencies, exclusions
   and corrections. Lower-priority dialect entries lose 30 units, with
   a floor of 5 and a ceiling of 68. The normal autocorrection threshold
-  is 75. Explicit exclusions including offensive flags are filtered.
+  is 75. Offensive labels never exclude words. When the source zeroes
+  a flagged frequency, use its original value or 75 if unavailable.
 - CSpell software terms, tool names, company names and people names
   contribute 29,609 entries. This includes GitHub, JSON and Kotlin.
   Use at least five letters for people and companies, four for technical
@@ -32,8 +33,8 @@ English index. Unknown names can be [added](personalisation.md).
 
 Supplementary lists cannot overwrite a protected spelling, shortcut
 or existing path. They can help recognise swipes, protect exact
-spellings and supply alternatives. The result has 217,074 British and
-219,599 American indexed forms. See [measurements](../benchmarks.md)
+spellings and supply alternatives. The result has 218,378 British and
+220,900 American indexed forms. See [measurements](../benchmarks.md)
 for the trade-off in speed, corrections and vocabulary coverage.
 
 ## Regeneration

@@ -465,6 +465,44 @@ repeated-letter words. OOV error among 282 words stayed at 93.97% clean
 and 94.33% with jitter. Added noise is synthetic. The recorded sample
 does not establish a clean accuracy gain or an advantage on real phones.
 
+### Including flagged dictionary entries
+
+On 22 December 2026, compared b63a408 to the revised English dictionary
+loader on the same Linux host. Replayed the full test split with the
+GB dictionary, reference history, full FP32 pack and adaptive smoothing.
+Both runs processed all 49,970 gestures. These native tests exclude the
+keyboard UI and personal ranking.
+
+    replay=build/host/swipe_bench
+    "$replay" "$DICT" "$MODEL_DIR" test.jsonl 0 100 full 0.65 --android \
+        --adaptive --smooth=27
+
+| Dictionary | Top 1 | Top 4 | Outside dictionary |
+| --- | ---: | ---: | ---: |
+| Previous | 92.03% | 95.68% | 1,365 |
+| Revised | 92.08% | 95.74% | 1,329 |
+
+The native test checks both the tap index and swipe terminals for
+all 1,304 flagged GB entries and 1,301 US entries. This establishes
+eligibility. Gesture shape and context still affect rank.
+
+For each dictionary, kept the test gestures whose normalised target
+matched a flagged entry, ignoring case. Set each word_idx to zero to
+remove preceding context and replayed with the same options. The sets
+overlap. Each revised dictionary recognised every target as a known word.
+
+| List | Gestures | Previous top 1 | Revised top 1 | Revised top 4 |
+| --- | ---: | ---: | ---: | ---: |
+| GB | 36 | 0 | 31 | 35 |
+| US | 56 | 23 | 50 | 54 |
+
+Ran tap_bench on held-out.tsv with each dictionary. Across the 11,458
+synthetic omissions, repeats, swaps, adjacent keys, boundary offsets
+and missing spaces, correct automatic changes went from 7,575 to 7,583
+for GB and 7,497 to 7,505 for US. Wrong changes went from 107 to 103
+and 99 to 96 respectively. Each configuration changed two of the
+2,000 unaltered controls incorrectly.
+
 ## Recorded taps
 
 Use Keith Vertanen and Per Ola Kristensson's [IUI 2023 corpus][iui].
@@ -510,6 +548,23 @@ Conditions include deliberately difficult entry on tiny keyboards.
 For vt_exp3/normal the final variant gave 679 of 769 (88.30%). For
 vt_exp3/tiny it gave 547 of 1,296 (42.21%). Interpret the combined
 figure only as a comparison on this sample.
+
+On 22 December 2026, repeated the offset runs on test_word for b63a408
+and the revised dictionary. Of 45,757 targets across 7,757 sentences,
+25,403 matched the raw taps. Six unaligned and six unlabelled sentences
+were omitted. Out-of-dictionary targets fell from 115 to 76. Correct
+counts the final word after any automatic replacement.
+
+| Variant | Correct | First suggestion | Visible | Wrong |
+| --- | ---: | ---: | ---: | ---: |
+| Previous counts | 37,369 | 18,468 | 42,646 | 478 |
+| Revised counts | 37,364 | 18,462 | 42,651 | 478 |
+| Previous neural | 37,527 | 18,720 | 42,735 | 460 |
+| Revised neural | 37,523 | 18,719 | 42,741 | 460 |
+
+With neural context, final accuracy fell from 82.014% to 82.005%.
+Each neural run changed four correct inputs incorrectly. Each
+counts-only run changed three. These comparisons use no learned profile.
 
 [iui]: https://doi.org/10.1145/3581754.3584174
 [taps]: https://zenodo.org/records/24225302
