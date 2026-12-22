@@ -22,6 +22,29 @@ Release builds require standard Android certificate trust. There is
 no build flag for model setup. See [privacy](privacy.md) and
 [testing](testing.md) before installing.
 
+## Release inputs
+
+Gradle checks [runtime artifacts](../gradle/runtime.sha256) and every
+[packaged asset](../gradle/assets.sha256) in debug and release. It also
+compares the GPL and Apache licence files with the repository copies.
+Check new inputs against the [component register][reg] and update the
+notices first. On Linux regenerate the asset list only after review.
+
+    (
+        cd src/main/assets
+        find . -type f -printf '%P\0' | LC_ALL=C sort -z |
+            xargs -0 sha256sum
+    ) > gradle/assets.sha256
+    git diff -- gradle/assets.sha256
+    ./gradlew assembleDebug assembleRelease
+
+Gradle's --offline flag covers Gradle resolution. A new CMake build
+still fetches two hash-checked source archives. The [release guide][rel]
+lists their sources and the other third-party code to make available.
+
+[reg]: technical/dependency-licences.md
+[rel]: release.md
+
 ## Native language tests
 
 On Linux install CMake, Ninja, a C++17 compiler and zlib development

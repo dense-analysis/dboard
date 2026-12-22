@@ -1,3 +1,4 @@
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -83,17 +84,34 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
-fun File.sha256(): String {
+fun InputStream.sha256(): String {
     val digest = MessageDigest.getInstance("SHA-256")
-    inputStream().buffered().use { source ->
-        val buffer = ByteArray(65536)
-        while (true) {
-            val size = source.read(buffer)
-            if (size < 0) break
-            digest.update(buffer, 0, size)
-        }
+    val buffer = ByteArray(65536)
+    while (true) {
+        val size = read(buffer)
+        if (size < 0) break
+        digest.update(buffer, 0, size)
     }
     return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+fun File.sha256() = inputStream().use { it.sha256() }
+
+fun checkAssets(archive: ZipFile, inventory: File, gpl: File, apache: File) {
+    val expected = inventory.readLines().associate { line ->
+        line.substringAfter("  ") to line.substringBefore("  ")
+    }
+    check(expected["licenses/GPL-3.0.txt"] == gpl.sha256()) { "App GPL must match LICENSE" }
+    check(expected["licenses/Apache-2.0.txt"] == apache.sha256()) { "App Apache licence mismatch" }
+    val entries = archive.entries().asSequence().filter { !it.isDirectory && it.name.startsWith("assets/") }
+    val seen = mutableSetOf<String>()
+    for (entry in entries) {
+        val name = entry.name.removePrefix("assets/")
+        check(seen.add(name) && expected[name] == archive.getInputStream(entry).use { it.sha256() }) {
+            "Unreviewed, changed or duplicate asset: $name. Review provenance and licence."
+        }
+    }
+    check(seen == expected.keys) { "Missing APK assets: ${expected.keys - seen}" }
 }
 
 fun checkManifest(file: File, release: Boolean) {
@@ -162,12 +180,14 @@ androidComponents.onVariants { variant ->
         dependsOn(privacyCheck)
     }
     val apks = variant.artifacts.get(SingleArtifact.APK)
-    val dictionaries = layout.projectDirectory.dir("src/main/assets/dictionaries")
+    val assetInventory = file("gradle/assets.sha256")
+    val gpl = file("LICENSE")
+    val apache = file("LICENSE-Apache-2.0")
     val sdk = androidComponents.sdkComponents.sdkDirectory
     val audit = tasks.register("audit${name}Apk") {
         inputs.property("permissions", expectedPermissions)
         inputs.dir(apks)
-        inputs.dir(dictionaries)
+        inputs.files(assetInventory, gpl, apache)
         doLast {
             val tools = sdk.get().asFile.resolve("build-tools/35.0.0")
             val packages = apks.get().asFile.walk().filter { it.extension == "apk" }.toList()
@@ -199,12 +219,7 @@ androidComponents.onVariants { variant ->
                     for (path in allowed) {
                         archive.getInputStream(archive.getEntry(path)).use { checkLoadAlignment(it.readBytes(), path) }
                     }
-                    for (file in dictionaries.asFile.listFiles().orEmpty()) {
-                        val entry = checkNotNull(archive.getEntry("assets/dictionaries/${file.name}"))
-                        check(archive.getInputStream(entry).use { it.readBytes() }.contentEquals(file.readBytes())) {
-                            "Dictionary changed during packaging"
-                        }
-                    }
+                    checkAssets(archive, assetInventory, gpl, apache)
                 }
             }
         }

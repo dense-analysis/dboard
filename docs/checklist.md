@@ -113,11 +113,16 @@ not imply hardware validation. Use [installation](installation.md) and
 - [x] Review Outspoke, Parakeetype, whisper.cpp, ONNX Runtime, Silero.
 - [x] Compare ClearURLs Addon and Rules and alternatives.
 - [x] Investigate compatible alternatives for unsuitable dependencies.
-- [x] Audit versions, provenance and obligations for every shipped component.
+- [x] Review versions, provenance and obligations for the release graph.
+  See the [licence review](release.md) for the limits of binary analysis.
+- [x] Confirm the packaged assets and test altered and missing notices.
+- [x] Check the upstream source archive hashes and data regeneration.
 - [x] Cover code, runtimes, data, artwork, dictionaries and cleaning rules.
 - [x] Cover benchmark data and each separately installed model.
-- [x] Preserve copyright notices, attribution, licences and source access.
-- [x] Ship GPLv3 application source with no required proprietary runtime.
+- [x] Preserve copyright notices, attribution and terms in About.
+- [x] Prepare GPLv3 app source with no required proprietary runtime.
+- [ ] Verify public access to matching sources and patches with the APK.
+- [ ] Confirm the final public signing key and distribution terms.
 
 ## Privacy and exclusions
 

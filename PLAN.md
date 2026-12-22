@@ -1,5 +1,19 @@
 # DBoard implementation plan
 
+## Licence review for 0.1.2
+
+- [x] Inventory the release dependencies and upstream data. Reproduce
+  the English dictionaries, predictions and gesture fixture.
+- [x] Supplement notices and add model terms. Check both navigation
+  paths on Android 11 and exercise the asset audit with invalid APKs.
+- [x] Verify source archive hashes and record the release obligations
+  and limits in the [review](docs/release.md).
+- [ ] Sign with the publisher's key for public distribution. Provide
+  the exact corresponding source next to the APK and test public access.
+  The local review APK uses a development key.
+- [ ] For proof of every static link input, obtain supplier link maps
+  or build the AARs from reviewed sources. See the review for scope.
+
 ## Settings and background transfers
 
 - [x] Default to Dark with Light and Follow system available under

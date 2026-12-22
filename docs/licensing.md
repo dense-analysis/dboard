@@ -13,6 +13,8 @@ warranty statement and component terms. Under **Local models**, open a
 model and tap **Read model terms** before or after installation.
 Android's permission prompt is separate from licence terms.
 
+Follow the [release checklist](release.md) before distributing an APK.
+
 ## Application and dependencies
 
 The GPLv3 standalone swipe library and its public trie interface come

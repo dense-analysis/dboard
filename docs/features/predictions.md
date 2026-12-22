@@ -14,6 +14,8 @@ SHA-256
 `5f618742ccf2485934b2f56573d6b4f61bc7a6ccc6e87e0c12ddb6a47f554cfa`.
 The [swipe training split][sw] supplies extra sentence prompts.
 Use revision d71bf5fd7f45b3e7c2ed2d76a21b0dbd3b4ba566.
+The uncompressed train.jsonl SHA-256 is
+`6e12f113459857e08f235ad7007af5519e6b3f01e0fdaaff39b988827e588365`.
 No gesture coordinates or session identifiers are needed by the model.
 The exported Tatoeba file is updated periodically. Archive the matching
 input if exact regeneration is needed. The trained file is included

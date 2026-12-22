@@ -15,6 +15,16 @@ Parakeet Ultra in [light](images/parakeet.png) and
     runner=androidx.test.runner.AndroidJUnitRunner
     adb shell am instrument -w -e class "$tests" org.dboard.test/$runner
 
+Debug and release assembly and lintDebug passed. Lint reported seven
+warnings. In a temporary checkout, auditReleaseApk rejected three
+separate changes to a built APK. The tests replaced licenses/WebRTC.txt,
+removed it and added an unexpected asset. Both unmodified variants
+passed with all 35 assets. See [release review](release.md).
+
+Regenerating the two English dictionaries, context table and gesture
+test input produced byte-identical files. The 48 upstream archives in
+the [index](technical/source-archives.tsv) passed SHA-256 verification.
+
 ## Single APK in 0.1.2
 
 Debug and release include the same downloader. On 21 December 2026

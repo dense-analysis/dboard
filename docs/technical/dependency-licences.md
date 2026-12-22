@@ -1,6 +1,6 @@
 # Component and data register
 
-This inventory covers application 0.1.0. [Notices][notices] are
+This inventory covers DBoard 0.1.2. [Notices][notices] are
 shipped in assets/licenses and displayed in About and licences.
 [Distribution guidance](../licensing.md) and the [build](../building.md)
 describe how to provide the source and build the application.
@@ -26,8 +26,10 @@ Both debug and release builds reject changes until they are reviewed.
   The only vendored header is unmodified include/swipe_decoder/itrie.h.
   Inference sources and JNI match the e8ade0e0 Linux checkout used
   for benchmarking. The tag includes build and publishing changes.
-  The library embeds its GPL project scoring defaults. The additional
-  model-specific scoring file downloads with the external model.
+  CMake embeds the library's models/scoring.json in engine.cpp.
+  This is supplied in the GPL source tree. It shares numeric values
+  with the separately licensed scoring file, but lacks the extra
+  chosen_planarian entries. See [release review](../release.md).
 
 ## Native dependencies
 
@@ -42,11 +44,51 @@ their SHA-256 digests in [audio.cmake][audio].
   WebRTC C and C++ VAD and signal processing code, BSD-3-Clause.
   WebRTC.txt contains both notices. There is no Python runtime.
 
-The Android NDK r28c compiles DBoard, with static C++ support. The
-swipe package uses r30 for its shared runtime. See Android-NDK.txt,
-Android-toolchain.txt, Swipe-NDK.txt and Swipe-toolchain.txt for the
-LLVM, libc++, compiler runtime and header licences and notices.
-Android supplies libc, libm, libdl, liblog and zlib as system libraries.
+The Android NDK r28c compiles DBoard with static C++ support. The
+swipe library uses r30. Both packaged shared C++ runtimes match the
+r30 binaries after stripping. The runtime ELF note alone reports r28.
+Microsoft's libraries identify NDK r28 build 13004108. The notices
+in Android-NDK.txt and Android-toolchain.txt cover r28c. The extra
+r28 BSD notice is in ONNX-Android.txt. Swipe-NDK.txt and
+Swipe-toolchain.txt cover r30. LLVM and libc++ include Apache 2.0
+with LLVM exceptions. A toolchain-wide notice includes host tools too.
+Android supplies libc, libm, libdl, libandroid, liblog and zlib.
+
+### ONNX Runtime Android build
+
+Both ABIs report build da9b5e364c, matching [v1.28.0][ort] at
+da9b5e364c465de65c49d91e696cd6485270757f. DBoard uses CPU inference.
+The full AAR includes NNAPI, XNNPACK and WebGPU provider code. Read
+the pinned tools/ci_build/github/android/default_full_aar_build_settings.json
+together with cmake/deps.txt and cmake/external. See the
+[archive index](source-archives.tsv) for actual download URLs and
+SHA-256 digests. The ort- and dawn- prefixes distinguish these inputs
+from the differently versioned ExecuTorch copies.
+
+- Eigen 1d8b82b0 uses [MPL 2.0][mpl] with file-specific notices.
+  The build defines EIGEN_MPL2_ONLY. Provide the source plus both
+  patches named in cmake/external/eigen.cmake. The Android supplement
+  gives recipients direct source locations and additional notices.
+- ONNX v1.22.0, FlatBuffers v23.5.26, Abseil 20250814.0 and DLPack
+  use Apache 2.0. ONNX's own NOTICE also credits wheel build inputs.
+  Protobuf v21.12 and RE2 2024-07-02 use BSD-3-Clause. MP11 from
+  Boost 1.82 uses BSL-1.0. GSL 4.2.1, SafeInt 3.0.28, date 3.0.1
+  and JSON 3.11.3 use MIT. Retain date.h's individual credits.
+- XNNPACK 3cf85e70, FP16, FXdiv, cpuinfo and pthreadpool have identical
+  top-level licence texts to the swipe versions. PSIMD uses MIT.
+  Microsoft's Arm recipe selects KleidiAI 1.20.0, Apache 2.0 kernels.
+- Dawn ec7b457e and Tint use BSD-3-Clause. Preserve the DEPS pins,
+  ONNX Runtime patches and Khronos and WebGPU header notices. The
+  archive list includes secondary build inputs, including glslang
+  with its own multi-part licence and SPIRV-Tools under Apache 2.0.
+  It does not imply every file in them is linked.
+
+Microsoft's cross-platform inventory includes Intel MKL and JSON_checker
+terms with restrictions. Neither appears in the Android build settings
+or as an ELF dependency. A search for libmkl, mkl_ prefixes, Intel(R) MKL
+and JSON_checker found no matches in either packaged libonnxruntime.so.
+These checks cannot prove the absence of every statically linked object.
+Keep the notices intact. Recheck the link inputs on upgrades.
 
 ### Gesture library build closure
 
@@ -123,7 +165,8 @@ are described in the [licensing guide](../licensing.md).
   honorable_sturgeon, decoder magic_macaw and chosen_planarian LM.
 - [NVIDIA Parakeet][nvidia] TDT 0.6B v3 via istupakov,
   676e7dfc730a954fba4463b3c03611ab513fa273, CC BY 4.0.
-- Parakeet Ultra via Olicorne,
+- [Moondream] post-trained NVIDIA's model to make Parakeet Ultra.
+  Olicorne converted and quantised it at
   1024c48eabd5238be40858ec784ddd2c67ab0a5a, CC BY 4.0.
   Both packages use the INT8 encoder and joint decoder, nemo128
   preprocessor and matching vocabulary.
@@ -163,6 +206,8 @@ are described in the [licensing guide](../licensing.md).
   (LGPL-2.1-or-later) and libsamplerate (BSD-2-Clause). No host
   libraries ship in the Android app.
 
+[mpl]: https://www.mozilla.org/en-US/MPL/2.0/
+[Moondream]: https://huggingface.co/moondream/parakeet-ultra
 [build]: ../building.md
 [notices]: ../../src/main/assets/licenses/
 [sums]: ../../gradle/runtime.sha256
