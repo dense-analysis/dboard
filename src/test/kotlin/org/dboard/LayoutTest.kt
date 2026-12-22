@@ -42,6 +42,28 @@ class LayoutTest {
         }
     }
 
+    @Test fun punctuationAndCurrencyMenus() {
+        fun menu(page: Page, label: String, language: English) =
+            Keys.rows(page, Field(), Options(language = language)).flatMap { it.keys }.single { it.label == label }
+
+        for (language in English.entries) {
+            for (page in listOf(Page.ABC, Page.SYMBOLS, Page.MORE)) {
+                val stop = menu(page, ".", language)
+                assertTrue(stop.twoRows)
+                assertEquals(",?!:;…@#/>".toSet(), stop.alternatives.toSet())
+                assertEquals(if (page == Page.ABC) ",?" else ">?", stop.alternatives.takeLast(2))
+            }
+            val pound = menu(if (language == English.GB) Page.SYMBOLS else Page.MORE, "£", language)
+            assertTrue(pound.twoRows)
+            assertEquals("€¥₹₩¢$".toSet(), pound.alternatives.toSet())
+            assertTrue(pound.alternatives.endsWith("€$"))
+        }
+        val pad = Keys.rows(Page.KEYPAD, Field(Kind.NUMBER, decimal = true), Options())
+        val decimal = pad.flatMap { it.keys }.single { it.label == "." }
+        assertFalse(decimal.twoRows)
+        assertEquals(",", decimal.alternatives)
+    }
+
     @Test fun emojiGroupsVariantsAndMissingGlyphs() {
         val data = File("src/main/assets/emoji-test.txt")
         val all = readEmoji(data.inputStream()) { true }

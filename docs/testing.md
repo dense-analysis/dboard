@@ -1,5 +1,23 @@
 # Testing
 
+## Full stop and pound menus
+
+The debug build, APK audit and 114 JVM tests passed. Four opt-in
+download and speech tests skipped. Debug lint reported four warnings
+outside the changed files and no errors. LayoutTest covers UK and US
+menus, the symbol pages and the decimal keypad.
+
+A temporary JVM harness checked that each drawn cell selected its label
+at the centre, across 98,496 menu placements. It used simulated key
+bounds and a recording canvas. An isolated Android 11 Canvas render
+confirmed that a 24 dp slide right highlighted `?` and `$` on the
+bottom row. The menus retained the other punctuation and currencies.
+
+KeyboardViewTest covers stationary holds, off-centre presses, sliding
+between rows, cancellation and accessibility actions. The test APK
+compiled, but the software emulator failed to finish startup. Live
+typing, physical devices and TalkBack remain unverified.
+
 ## 0.2.1 alpha
 
 Android version code 7. TypingTest passed, including punctuation alone,

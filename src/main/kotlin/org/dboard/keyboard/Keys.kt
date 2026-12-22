@@ -19,9 +19,12 @@ data class Key(
     val action: Action = Action.TYPE,
     val icon: Icon? = null,
     val alternatives: String = "",
+    val twoRows: Boolean = false,
 ) {
     val letter = action == Action.TYPE && label.length == 1 && label.first() in 'a'..'z'
-    val hint = alternatives.take(1)
+    // Two-row menus reserve the last cell for a short slide to the right.
+    val defaultIndex get() = if (twoRows) alternatives.lastIndex - 1 else 0
+    val hint = alternatives.getOrNull(defaultIndex)?.toString().orEmpty()
     val opensEmoji get() = icon == Icon.EMOJI
     val upper = if (letter) label.uppercase() else label
     val special get() = action != Action.TYPE && action != Action.SPACE
@@ -64,7 +67,13 @@ object Keys {
         return rows + bottom(field, page == Page.ABC, uk)
     }
 
+    private fun twoRowKey(label: String, top: String, bottom: String): Key {
+        require(top.length == bottom.length && bottom.length >= 2)
+        return Key(label, alternatives = top + bottom, twoRows = true)
+    }
+
     private fun characters(letters: String) = letters.map { c ->
+        if (c == '£') return@map twoRowKey("£", "₹¥₩", "¢€$")
         Key(c.toString(), alternatives = when (c) {
             '0' -> "⁰∅"
             '1' -> "¹½⅓¼⅛"
@@ -72,7 +81,7 @@ object Keys {
             '3' -> "³¾⅜"
             '5' -> "⅝"
             '7' -> "⅞"
-            '£', '$' -> "€¥₹₩¢"
+            '$' -> "€¥₹₩¢"
             '(' -> "<[{"
             ')' -> ">]}"
             '-' -> "–—·"
@@ -115,7 +124,7 @@ object Keys {
             letters -> null
             else -> Key("<", alternatives = ">{[")
         }
-        val period = Key(".", alternatives = if (letters) ",?!:;…@#/" else ">,?!:;…")
+        val period = twoRowKey(".", "@#…:;", if (letters) "/>!,?" else "/,!>?")
         val space = Key(if (uk) "English (UK)" else "English (US)", if (middle == null) 5f else 4f, Action.SPACE)
         return Row(listOfNotNull(if (letters) symbols else abc, comma, middle, space, period, enter(field)))
     }

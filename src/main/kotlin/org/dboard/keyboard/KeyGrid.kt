@@ -191,7 +191,7 @@ class KeyGrid(context: Context, val actions: KeyActions) : ViewGroup(context) {
         tile.setOnLongClickListener {
             when {
                 tile.key.opensEmoji -> actions.emoji()
-                tile.key.alternatives.isNotEmpty() -> actions.alternate(tile.variants().first())
+                tile.key.alternatives.isNotEmpty() -> actions.alternate(tile.variants()[tile.key.defaultIndex])
                 else -> return@setOnLongClickListener false
             }
             true

@@ -289,6 +289,47 @@ class KeyboardViewTest {
         }
     }
 
+    @Test fun twoRowMenusKeepShortSlidesNextToTheDefault() = onMain {
+        for (context in listOf(screen(320, 480, 160), screen(360, 720, 320), screen(640, 300, 240))) {
+            val actions = Actions()
+            val board = Keyboard(context, actions)
+            val grid = board.keys
+            board.configure(Field(), options)
+            fun checkMenu(page: Page, key: String, default: String, right: String, above: String) {
+                grid.show(page)
+                board.arrange()
+                val tile = grid.tiles.single { it.key.label == key }
+                val ribbon = Ribbon(tile, grid, tile.centreX)
+                assertEquals(default, ribbon.selected())
+                ribbon.move(tile.centreX, tile.centreY)
+                assertEquals(default, ribbon.selected())
+                ribbon.move(tile.centreX + grid.dp(24), tile.centreY)
+                assertEquals(right, ribbon.selected())
+                ribbon.move(tile.centreX, tile.top - grid.dp(52).toFloat())
+                assertEquals(above, ribbon.selected())
+                ribbon.move(tile.centreX, tile.top - grid.dp(120).toFloat())
+                assertNull(ribbon.selected())
+                val edge = tile.right - 1f
+                val offset = Ribbon(tile, grid, edge)
+                offset.move(edge, tile.centreY)
+                assertEquals(default, offset.selected())
+                offset.move(edge + grid.dp(24), tile.centreY)
+                assertEquals(right, offset.selected())
+                assertTrue(tile.performLongClick())
+                val info = tile.createAccessibilityNodeInfo()
+                tile.onInitializeAccessibilityNodeInfo(info)
+                val action = info.actionList.single { it.label == "Type $right" }
+                assertTrue(tile.performAccessibilityAction(action.id, null))
+                assertEquals(listOf(default, right), actions.pressed)
+                actions.pressed.clear()
+            }
+            checkMenu(Page.ABC, ".", ",", "?", ":")
+            checkMenu(Page.SYMBOLS, ".", ">", "?", ":")
+            checkMenu(Page.MORE, ".", ">", "?", ":")
+            checkMenu(Page.SYMBOLS, "£", "€", "$", "¥")
+        }
+    }
+
     @Test fun alternativeCharactersAndNavigationActions() = onMain {
         val actions = Actions()
         val board = Keyboard(screen(360, 720, 320), actions)

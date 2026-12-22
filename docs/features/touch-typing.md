@@ -4,6 +4,13 @@ Tap a letter to type it. Tap shift to change the next letter's case,
 or tap twice within 360 ms to lock capitals. Hold a key and slide to
 an accent or symbol, then release. Hints show the default alternative.
 Tap the comma to type it or hold it to open [emoji](emoji.md).
+
+Hold the full stop, slide a little to the right and release to type
+`?`. Do the same on `£` to type `$`. Both menus have two rows. Slide up
+to reach the top row. Releasing without sliding types a comma on the
+letter page, `>` on the symbol pages or `€` on the pound key.
+The decimal keypad still offers only a comma on the full stop.
+
 Hold backspace to repeat deletion. It starts after 385 ms and speeds
 up after twelve deletions.
 

@@ -116,7 +116,7 @@ internal class Touch(private val grid: KeyGrid) {
             }
             key.alternatives.isNotEmpty() -> {
                 mode = Mode.HOLD
-                ribbon = Ribbon(tile, grid)
+                ribbon = Ribbon(tile, grid, downX)
             }
             else -> return
         }
