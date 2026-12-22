@@ -59,7 +59,9 @@ hides the notification. See [Android permissions][network] and
 | --- | --- | --- |
 | Preferences | App data | [Settings](configuration.md) |
 | Saved words | App data | Personal dictionary → Clear words and learning |
-| Learning evidence and vetoes | Memory | Clear words and learning |
+| Word counts and name evidence | App data | Clear words and learning |
+| Hidden suggestion hashes | App data | Clear words and learning |
+| Correction vetoes | Memory | Clear words and learning |
 | Recent emoji | Up to 24 on disk | Typing → Remember recent emoji |
 | Emoji search | Current picker only | Leave search |
 | History | Memory, up to 24 text entries | Clipboard → Clear history |
@@ -69,10 +71,17 @@ hides the notification. See [Android permissions][network] and
 | Audio | Active capture and bounded work queue | Stop or cancel |
 | Drafts | Current recognition job and panel | Cancel or leave editor |
 
-Word learning and clipboard history start **off**. Restarting clears
-in-memory clips and learning evidence. Clearing history leaves the system
-clipboard intact. Clearing app storage removes settings, saved words,
-recent emoji and installed and partial models.
+Word learning starts **on** and clipboard history starts **off**.
+Turn off **Learn from typing** to stop using and updating personal
+counts. **Clear words and learning** also deletes saved names and
+hidden suggestion identifiers. See [local storage and removal][learn]
+for what the keyboard retains, including readable spellings.
+
+Restarting clears in-memory clips and correction vetoes. Clearing
+history leaves the system clipboard intact. Clearing app storage
+removes settings, learning, recent emoji and all local models.
+
+[learn]: features/personalisation.md
 
 Recent emoji start **on** for ordinary text. Only selected emoji are
 saved, without timestamps, app names or surrounding text. Picker searches

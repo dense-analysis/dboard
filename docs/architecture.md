@@ -57,8 +57,11 @@ filesystem access or model inference. The strip updates separately.
   text. A per-configuration generation rejects old operations. History
   uses a short synchronised section for expiry and deduplication.
 - DBoardApp loads preferences on a serial queue. Listeners see immutable
-  Options snapshots on the main thread. The personal vocabulary belongs
-  to that thread. Only word list snapshots go to storage and inference.
+  Options snapshots on the main thread. Personal words and contextual
+  counts belong to that thread. The native worker receives a list of
+  saved words. Personal ranking stays in Kotlin. The preferences queue
+  serialises immutable snapshots
+  of [local learning](features/personalisation.md).
 - Model installation, verification and removal use a process-wide
   worker. Each pack has its own publication lock. Settings recreation
   reattaches to the same job. The bundled catalogue fixes the contents

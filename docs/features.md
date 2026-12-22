@@ -70,8 +70,10 @@ for all selectable values and [checklist](checklist.md) for acceptance.
 - **Implemented** — [Personal dictionary](features/personalisation.md).
   Empty initially. Hold a suggestion or open Personal dictionary to add,
   remove or clear local words. Internal apostrophes and hyphens work.
-- **Implemented** — [Learning](features/personalisation.md).
-  Off by default. Opt in using Learn new words in Typing.
+- **Verified** — [Learning](features/personalisation.md).
+  On by default. DBoard remembers names and word choices on the device.
+  Turn off Learn from typing in Typing to opt out. Hold a suggestion
+  and tap the bin to remove it after confirmation.
 - **Implemented** — [Private fields](privacy.md). Passwords skip
   surrounding text. Private input disables personal data, clipboard
   tools and speech. Controlled by the editor.
@@ -81,7 +83,9 @@ for all selectable values and [checklist](checklist.md) for acceptance.
 - **Implemented** — [Swipe](features/swipe-typing.md). On by
   default with the external FUTO Swipe Model. Toggle in Typing.
   Follows the finger, inserts the first result and offers alternatives.
-  The dictionaries include names, technical terms and compounds.
+  Backspace deletes one character. Choose an alternative to replace
+  the word at the cursor. The dictionaries include names, technical
+  terms and compounds.
   Sustained jitter is filtered on the recognition worker.
   Model opening leaves the dictionary worker available. Gestures
   can time out when taps follow. See [measurements](benchmarks.md)

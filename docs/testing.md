@@ -1,5 +1,91 @@
 # Testing
 
+## Swipe recovery and local learning
+
+On 22 December 2026 the offline debug and release builds and both APK
+audits passed. Debug lint had zero errors and seven warnings about
+tooling, dependencies, storage APIs and the launcher icon. With cached
+model packs, 107 JVM tests passed. The optional network transfer and
+speech benchmark were skipped. The native CTest suite passed for both
+dictionaries. See [the replay results][words].
+
+TypingTest covers stale editor windows, character deletion, choosing a
+replacement across the cursor, learning from manual edits, private input
+and opting out. PreferencesTest covers reloads, capacity, damaged data
+and purging a word from both sides of the context table. The tests
+also cover a correction followed by a swipe or punctuation and a
+space, and discarding a potential name inside a domain.
+
+A separate host JVM stress check used 100,000 updates and rankings.
+It reloaded the encoded table and reproduced the same bytes. Filling
+1,024 single-word contexts with eight distinct eight-letter successors
+each produced 143,396 Base64 characters without exclusions or pending
+names. Actual storage depends on word lengths and retained choices.
+
+To exercise sustained recognition, install the swipe pack and enable
+swipe typing. Use the debug app and test APK on an emulator. The test
+cycles through 32 recorded gestures with a real language worker and
+BaseInputConnection. It backspaces and edits every fifth result. It uses
+a disposable vocabulary and reports elapsed time and native heap use.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e swipeMinutes 35 \
+        -e class org.dboard.SwipeSessionTest org.dboard.test/$runner
+
+For a shorter recovery check, replace `-e swipeMinutes 35` with
+`-e swipeRecovery true`. After the first swipe this signals the same
+reopen as a full timeout. After the second it releases the decoder and
+dictionary. All three gestures committed in the Android 11 test.
+
+Two sustained runs passed on an Android 11 x86-64 emulator. The first
+ran for 35 minutes with the earlier learning code. The second ran for
+31 minutes with the bounded one- and two-word counts. The host streams
+stopped after reporting 275 and 121 commits respectively. Android's
+test runner independently recorded completion and zero failures for
+both. Total gesture counts are unavailable. A two-minute rerun with
+recovery enabled also passed after the final word-boundary changes.
+
+The reported failure did not recur. No physical phone was available.
+The test waits up to 30 seconds per swipe, bypasses touch dispatch and
+does not reproduce a permanently blocked native call.
+
+For a persistence check use a fresh, disposable profile. Run each phase
+in a new process. The first stores two name observations, a contextual
+correction and a hidden word. The second checks all three, completes
+the name, toggles learning and removes the name.
+
+    test=org.dboard.SettingsViewTest#learningAcrossRestarts
+    for phase in seed verify
+    do
+        adb shell am instrument -w -e learning "$phase" \
+            -e class "$test" org.dboard.test/$runner
+    done
+
+Both phases passed in separate app processes on a clean Android 11
+emulator. The strip controls, inline cancellation and real input
+connection tests also passed. A separate run of KeyboardViewTest,
+IntegrationTest and SettingsViewTest had 19 passes and one opt-in
+persistence test skipped. The model ranked 28 of 32 recorded words
+first and 30 in the top four.
+
+For the separate editor tests select DBoard on the test profile. Add
+`-e liveIme true -e swipe required -e forget true` to the fixture
+instrumentation command. The removal test hides a built-in suggestion.
+After restarting, use `-e forget verify` to check the hidden suggestion
+and type the word directly. **Clear words and learning** resets the
+disposable profile's dictionary, counts and exclusions.
+
+The Android 11 fixture verified cancellation and confirmation, then
+checked the hidden suggestion after an app update. Direct input of the
+hidden word still worked. A recorded swipe entered “The”. Backspace
+left “Th”, choosing “The” restored the word and another backspace again
+left “Th”. Another check replaced “teh” in “A teh!” from inside
+the word and preserved the surrounding text. The initial combined run
+lost its host automation connection. The three checks passed together
+on the rerun.
+
+[words]: benchmarks.md#including-flagged-dictionary-entries
+
 ## 0.1.3 packaging and checks
 
 On 22 December 2026 the sources based on 9686b74 plus this series were

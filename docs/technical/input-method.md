@@ -11,9 +11,11 @@ ownership. API 31 and newer support a single surrounding text call.
 Tap characters are committed immediately. Candidate search is asynchronous.
 A monotonically increasing request number rejects late suggestions. A
 quick separator can leave a correction pending for at most 200 ms.
-The editor checks the suffix and nearby context before batch
-deletion and insertion. Undo, swipe alternatives and dictation use the
-same guards. Android does not provide atomic conditional updates.
+The editor checks nearby context before batch deletion and insertion.
+For a word spanning the cursor it checks both parts in full and uses a
+single deleteSurroundingText call. Undo, swipe alternatives and
+dictation also check context. Android does not provide atomic updates
+conditional on matching text.
 An editor that rewrites text can invalidate a pending result. Prefer
 leaving its text intact over applying a delayed change at a new cursor.
 
@@ -23,6 +25,14 @@ seconds. Once a tap is pending, each previous gesture uses only the
 remaining portion of the tap's 350 ms budget. An expiry invalidates
 the gesture before replaying later work. Cursor changes invalidate
 both the ordered edits and the recogniser callback.
+
+Each queued swipe checks readiness when it starts. A model deadline,
+a failed recognition call or three consecutive empty results request
+a fresh decoder on the next attempt. Yielding to a tap does not. After
+an allocation failure the worker also rebuilds the dictionary. It
+releases the old decoder before replacing its borrowed tries. If the
+editor window no longer matches at commit time, discard that result and
+read a fresh window so the next gesture can succeed.
 
 Unit tests exercise asynchronous callbacks, correction reversal, invalid
 connections, selection replacement, cursor movement, emoji, password

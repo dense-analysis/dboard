@@ -209,7 +209,8 @@ not imply hardware validation. Use [installation](installation.md) and
 - [x] Suppress inappropriate corrections for private and literal fields.
 - [x] Accept alternatives and undo correction on backspace.
 - [x] Respect rejected corrections and repeated deliberate spellings.
-- [ ] Learn locally, add words, remove unwanted entries and clear data.
+- [x] Learn locally, add words, remove unwanted entries and clear data.
+  See [local learning tests](testing.md#swipe-recovery-and-local-learning).
 - [ ] Verify selection changes, composition and InputConnection failures.
 - [x] Measure prediction and correction quality apart from gesture accuracy.
 
@@ -223,6 +224,8 @@ not imply hardware validation. Use [installation](installation.md) and
 - [x] Constrain decoding to dictionaries and rank with sentence context.
 - [x] Include personal vocabulary and uncommon or technical words.
 - [ ] Insert immediately, show alternatives and support reliable replacement.
+- [x] Delete swiped text by character and replace a word at the cursor.
+  See [editor tests](testing.md#swipe-recovery-and-local-learning).
 - [ ] Keep tap typing responsive while recognition runs.
 - [ ] Preserve order for rapid consecutive gestures and reject stale results.
 - [x] Check selective smoothing on [recorded and perturbed paths][filter].

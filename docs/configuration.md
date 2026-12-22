@@ -33,20 +33,21 @@ See [features](features.md) for verification status.
   and sentence or word boundaries.
 - **Double-space full stop** is on. Two spaces within 700 ms after a
   letter or digit produce a full stop and a space.
-- **Learn new words** is off. When on, repeated unknown words can
-  enter the local dictionary. Turning it off clears pending evidence.
-  Use Personal dictionary to remove saved words.
+- **Learn from typing** is on. Names and word choices in context can
+  improve suggestions. Turning it off clears pending name evidence and
+  stops using and updating personal counts. Saved words stay available.
 - **Remember recent emoji** is on. The [emoji picker](features/emoji.md)
   stores the last 24 distinct selections on this device. Turn this off
   to clear them and stop saving. Private fields never show or update
-  recents. This setting is independent of Learn new words.
+  recents. This setting is independent of Learn from typing.
 
 ## Personal dictionary
 
 Add word accepts up to 32 characters, including English letters,
 internal apostrophes and hyphens.
-Select an entry to remove it. Clear words and learning removes all
-saved entries, frequency evidence and remembered correction rejections.
+Select an entry to remove it. You can also hold a suggestion, tap the
+bin and confirm. Add it again to allow it. Clear words and learning
+removes all saved entries, counts, exclusions and correction rejections.
 The list starts empty. [Personalisation](features/personalisation.md)
 explains the limits.
 

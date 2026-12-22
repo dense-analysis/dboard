@@ -1,26 +1,53 @@
-# Local personal words
+# Learning from typing
 
-DBoard keeps an English list of up to 2,048 words. Words may use 1–32
-characters including ASCII letters, internal apostrophes and hyphens.
-Straight and curly apostrophes match. Capitalisation is kept for
-display. The list stays in DBoard, separate from Android's system
-dictionary.
+**Learn from typing** starts on under Typing. DBoard respects an existing
+saved choice. Switch it off to stop learning names and using or updating
+word counts. This clears pending name evidence. Saved dictionary words
+remain available. Private fields skip personal data.
 
-Learning is off by default. With learning on, three observations of a
-new word followed by a space in eligible text can add it. Evidence
-is limited to 256 spellings in memory. Undoing a correction protects
-that spelling in the current process even with learning off. Only the
-word list is stored. Private fields use neither the list nor the
-evidence. Rejected spellings and evidence are cleared along with words.
+## Saving and removing words
 
-Add hyphenated names manually in Personal dictionary. Swipe the
-letters without moving to punctuation. The personal trie provides
-suggestions and swipe alternatives. Exact matches inhibit automatic
-replacement. See Vocabulary.kt, Typing.kt
-and language_jni.cpp. PreferencesTest, LexiconTest and TypingTest cover
-learning, memory-only rejections, private flags and removal. The
-settings page is available. Device checks are listed in testing.md.
+Hold a suggestion. Tap plus to save the spelling. To forget a word, tap
+the bin, then the tick to confirm. Tap the cross or keep typing to cancel.
+Removing a word hides it from suggestions, swipe results and automatic
+replacements in ordinary fields. You can still type it yourself.
 
+Removal deletes the spelling, pending evidence and related context rows.
+A local identifier keeps built-in words hidden. Add a word manually in
+Personal dictionary to allow it again. **Clear words and learning**
+deletes all saved entries, counts, evidence and hidden identifiers.
+
+The personal dictionary holds 2,048 English spellings of 1–32 characters.
+Use ASCII letters with optional internal apostrophes and hyphens. Case
+is preserved. Straight and curly apostrophes match. Swipe hyphenated
+names without moving to punctuation. Exact matches inhibit correction.
 The dictionary page requests Android's secure window mode to exclude
-the word list from ordinary screenshots and recent-app thumbnails.
-Show more pages through 50 additional words without repeating rows.
+the list from ordinary screenshots and recent-app thumbnails.
+
+## Local ranking
+
+Three observations of an unfamiliar spelling can add it across restarts.
+Undoing a correction protects the original for the current process.
+A space confirms a typed word, including the automatic space before
+a swipe. After punctuation, DBoard waits for whitespace. Another letter
+discards the pending observation so a domain prefix cannot teach a name.
+
+DBoard counts successors after one or two words and at sentence starts.
+It checks the longer match first, then fills gaps from the shorter one.
+An ordinary use adds one point, a choice adds two and a correction adds
+five. A correction also reduces the rejected word's score. Two points
+qualify a match for predictions and completions. A swipe can only promote
+one of the decoder's first three visible results.
+
+The model keeps eight successors for each of 1,024 recent contexts.
+Scores stop at 255. It keeps evidence for up to 256 unfamiliar spellings.
+Contexts, first observations and hidden words use salted 64-bit identifiers
+derived from SHA-256. These can be guessed from a dictionary. Confirmed
+successors also store their spelling for display. The binary records are
+Base64 encoded in private preferences. This encoding provides no secrecy.
+The model does not store sentences, app names or timestamps.
+
+Ordinary changes are batched for up to three seconds. Explicit dictionary
+changes request a write immediately. Killing the process before a write
+completes can lose recent changes. See [privacy](../privacy.md) and
+the [verification notes](../testing.md#swipe-recovery-and-local-learning).
