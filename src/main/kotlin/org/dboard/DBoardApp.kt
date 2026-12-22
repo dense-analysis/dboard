@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Handler
 import android.os.Looper
 import org.dboard.clipboard.History
+import org.dboard.keyboard.RecentEmoji
 import org.dboard.language.Vocabulary
 import org.dboard.models.Catalog
 import org.dboard.models.ModelJobs
@@ -38,6 +39,9 @@ class DBoardApp : Application() {
     var ready = false
         private set
     var microphoneResult: Boolean? = null
+    internal val recentEmoji = RecentEmoji { value ->
+        preferences.execute { disk.edit().putString("emojiHistory", value).apply() }
+    }
     val vocabulary = Vocabulary { words ->
         preferences.execute { disk.edit().putStringSet("words", words).apply() }
         changed()
@@ -51,6 +55,7 @@ class DBoardApp : Application() {
             val words = (saved["words"] as? Set<*>)?.filterIsInstance<String>().orEmpty().toSet()
             main.post {
                 options = current
+                if (current.recentEmoji) recentEmoji.restore(saved["emojiHistory"] as? String)
                 vocabulary.restore(words)
                 ready = true
                 changed()
@@ -78,6 +83,7 @@ class DBoardApp : Application() {
     fun configure(value: Options) {
         if (!ready || options == value) return
         if (!value.learn && options.learn) vocabulary.forgetEvidence()
+        if (!value.recentEmoji && options.recentEmoji) recentEmoji.clear()
         if (value.history && !options.history) history.pause()
         if (options.history && (!value.history || value.clean && !options.clean)) history.clear()
         val expiryChanged = value.expiryMinutes != options.expiryMinutes

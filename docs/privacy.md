@@ -60,6 +60,8 @@ hides the notification. See [Android permissions][network] and
 | Preferences | App data | [Settings](configuration.md) |
 | Saved words | App data | Personal dictionary → Clear words and learning |
 | Learning evidence and vetoes | Memory | Clear words and learning |
+| Recent emoji | Up to 24 on disk | Typing → Remember recent emoji |
+| Emoji search | Current picker only | Leave search |
 | History | Memory, up to 24 text entries | Clipboard → Clear history |
 | Image thumbnail | In memory, up to 2 minutes | Dismiss or leave the field |
 | Model files | Private, excluded from backup | Local models → Remove model |
@@ -67,10 +69,17 @@ hides the notification. See [Android permissions][network] and
 | Audio | Active capture and bounded work queue | Stop or cancel |
 | Drafts | Current recognition job and panel | Cancel or leave editor |
 
-Learning and history start **off**. A process restart clears memory
-history and evidence. Clearing history does not clear the Android
-clipboard. Clearing app storage removes settings, saved words and
-installed and partial models.
+Word learning and clipboard history start **off**. Restarting clears
+in-memory clips and learning evidence. Clearing history leaves the system
+clipboard intact. Clearing app storage removes settings, saved words,
+recent emoji and installed and partial models.
+
+Recent emoji start **on** for ordinary text. Only selected emoji are
+saved, without timestamps, app names or surrounding text. Picker searches
+stay in memory and never go to the target app or the spelling worker.
+Clear the list in the [picker](features/emoji.md) or disable it under
+[Typing](configuration.md#typing).
+
 The manifest disables backups. The Android 12 extraction rules also
 exclude app files, preferences and databases from cloud backup and
 device transfer. The dictionary screen requests secure window mode.
@@ -80,8 +89,8 @@ device transfer. The dictionary screen requests secure window mode.
 Password flags disable reading surrounding text, suggestions, learning,
 dictation and clipboard tools. Private input, including Android's
 no-personalised-learning flag, can still use general local predictions
-and swipe. It excludes personal vocabulary, learning, voice and
-clipboard tools. Literal fields skip word features. An editor that
+and swipe. It excludes personal vocabulary, learning, recent emoji,
+voice and clipboard tools. Literal fields skip word features. An editor that
 mislabels a password field as ordinary text bypasses those signals.
 See [editor sessions](technical/input-method.md).
 

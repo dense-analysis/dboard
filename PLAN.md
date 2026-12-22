@@ -1,5 +1,14 @@
 # DBoard implementation plan
 
+## Emoji picker
+
+- [x] Add the back arrow, local name search and remembered emoji.
+  Default to saving up to 24 distinct selections. Keep recent emoji
+  out of private fields and offer clear and disable controls.
+- [x] Test search, recents and variants. Fix partial search rows seen
+  in the emulator. See [picker checks](docs/testing.md#emoji-picker).
+- [ ] Check vendor fonts and TalkBack behaviour on phones.
+
 ## Release readiness
 
 - [x] Review pending work and prioritise [the path to 1.0.0][one].

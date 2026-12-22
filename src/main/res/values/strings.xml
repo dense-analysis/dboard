@@ -1,4 +1,8 @@
 <resources>
+    <string name="loading_emoji">Loading emoji…</string>
+    <string name="no_emoji">No supported emoji</string>
+    <string name="no_emoji_results">No matching emoji</string>
+    <string name="no_recent_emoji">No recent emoji</string>
     <string name="clipboard">Clipboard</string>
     <string name="paste_image">Paste image</string>
     <string name="dismiss_image">Dismiss image preview</string>

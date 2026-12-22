@@ -3,8 +3,10 @@
 DBoard is a GPLv3 Android keyboard by Dense Analysis for British and
 American English. Type with local correction and predictions, edit with
 gestures, pick emoji and clean tracking parameters from copied links.
-Learning and clipboard history are opt-in. DBoard uses internet access
-only for model downloads you request. All recognition runs locally.
+Word learning and clipboard history are opt-in. Recent emoji stay on
+your device by default. Turn them off in [Typing](docs/configuration.md).
+DBoard uses internet access only for model downloads you request.
+All recognition runs locally.
 
 Swipe typing and dictation need [separate models][packs]. Swipe uses
 the FUTO Swipe Model, powered by FUTO Swipe technology. Dictation uses

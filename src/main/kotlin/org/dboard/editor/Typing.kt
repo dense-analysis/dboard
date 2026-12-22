@@ -332,12 +332,13 @@ class Typing(
         version++
     }
 
-    fun insert(value: String) {
-        if (!active) return
+    fun insert(value: String): Boolean {
+        if (!active) return false
         reset()
-        doc.put(value)
+        val inserted = doc.put(value)
         predict()
         changed()
+        return inserted
     }
 
     fun dictation(text: String, anchor: Long): Boolean {

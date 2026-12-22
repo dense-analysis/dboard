@@ -41,6 +41,12 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   Drag left on backspace to preview a count, then release.
 - **Verified** — [Emoji](features/emoji.md). Smile key opens
   categories and skin-tone choices. Android provides glyphs.
+- **Verified** — [Emoji search](features/emoji.md). The search
+  field matches English names and common aliases locally. The arrow
+  backs out of search and returns to the keyboard.
+- **Verified** — [Recent emoji](features/emoji.md). Keeps up to 24
+  distinct selections locally by default. Clear in the picker or turn
+  off Remember recent emoji in Typing. Excluded in private fields.
 - **Partially implemented** — [Accessibility](features/accessibility.md).
   Labels, focus and activation are available. Action menus include
   accents, selection, movement, word deletion and caps lock.

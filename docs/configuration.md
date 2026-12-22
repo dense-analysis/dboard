@@ -36,6 +36,10 @@ See [features](features.md) for verification status.
 - **Learn new words** is off. When on, repeated unknown words can
   enter the local dictionary. Turning it off clears pending evidence.
   Use Personal dictionary to remove saved words.
+- **Remember recent emoji** is on. The [emoji picker](features/emoji.md)
+  stores the last 24 distinct selections on this device. Turn this off
+  to clear them and stop saving. Private fields never show or update
+  recents. This setting is independent of Learn new words.
 
 ## Personal dictionary
 

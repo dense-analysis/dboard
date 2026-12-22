@@ -96,6 +96,7 @@ fun Canvas.icon(glyph: Icon, pen: Paint, path: Path, x: Float, y: Float, size: F
         Icon.CLOSE -> { line(5, 5, 19, 19); line(19, 5, 5, 19) }
         Icon.STOP -> { pen.style = Paint.Style.FILL; round(5, 5, 19, 19) }
         Icon.SEARCH -> { drawCircle(10f, 10f, 6.5f, pen); line(15, 15, 21, 21) }
+        Icon.CLOCK -> { drawCircle(12f, 12f, 9f, pen); line(12, 6, 12, 12); line(12, 12, 16, 15) }
         Icon.EMOJI -> {
             drawCircle(12f, 12f, 9f, pen)
             line(9, 9, 9, 10); line(15, 9, 15, 10)

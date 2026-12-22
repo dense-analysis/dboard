@@ -209,6 +209,11 @@ class Settings : Activity() {
             app.configure(options.copy(learn = it))
         }
         note("Hold a suggested word to save or remove it. Backspace undoes the last automatic correction.")
+        section("Emoji")
+        toggle("Remember recent emoji", options.recentEmoji,
+            "Keep up to 24 emoji on this device. Turning this off clears the list.") {
+            app.configure(options.copy(recentEmoji = it))
+        }
     }
 
     private fun appearance() = with(ui) {

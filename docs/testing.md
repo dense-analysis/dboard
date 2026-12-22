@@ -1,5 +1,34 @@
 # Testing
 
+## Emoji picker
+
+The four EmojiTest JVM cases verify aliases and word matching against the
+packaged data, ordered recents, skin tones, joined glyphs, persistence
+format, bounds and sensitive input. The Android 11 x86-64 emulator passed
+EmojiPanelTest and the SettingsViewTest emoji preference check. They
+exercise tone choices, back navigation and a separate recents setting.
+At 640 × 176, 320 × 220, 360 × 243 and 412 × 280 dp, search has all
+26 keys and whole rows of results. At 360 × 243 two full rows fit.
+The first layout left the lower row partly obscured.
+
+On the signed update, the live picker test edited a search from cax to
+cat without changing the document. Choosing the cat inserted just 🐈.
+The next opening showed it in recents. The private field hid the clock
+and list. Returning to ordinary text restored the list. Clear removed
+it, and tapping t on the main keyboard still worked. In a separate
+manual check, selecting 😀, switching keyboards, force-stopping DBoard
+and reselecting it restored 😀 in Recent emoji under a new process ID.
+
+The live picker test clears recent emoji. Use only a dedicated emulator
+with the [fixture installed](#remote-editor-automation), DBoard active
+and Remember recent emoji on.
+
+    t=org.dboard.fixture.KeyboardTest
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e liveIme true -e emoji true \
+        -e class "$t#emojiSearchAndPrivateRecents" \
+        org.dboard.fixture.test/$runner
+
 ## Switching keyboards
 
 The Android 11 x86-64 emulator reproduced two main-thread crashes on

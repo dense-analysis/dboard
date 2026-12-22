@@ -89,6 +89,17 @@ class SettingsViewTest {
         assertEquals(theme, app.options.theme)
     }
 
+    @Test fun emojiPreferenceIsIndependentOfWordLearning() =
+        withSettings("typing", "Remember recent emoji") {
+            val before = app.options
+            try {
+                tap("Remember recent emoji")
+                assertEquals(before.copy(recentEmoji = !before.recentEmoji), app.options)
+            } finally {
+                app.configure(before)
+            }
+        }
+
     @Test fun imagePreviewsAreIndependentOfHistoryAndCleaning() =
         withSettings("clipboard", "Show copied image previews") {
             val before = app.options

@@ -367,6 +367,7 @@ class Board : InputMethodService(), BoardActions {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK && keyboard?.showingPanel == true) {
+            if (keyboard?.backInEmoji() == true) return true
             closePanel()
             return true
         }
@@ -375,10 +376,13 @@ class Board : InputMethodService(), BoardActions {
 
     private fun emoji() {
         val view = keyboard ?: return
+        val session = typing ?: return
+        val recent = if (app.ready) app.recentEmoji.forField(session.field, app.options) else null
         val id = ++panelVersion
-        val panel = EmojiPanel(this, view.colours,
-            type = { word -> order.tap { typing?.insert(word) } }, back = ::closePanel,
-            delete = { order.tap { typing?.backspace() } })
+        val panel = EmojiPanel(this, view.colours, app.options.feedback, recent,
+            type = { value -> order.tap {
+                if (typing === session && session.insert(value)) recent?.record(value)
+            } }, back = ::closePanel, delete = { order.tap { session.backspace() } })
         view.show(panel)
         emojis?.let { panel.load(it); return }
         app.modelWorker.execute {

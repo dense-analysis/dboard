@@ -143,6 +143,41 @@ class KeyboardTest {
         }
     }
 
+    @Test fun emojiSearchAndPrivateRecents() {
+        assumeTrue("This test clears recent emoji", args.getString("emoji") == "true")
+        tap("Emoji")
+        tap("Search emoji")
+        for (c in "cax") tap(c.toString())
+        tap("Delete search character")
+        tap("t")
+        bounds("cat")
+        expect("")
+        tap("cat")
+        expect("🐈")
+        tap("Back")
+        tap("Back")
+        tap("Emoji")
+        bounds("Clear recent emoji")
+        bounds("cat")
+        tap("Back")
+        button("Private")
+        bounds("Settings")
+        tap("Emoji")
+        bounds("Search emoji")
+        assertNull(node("Clear recent emoji"))
+        assertNull(node("Recent emoji"))
+        tap("Back")
+        button("Text")
+        bounds("Clipboard")
+        tap("Emoji")
+        bounds("cat")
+        tap("Clear recent emoji")
+        waitFor("recent emoji cleared") { node("Clear recent emoji") == null }
+        tap("Back")
+        tap("t")
+        expect("T")
+    }
+
     @Test fun correctionUndoAndNextWord() {
         tap("t")
         expect("T")

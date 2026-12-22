@@ -177,11 +177,16 @@ not imply hardware validation. Use [installation](installation.md) and
 - [x] Spacebar cursor movement and text selection gestures.
 - [x] Swipe-to-delete with visual feedback and safe cancellation.
 - [x] Emoji entry and deletion of combined characters.
+- [x] Add local search, back navigation and default, clearable recent
+  emoji. Check private fields and preferences. See [tests][emoji].
+- [ ] Check emoji support and navigation with TalkBack on a phone.
 - [x] Adjustable height, haptics, system, light and dark appearance.
 - [ ] Immediate key feedback, responsive multi-touch and edge taps.
 - [ ] Accessible labels, focus, contrast, targets and scalable layouts.
 - [ ] Verify portrait and landscape on different densities and dimensions.
 - [ ] Inspect screenshots for clipping, alignment and muscle memory.
+
+[emoji]: testing.md#emoji-picker
 
 ## Ordinary typing, language and personalisation
 

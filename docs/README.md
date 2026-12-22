@@ -8,6 +8,7 @@
 - [Model downloads](features/model-management.md)
 - [Choose a theme](features/appearance.md)
 - [Swipe](features/swipe-typing.md)
+- [Emoji, search and recents](features/emoji.md)
 - [Dictation](features/speech-recognition.md)
 - [Build](building.md)
 

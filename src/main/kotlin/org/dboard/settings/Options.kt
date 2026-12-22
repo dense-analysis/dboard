@@ -26,6 +26,7 @@ data class Options(
     val silenceSeconds: Int = 4,
     val keepSeconds: Int = 60,
     val imagePreviews: Boolean = true,
+    val recentEmoji: Boolean = true,
 ) {
     fun engine(installed: Set<Pack>): Pack? = speech?.takeIf { it.isSpeech && it in installed }
         ?: engines.firstOrNull { it in installed }
@@ -45,6 +46,7 @@ data class Options(
         "clean" to clean,
         "history" to history,
         "imagePreviews" to imagePreviews,
+        "recentEmoji" to recentEmoji,
         "expiry" to expiryMinutes,
         "speech" to speech?.name.orEmpty(),
         "silence" to silenceSeconds,
@@ -78,6 +80,7 @@ data class Options(
                 clean = bool("clean", defaults.clean),
                 history = bool("history", defaults.history),
                 imagePreviews = bool("imagePreviews", defaults.imagePreviews),
+                recentEmoji = bool("recentEmoji", defaults.recentEmoji),
                 expiryMinutes = number("expiry", expiry, defaults.expiryMinutes),
                 speech = Pack.entries.find { it.isSpeech && it.name == data["speech"] },
                 silenceSeconds = number("silence", silence, defaults.silenceSeconds),

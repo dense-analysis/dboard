@@ -191,6 +191,8 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         addView(view, -1, -1)
     }
 
+    fun backInEmoji() = (panel as? EmojiPanel)?.goBack() == true
+
     fun closePanel() {
         panel?.let { removeView(it) }
         getChildAt(0).visibility = VISIBLE
