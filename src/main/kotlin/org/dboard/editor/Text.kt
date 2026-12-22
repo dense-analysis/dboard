@@ -57,12 +57,30 @@ fun String.lastWords(count: Int): String {
     return substring(i)
 }
 
-private val tokens = Regex("[A-Za-z]+(?:['’][A-Za-z]+)*")
 private val sentenceBreaks = charArrayOf('.', '!', '?', '\n', '…')
+private fun Char.englishLetter() = this in 'a'..'z' || this in 'A'..'Z'
 
+/** Walk backwards so long sessions never allocate matches for the whole window. */
 fun String.history(): List<String> {
-    val sentence = substring(lastIndexOfAny(sentenceBreaks) + 1)
-    return tokens.findAll(sentence).map { it.value.replace('’', '\'').lowercase() }.toList().takeLast(8)
+    val result = ArrayList<String>(8)
+    var i = length
+    while (i > 0 && result.size < 8) {
+        val c = this[i - 1]
+        if (c in sentenceBreaks) break
+        if (!c.englishLetter()) {
+            i--
+            continue
+        }
+        val end = i
+        do {
+            while (i > 0 && this[i - 1].englishLetter()) i--
+            if (i < 2 || this[i - 1] !in "'’" || !this[i - 2].englishLetter()) break
+            i--
+        } while (true)
+        result.add(substring(i, end).replace('’', '\'').lowercase())
+    }
+    result.reverse()
+    return result
 }
 
 fun String.needsCapital(mode: Capitalisation): Boolean {
@@ -84,7 +102,7 @@ fun String.formatted(upper: Boolean, lock: Boolean = false): String = when {
     else -> this
 }
 
-fun Char.wordPart() = isLetter() || this == '\'' || this == '’'
+fun Char.wordPart() = isLetter() || this in "'’-"
 fun Char.joined() = isLetterOrDigit() || this in "_'’@/\\#-"
 
 fun String.canStartWord(): Boolean {

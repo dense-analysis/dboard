@@ -73,9 +73,9 @@ class LayoutTest {
         var expire = {}
         val order = InputOrder({ ms, action -> delay = ms; expire = action }, {}, { now })
         val actions = mutableListOf<String>()
-        order.swipe({ release = it }, { fail() }, loading = true)
+        order.swipe({ release = it }, { fail() }, loading = { true })
         assertEquals(30_000L, delay)
-        order.swipe({ release = it }, { actions += "timeout" })
+        order.swipe({ release = it }, { assertFalse(it); actions += "timeout" })
         order.tap { actions += "a" }
         assertEquals(350L, delay)
         now += 280
@@ -85,8 +85,23 @@ class LayoutTest {
         expire()
         release()
         assertEquals(listOf("timeout", "a", "b"), actions)
-        order.swipe({ release = it }, { fail() })
+        order.swipe({ release = it }, { assertTrue(it); actions += "reopen" })
         assertEquals(8000L, delay)
+        expire()
+        assertEquals("reopen", actions.last())
         order.clear()
+    }
+
+    @Test fun queuedSwipeGetsTimeToReopenAfterPrecedingTimeout() {
+        var opening = false
+        var delay = 0L
+        var expire = {}
+        val order = InputOrder({ ms, action -> delay = ms; expire = action }, {})
+        order.swipe({}, { opening = it }, { opening })
+        order.swipe({}, { fail() }, { opening })
+        assertEquals(8_000L, delay)
+        expire()
+        assertTrue(opening)
+        assertEquals(30_000L, delay)
     }
 }

@@ -9,6 +9,7 @@ import org.dboard.models.Pack
 import org.dboard.settings.English
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 interface WordSource {
@@ -33,18 +34,20 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
     private var enabled = false
     private var lexicon: Lexicon? = null
     @Volatile private var decoder: CompletableFuture<Swipe?>? = null
-    val openingSwipe get() = decoder?.isDone != true
+    private val reopenDecoder = AtomicBoolean()
+    private val rebuildDictionary = AtomicBoolean()
+    val openingSwipe get() = reopenDecoder.get() || rebuildDictionary.get() || decoder?.isDone != true
+    private var misses = 0
     private var previousContext: List<String> = emptyList()
     private var predictions: Array<String>? = null
-    @Volatile private var retry = false
 
     fun prepare(language: English, personal: Boolean) {
-        val refresh = language != desired || retry
-        retry = false
+        val refresh = rebuildDictionary.getAndSet(false) || language != desired
         val vocabulary = if (personal) app.vocabulary.version else -1L
         val swipe = app.ready && app.options.swipe && Pack.SWIPE in app.installed
-        if (!refresh && words == vocabulary && enabled == swipe) return
-        val reload = refresh || swipe != enabled
+        val reload = reopenDecoder.getAndSet(false) || refresh || swipe != enabled
+        if (!reload && words == vocabulary) return
+        val update = refresh || words != vocabulary
         val additions = if (personal) app.vocabulary.words else emptyList()
         words = vocabulary
         enabled = swipe
@@ -54,7 +57,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
             if (refresh) releaseDictionary()
             if (swipe && decoder == null) {
                 decoder = CompletableFuture.supplyAsync({
-                    safely { app.models.open(Pack.SWIPE, ::Swipe) }.also { if (it == null) retry = true }
+                    safely { app.models.open(Pack.SWIPE, ::Swipe) }.also { if (it == null) reopenDecoder.set(true) }
                 }, loader)
             }
             if (lexicon == null) {
@@ -63,7 +66,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
                     Lexicon(data("en_${language.name}_wordlist.combined"), data("context.tsv"))
                 }
             }
-            if (safely { lexicon?.personal(additions) } == null) retry = true
+            if (update && safely { lexicon?.personal(additions) } == null) rebuildDictionary.set(true)
         }
     }
 
@@ -110,13 +113,21 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
                 if (opening !== decoder || engine == null) {
                     complete(emptyList())
                 } else {
-                    complete(safely { lexicon?.let { engine.recognize(it, personal, path, history) } }.orEmpty())
+                    val result = safely { lexicon?.let { engine.recognize(it, personal, path, history) } }
+                    misses = if (result.isNullOrEmpty()) misses + 1 else 0
+                    // A single unrecognised stroke is normal. A failed decoder
+                    // or repeated empty results should not poison the session.
+                    if (result == null || misses >= 3) reopenDecoder.set(true)
+                    complete(result.orEmpty())
                 }
             }, worker)
         }
     }
 
-    fun cancelSwipe() { session.incrementAndGet() }
+    fun cancelSwipe(reopen: Boolean = false) {
+        session.incrementAndGet()
+        if (reopen) reopenDecoder.set(true)
+    }
 
     fun cancel() {
         request.incrementAndGet()
@@ -134,6 +145,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
     }
 
     private fun releaseDecoder() {
+        misses = 0
         forgetContext()
         decoder?.thenAccept { it?.close() }
         decoder = null
@@ -160,7 +172,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
     } catch (_: LinkageError) {
         null
     } catch (_: OutOfMemoryError) {
-        retry = true
+        rebuildDictionary.set(true)
         null
     }
 }

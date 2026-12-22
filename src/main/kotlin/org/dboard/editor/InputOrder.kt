@@ -26,7 +26,11 @@ class InputOrder(
         if (tapDeadlines.size == 1) expire?.let { setTimeout(350, it) }
     }
 
-    fun swipe(start: (done: () -> Unit) -> Unit, timedOut: () -> Unit, loading: Boolean = false) {
+    fun swipe(
+        start: (done: () -> Unit) -> Unit,
+        timedOut: (modelDeadline: Boolean) -> Unit,
+        loading: () -> Boolean = { false },
+    ) {
         if (waiting) {
             pending.addLast { swipe(start, timedOut, loading) }
             return
@@ -35,14 +39,16 @@ class InputOrder(
         val token = ++generation
         val abort = {
             if (waiting && token == generation) {
-                timedOut()
+                // Yielding to a queued tap after 350 ms says nothing about
+                // whether the native decoder is healthy.
+                timedOut(tapDeadlines.isEmpty())
                 finish(token)
             }
         }
         expire = abort
         // Multiple outstanding swipes must share the first delayed tap's budget.
         val delay = tapDeadlines.firstOrNull()?.let { (it - millis()).coerceAtLeast(0) }
-            ?: if (loading) 30_000L else 8_000L
+            ?: if (loading()) 30_000L else 8_000L
         setTimeout(delay, abort)
         start { finish(token) }
     }

@@ -321,17 +321,22 @@ class Board : InputMethodService(), BoardActions {
             view.message("Set up swipe typing") { open("models") }
             return
         }
-        order.swipe(loading = language.openingSwipe, start = { done ->
+        order.swipe(loading = { language.openingSwipe }, start = { done ->
             val session = typing
-            val loading = language.openingSwipe
-            if (loading) view.message("Opening swipe model…")
-            if (session == null) done() else session.wordSwipe(path) { ok ->
-                if (loading && typing === session) view.clearNotice()
-                if (!ok && typing === session) view.message("Try again or check swipe model") { open("models") }
+            if (session == null) {
                 done()
+            } else {
+                val loading = language.openingSwipe
+                language.prepare(app.options.language, session.field.personal)
+                if (loading) view.message("Opening swipe model…")
+                session.wordSwipe(path) { ok ->
+                    if (loading && typing === session) view.clearNotice()
+                    if (!ok && typing === session) view.message("Try again or check swipe model") { open("models") }
+                    done()
+                }
             }
-        }, timedOut = {
-            language.cancelSwipe()
+        }, timedOut = { modelDeadline ->
+            language.cancelSwipe(reopen = modelDeadline)
             typing?.cancelPending()
             view.message("Swipe took too long")
         })

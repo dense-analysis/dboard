@@ -83,6 +83,20 @@ class TypingTest {
         text.forEachIndexed { index, c -> type(c.toString(), 1000 + index * 60L) }
     }
 
+    @Test fun historyReadsOnlyTheLastEightWordsOfTheCurrentSentence() {
+        assertEquals(listOf("she'll", "be", "there"), "Before? She’ll be there".history())
+        val random = kotlin.random.Random(95)
+        val token = Regex("[A-Za-z]+(?:['’][A-Za-z]+)*")
+        val chars = "abCD'’-. !?\n…123é_"
+        repeat(500) {
+            val input = buildString { repeat(512) { append(chars.random(random)) } }
+            val sentence = input.substring(input.lastIndexOfAny(".!?\n…".toCharArray()) + 1)
+            val expected = token.findAll(sentence).map { it.value.replace('’', '\'').lowercase() }.toList()
+            assertEquals(expected.takeLast(8), input.history())
+        }
+        assertEquals(List(8) { "word" }, "word ".repeat(5000).history())
+    }
+
     @Test fun automaticAndManualCase() {
         val typing = open()
         assertTrue(typing.upper)
@@ -414,5 +428,28 @@ class TypingTest {
         typing.typeAll("a@foo.bar a@foo.bar a@foo.bar ")
         assertFalse(vocabulary.contains("foo"))
         assertFalse(vocabulary.contains("bar"))
+    }
+
+    @Test fun staleWindowDropsOnlyTheAffectedSwipe() {
+        val typing = open()
+        editor.text = "changed"
+        editor.select(7, 7)
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        source.gesture!!(listOf("old"))
+        assertEquals("changed", editor.text)
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("again"))
+        assertEquals("changed again", editor.text)
+    }
+
+    @Test fun swipeRetriesAnInitiallyUnavailableEditorBeforeRecognition() {
+        editor.readable = false
+        val typing = open()
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        assertNull(source.gesture)
+        editor.readable = true
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("hello"))
+        assertEquals("Hello", editor.text)
     }
 }

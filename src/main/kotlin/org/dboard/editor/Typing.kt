@@ -305,6 +305,10 @@ class Typing(
 
     fun wordSwipe(gesture: Gesture, complete: (Boolean) -> Unit) {
         if (!active || !field.words || !options.swipe) { complete(false); return }
+        if (!doc.hasContext) {
+            doc.refresh()
+            if (!doc.hasContext) { complete(false); return }
+        }
         pending = null
         val token = ++version
         val anchor = doc.version
@@ -315,7 +319,16 @@ class Typing(
             val alternatives = result.map { it.formatted(upperCase, locked) }.distinct()
             val best = alternatives.firstOrNull()
             val gap = nextSpace()
-            if (best == null || !doc.matches() || !doc.put(gap + best)) {
+            if (best != null && !doc.matches()) {
+                // Discard this result. A stale or unavailable editor window
+                // must not prevent every subsequent swipe in this session.
+                reset()
+                doc.refresh()
+                changed()
+                complete(false)
+                return@swipe
+            }
+            if (best == null || !doc.put(gap + best)) {
                 complete(false)
                 return@swipe
             }
