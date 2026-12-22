@@ -170,7 +170,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
             updates.clear()
             displayedSession = session
         }
-        if (session.blankField || session.doc.selection) {
+        if (!session.hasWordInput || session.doc.selection) {
             updates.clear()
             return
         }

@@ -1,8 +1,8 @@
 # Next-word prediction
 
-An empty field or one containing only whitespace shows no suggestions.
-This also applies after clearing the text. Completions can appear once
-you start typing the first word. A space after a word still allows
+Suggestions stay hidden until the field contains a letter or digit.
+Punctuation, symbols and spaces alone keep them hidden, including after
+deletion. Typing or swiping a word enables suggestions. A space still allows
 next-word predictions. TypingTest passed with learned first words,
 late replies after deletion and text cleared by the editor.
 

@@ -337,6 +337,18 @@ class TypingTest {
         assertEquals(listOf("o"), source.requests.map { it.first })
     }
 
+    @Test fun punctuationAloneDoesNotStartPredictions() {
+        val typing = open()
+        typing.typeAll(".")
+        assertTrue(typing.choices.isEmpty())
+        typing.typeAll(" ! ")
+        assertTrue(source.requests.isEmpty())
+        typing.typeAll("a")
+        assertEquals("a", source.requests.last().first)
+        typing.backspace()
+        assertTrue(typing.choices.isEmpty())
+    }
+
     @Test fun whitespaceAndLateRepliesCannotRevealSuggestionsAfterClearing() {
         editor.text = " \t\n "
         editor.select(1, 1)

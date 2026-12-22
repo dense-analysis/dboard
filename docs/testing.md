@@ -1,5 +1,11 @@
 # Testing
 
+## 0.2.1 alpha
+
+Android version code 7. TypingTest passed, including punctuation alone,
+typing and deleting the first letter, and swipe input. No device or
+upgrade checks were run.
+
 ## 0.2.0 alpha
 
 The source version is 0.2.0 with Android version code 6. No build,
