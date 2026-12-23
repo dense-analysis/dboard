@@ -484,7 +484,7 @@ class Settings : Activity() {
     }
 
     private fun about() = with(ui) {
-        note("DBoard 0.2.1 · © 2026 Dense Analysis\n" +
+        note("DBoard 0.2.2 · © 2026 Dense Analysis\n" +
             "You may modify and redistribute DBoard under GNU GPL version 3 only. " +
             "DBoard comes without warranty.")
         button("GNU General Public License v3") { showNotice("GPL-3.0.txt") }

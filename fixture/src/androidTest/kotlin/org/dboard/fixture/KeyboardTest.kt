@@ -291,14 +291,17 @@ class KeyboardTest {
 
     @Test fun privatePasswordAndNumericFields() {
         bounds("Dictate")
+        button("Search")
+        bounds("Search")
+        bounds("Dictate")
         button("Private")
         bounds("Settings")
         assertNull(node("Clipboard"))
-        assertNull(node("Dictate"))
+        bounds("Dictate")
         button("Password")
         bounds("'")
         assertNull(node("Clipboard"))
-        assertNull(node("Dictate"))
+        bounds("Dictate")
         tap("t")
         tap("e")
         tap("h")
@@ -306,6 +309,7 @@ class KeyboardTest {
         expect("teh ")
         button("Number")
         bounds("4")
+        assertNull(node("Dictate"))
         assertNull(node("q"))
         tap("4")
         tap("2")
@@ -315,15 +319,12 @@ class KeyboardTest {
         bounds("Dictate")
     }
 
-    @Test fun swipeFromRecordedTrajectory() {
-        assumeTrue(args.getString("swipe") == "required")
-        val words = runner.context.assets.open("gestures.tsv").bufferedReader().use { it.readLines() }
-        bounds("The")
+    private fun swipeThe() {
+        val word = runner.context.assets.open("gestures.tsv").bufferedReader().use { it.readLine() }
         val q = bounds("q")
         val width = bounds("p").right - q.left
         val height = bounds("m").bottom - q.top
-        val line = words.first().split('\t')
-        val data = line.drop(1).map { it.split(',').map(String::toFloat) }
+        val data = word.split('\t').drop(1).map { it.split(',').map(String::toFloat) }
         val down = SystemClock.uptimeMillis() - data.last()[2].toLong()
         fun point(index: Int, action: Int): MotionEvent {
             val (x, y, t) = data[index]
@@ -339,8 +340,28 @@ class KeyboardTest {
         inject(first)
         inject(move)
         inject(last, synchronous = true)
+    }
+
+    @Test fun swipeInSearchAndPasswordFields() {
+        assumeTrue(args.getString("swipe") == "required")
+        button("Search")
+        bounds("Search")
+        bounds("Dictate")
+        swipeThe()
+        expect("the")
+        button("Password")
+        bounds("'")
+        bounds("Dictate")
+        swipeThe()
+        expect("the")
+        assertNull(node("Clipboard"))
+    }
+
+    @Test fun swipeFromRecordedTrajectory() {
+        assumeTrue(args.getString("swipe") == "required")
+        swipeThe()
         try {
-            expect(line.first())
+            expect("The")
         } catch (failure: AssertionError) {
             val length = main { activity.editor.text.length }
             throw AssertionError("Swipe result differed, character count=$length", failure)

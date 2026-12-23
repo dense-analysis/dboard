@@ -53,7 +53,8 @@ class EditorActivity : Activity() {
         }
         val ime = getSystemService(InputMethodManager::class.java)!!
         val manager = getSystemService(ClipboardManager::class.java)!!
-        fun mode(type: Int, flags: Int = EditorInfo.IME_ACTION_NONE) {
+        fun mode(type: Int, flags: Int = EditorInfo.IME_ACTION_NONE, hints: String? = null) {
+            editor.privateImeOptions = hints
             editor.inputType = type
             editor.imeOptions = flags
             editor.text.clear()
@@ -99,7 +100,11 @@ class EditorActivity : Activity() {
         bar("Text" to { mode(normal) }, "Password" to {
             mode(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         }, "Private" to { mode(normal, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) },
-            "Number" to { mode(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) })
+            "Number" to { mode(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL) },
+            "Search" to {
+                mode(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    EditorInfo.IME_ACTION_SEARCH, "nm,org.dboard.fixture.noMicrophoneKey")
+            })
         if (images) bar("Copy image" to { copyImage(false) }, "Sensitive image" to { copyImage(true) },
             "Only text" to { images = false; mode(normal) },
             "Images" to { images = true; mode(normal) })

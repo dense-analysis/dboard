@@ -27,12 +27,13 @@ class AndroidEditor(
                 val value = around.text
                 val offset = around.offset
                 val position = if (offset >= 0) offset + around.selectionEnd else -1
-                return@attempt Window(value.substring(0, start), value.substring(end), start != end, position)
+                val selected = value.substring(start, minOf(start + 512, end))
+                return@attempt Window(value.substring(0, start), value.substring(end), selected, position)
             }
         }
         val before = getTextBeforeCursor(512, 0) ?: return@attempt null
         val after = getTextAfterCursor(128, 0) ?: return@attempt null
-        Window(before.toString(), after.toString(), !getSelectedText(0).isNullOrEmpty())
+        Window(before.toString(), after.toString(), getSelectedText(0)?.take(512)?.toString().orEmpty())
     }
 
     override fun write(value: String) = attempt(false) {

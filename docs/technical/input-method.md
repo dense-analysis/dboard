@@ -4,17 +4,18 @@ Each Typing instance belongs to one input session. Document keeps a
 bounded mirror of text around the selection and an ordered list of
 expected positions. A notification for a later position acknowledges
 earlier changes. Other cursor changes invalidate suggestions and undo.
-The password path never calls Editor.read. Literal fields disable word
-features. AndroidEditor uses the live InputConnection and checks session
-ownership. API 31 and newer support a single surrounding text call.
+The password path never calls Editor.read. Literal fields disable tap
+suggestions and learning. AndroidEditor checks the live InputConnection
+for session ownership. API 31 and newer support a single surrounding
+text call.
 
 Tap characters are committed immediately. Candidate search is asynchronous.
 A monotonically increasing request number rejects late suggestions. A
 quick separator can leave a correction pending for at most 200 ms.
 The editor checks nearby context before batch deletion and insertion.
 For a word spanning the cursor it checks both parts in full and uses a
-single deleteSurroundingText call. Undo, swipe alternatives and
-dictation also check context. Android does not provide atomic updates
+single deleteSurroundingText call. Undo and swipe alternatives require
+matching context. Android does not provide atomic updates
 conditional on matching text.
 An editor that rewrites text can invalidate a pending result. Prefer
 leaving its text intact over applying a delayed change at a new cursor.
@@ -75,8 +76,23 @@ sentence case. Otherwise an inaccessible field looks like the start
 of a sentence for every letter. [TYPE_NULL][type] requests virtual
 key events. KeyCharacterMap supplies key combinations where possible.
 Some older editors ignore multi-character events for unmapped text.
-Auto-complete fields use their own candidate UI. DBoard also respects
-the AOSP nm and noMicrophoneKey hints and private learning exclusions.
+
+## Explicit recognition
+
+DBoard ignores `nm` and `noMicrophoneKey`. Number, phone and date
+keypads still skip both forms of recognition. Auto-complete and
+no-suggestions fields keep their own candidate UI. Neither flag
+disables dictation or swipe. The swipe decoder uses available preceding
+words locally. Personal ranking and learning still require an eligible
+field with readable context.
+
+Both inputs can replace the initial selection. The session, document
+version and reported cursor changes guard delayed results. When possible,
+DBoard rechecks the surrounding text and up to 512 UTF-16 units of the
+selection. A failed check discards the result and refreshes the window
+for the next attempt. Password and key-only fields never read the
+editor. They and other editors without readable context use direct
+writes. DBoard cannot detect unreported changes in those fields.
 
 [around]:
 https://developer.android.com/reference/android/view/inputmethod/SurroundingText

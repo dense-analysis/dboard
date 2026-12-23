@@ -1,6 +1,6 @@
 # Feature inventory
 
-This is the user-facing inventory for DBoard 0.2.1. All features require
+This is the user-facing inventory for DBoard 0.2.2. All features require
 Android 9 or later on a supported ABI. Unless specified, a feature is
 fixed and needs no permission or external model. **Implemented** means
 code is connected. **Verified** means the listed behaviour was exercised.
@@ -74,15 +74,15 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   On by default. DBoard remembers names and word choices on the device.
   Turn off Learn from typing in Typing to opt out. Hold a suggestion
   and drag it to the bin to remove it.
-- **Implemented** — [Private fields](privacy.md). Passwords skip
-  surrounding text. Private input disables personal data, clipboard
-  tools and speech. Controlled by the editor.
+- **Implemented** — [Private fields](privacy.md). Private input disables
+  personal data and clipboard tools. Passwords also skip surrounding
+  text and hide speech drafts and swipe trails.
 
 ## Recognition
 
 - **Implemented** — [Swipe](features/swipe-typing.md). On by
   default with the external FUTO Swipe Model. Toggle in Typing.
-  Follows the finger, inserts the first result and offers alternatives.
+  Works on letter keys. Offers alternatives in readable ordinary text.
   Backspace deletes one character. Choose an alternative to replace
   the word at the cursor. The dictionaries include names, technical
   terms and compounds.
@@ -91,7 +91,8 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   can time out when taps follow. See [measurements](benchmarks.md)
   and [alpha checks](testing.md).
 - **Implemented** — [Local dictation](features/speech-recognition.md).
-  Tap microphone to start. Stop to insert or cancel to discard.
+  Tap the microphone in any text field. Stop to insert or cancel to
+  discard. Numeric keypads omit both recognition controls.
   Requires RECORD_AUDIO and one speech pack.
 - **Implemented** — [Speech engines](features/speech-recognition.md).
   Automatic mode prefers Parakeet Ultra. Whisper small.en is the

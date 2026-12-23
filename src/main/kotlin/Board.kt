@@ -126,7 +126,13 @@ class Board : InputMethodService(), BoardActions {
         start = info.initialSelStart
         end = info.initialSelEnd
         clips.configure(field.privateMode)
-        if (field.words) language.prepare(app.options.language, field.personal)
+        prepareLanguage()
+    }
+
+    private fun prepareLanguage() {
+        if (field.words || (field.recognition && app.options.swipe && Pack.SWIPE in app.installed)) {
+            language.prepare(app.options.language, field.personal)
+        }
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -150,7 +156,7 @@ class Board : InputMethodService(), BoardActions {
             generation == token && currentInputConnection === connection
         }
         val doc = Document(editor, field, start, end)
-        if (field.words) language.prepare(app.options.language, field.personal)
+        prepareLanguage()
         val options = configuration ?: app.options.copy(learn = false)
         val session = Typing(doc, field, options, app.vocabulary, language) {
             typing?.let { view.render(it) }
@@ -161,7 +167,7 @@ class Board : InputMethodService(), BoardActions {
         if (field.clipboard && app.options.imagePreviews) offerImages(info, connection, session, view)
         val granted = app.microphoneResult
         app.microphoneResult = null
-        if (field.voice && granted != null) {
+        if (field.recognition && granted != null) {
             if (granted) view.message("Tap the microphone to start")
             else view.message("Microphone off · App permissions") {
                 val details = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
@@ -208,12 +214,10 @@ class Board : InputMethodService(), BoardActions {
             }
             voice.release()
         }
-        val session = typing ?: return
+        if (typing == null) return
         if (configuration != app.options) {
             currentInputEditorInfo?.let { begin(it) }
-        } else if (field.words) {
-            language.prepare(app.options.language, session.field.personal)
-        }
+        } else prepareLanguage()
     }
 
     private fun stopSession() {
@@ -441,7 +445,11 @@ class Board : InputMethodService(), BoardActions {
     override fun microphone() {
         val view = keyboard ?: return
         val session = typing ?: return
-        if (!field.voice || !app.ready) return
+        if (!session.field.recognition) return
+        if (!app.ready) {
+            view.message("Keyboard starting… Tap the microphone again")
+            return
+        }
         val pack = app.options.engine(app.installed)
         if (pack == null) {
             view.message("Install a voice model") { open("models") }
@@ -449,10 +457,6 @@ class Board : InputMethodService(), BoardActions {
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(this, MicrophonePermission::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return
-        }
-        if (session.doc.selection) {
-            view.message("Place the cursor to dictate")
             return
         }
         order.clear()
@@ -465,7 +469,9 @@ class Board : InputMethodService(), BoardActions {
             override fun listening() = panel.listen()
             override fun transcribing() = panel.working()
             override fun level(volume: Float) = panel.meter(volume)
-            override fun draft(text: String) = panel.update(text)
+            override fun draft(text: String) {
+                if (!session.field.sensitive) panel.update(text)
+            }
             override fun complete(text: String) {
                 view.closePanel()
                 if (typing === session && !session.dictation(text, anchor)) {

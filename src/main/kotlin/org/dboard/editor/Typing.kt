@@ -433,44 +433,49 @@ class Typing(
         request()
     }
 
+    private fun canInsertRecognition(anchor: Long): Boolean {
+        if (!active || !field.recognition || anchor != doc.version) return false
+        if (doc.matchesInput()) return true
+        // Drop the stale result, then allow the next attempt at the new cursor.
+        reset()
+        doc.refresh()
+        changed()
+        return false
+    }
+
     fun wordSwipe(gesture: Gesture, complete: (Boolean) -> Unit) {
-        if (!active || !field.words || !options.swipe) { complete(false); return }
-        if (!doc.hasContext) {
-            doc.refresh()
-            if (!doc.hasContext) { complete(false); return }
-        }
+        if (!active || !field.recognition || !options.swipe) { complete(false); return }
+        if (!doc.hasContext) doc.refresh()
         pending = null
         val token = ++version
         val anchor = doc.version
-        val previous = contextOf(doc.before)
+        val suggest = field.words && doc.hasContext
+        val previous = if (suggest) contextOf(doc.before) else null
         val history = doc.before.history()
         val upperCase = upper
-        source.swipe(gesture, history, field.personal) { result ->
-            if (!active || token != version || anchor != doc.version) { complete(false); return@swipe }
-            val alternatives = rank(result, previous).map { it.formatted(upperCase, locked) }.distinct()
-            val best = alternatives.firstOrNull()
-            val gap = nextSpace()
-            if (best != null && !doc.matches()) {
-                // Discard this result. A stale or unavailable editor window
-                // must not prevent every subsequent swipe in this session.
-                reset()
-                doc.refresh()
-                changed()
+        source.swipe(gesture, history, suggest && field.personal) { result ->
+            if (token != version || result.isEmpty() || !canInsertRecognition(anchor)) {
                 complete(false)
                 return@swipe
             }
+            val ranked = if (suggest) rank(result, previous) else result.take(1)
+            val alternatives = ranked.map { it.formatted(upperCase, locked) }.distinct()
+            val best = alternatives.firstOrNull()
+            val gap = if (field.kind == Kind.LITERAL && accepted?.swipe == true) " " else nextSpace()
             if (best == null || !doc.put(gap + best)) {
                 complete(false)
                 return@swipe
             }
-            if (learning) {
+            if (suggest && learning) {
                 if (gap.isNotEmpty()) observation()?.let { observe(it, gap) }
                 val replaced = editedFrom?.takeIf { typed.isEmpty() }
                 preferences.record(previous, best, if (replaced == null) Signal.TYPED else Signal.CORRECTED, replaced)
             }
             reset()
-            accepted = Accepted(best, gap, swipe = true)
-            choices = alternatives.drop(1).take(3)
+            if (suggest || (field.kind == Kind.LITERAL && doc.hasContext)) {
+                accepted = Accepted(best, gap, swipe = true)
+                choices = alternatives.drop(1).take(3)
+            }
             changed()
             complete(true)
         }
@@ -491,9 +496,9 @@ class Typing(
     }
 
     fun dictation(text: String, anchor: Long): Boolean {
-        if (!active || !field.voice || text.isBlank() || doc.version != anchor || !doc.matches()) return false
+        if (text.isBlank() || !canInsertRecognition(anchor)) return false
         val gap = nextSpace()
-        val tail = if (doc.after.firstOrNull()?.isLetterOrDigit() == true) " " else ""
+        val tail = if (field.words && doc.after.firstOrNull()?.isLetterOrDigit() == true) " " else ""
         reset()
         val result = doc.put(gap + text.trim().formatted(upper) + tail)
         predict()

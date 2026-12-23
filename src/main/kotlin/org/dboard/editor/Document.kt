@@ -11,7 +11,7 @@ interface Editor {
     fun select(start: Int, end: Int): Boolean
 }
 
-data class Window(val before: String, val after: String, val selected: Boolean = false, val cursor: Int = -1)
+data class Window(val before: String, val after: String, val selected: String = "", val cursor: Int = -1)
 
 class Document(
     private val editor: Editor,
@@ -37,7 +37,7 @@ class Document(
     fun refresh() {
         window = if (!field.sensitive && !field.digits && !field.keyEvents) editor.read() else null
         window?.let {
-            if (!it.selected && it.cursor >= 0) {
+            if (it.selected.isEmpty() && it.cursor >= 0) {
                 left = it.cursor
                 right = it.cursor
             }
@@ -71,11 +71,16 @@ class Document(
 
     fun matches(): Boolean = matches(96, 24)
 
-    private fun matches(behind: Int, ahead: Int): Boolean {
+    // Explicit input can replace the original selection. A write-only editor
+    // has only the session and selection callbacks to guard a delayed result.
+    fun matchesInput() = !hasContext || matches(96, 24, allowSelection = true)
+
+    private fun matches(behind: Int, ahead: Int, allowSelection: Boolean = false): Boolean {
         val old = window ?: return false
         val current = editor.read() ?: return false
         if (current.cursor >= 0 && right >= 0 && current.cursor != right) return false
-        return !selection && !old.selected && !current.selected &&
+        if (selection && !allowSelection) return false
+        return old.selected.isNotEmpty() == selection && current.selected == old.selected &&
             current.before.endsWith(old.before.takeLast(behind)) &&
             current.after.startsWith(old.after.take(ahead)) &&
             (old.before.length >= behind || old.before == current.before) &&
@@ -136,7 +141,7 @@ class Document(
         if (!editor.select(base + anchor, base + next)) return false
         moved(base + anchor, base + next)
         selected = combined.substring(minOf(next, anchor), maxOf(next, anchor))
-        window = Window(combined.take(minOf(next, anchor)), combined.drop(maxOf(next, anchor)))
+        window = Window(combined.take(minOf(next, anchor)), combined.drop(maxOf(next, anchor)), selected.take(512))
         if (!extend && (before.length < 24 || after.length < 16)) refresh()
         return true
     }

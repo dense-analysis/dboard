@@ -17,14 +17,13 @@ data class Field(
     val decimal: Boolean = false,
     val multiline: Boolean = false,
     val keyEvents: Boolean = false,
-    val microphone: Boolean = true,
 ) {
     val words get() = kind == Kind.TEXT && !sensitive
     val personal get() = words && !privateMode
     val digits get() = kind == Kind.NUMBER || kind == Kind.DATE || kind == Kind.PHONE
+    val recognition get() = !digits
     val canMove get() = !sensitive && !keyEvents
     val clipboard get() = !privateMode && !sensitive
-    val voice get() = personal && microphone
 
     companion object {
         fun of(type: Int, flags: Int, privateOptions: String? = null): Field {
@@ -55,8 +54,7 @@ data class Field(
                 signed = kind == Kind.NUMBER && type and TYPE_NUMBER_FLAG_SIGNED != 0,
                 decimal = kind == Kind.NUMBER && type and TYPE_NUMBER_FLAG_DECIMAL != 0,
                 multiline = category == TYPE_CLASS_TEXT && type and TYPE_TEXT_FLAG_MULTI_LINE != 0,
-                keyEvents = type == TYPE_NULL,
-                microphone = hints.none { it == "nm" || it == "noMicrophoneKey" })
+                keyEvents = type == TYPE_NULL)
         }
 
         private fun textKind(type: Int, variant: Int): Kind = when (variant) {

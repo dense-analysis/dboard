@@ -1,6 +1,6 @@
 # Component and data register
 
-This inventory covers DBoard 0.2.1. [Notices][notices] are
+This inventory covers DBoard 0.2.2. [Notices][notices] are
 shipped in assets/licenses and displayed in About and licences.
 [Distribution guidance](../licensing.md) and the [build](../building.md)
 describe how to provide the source and build the application.

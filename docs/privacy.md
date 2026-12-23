@@ -95,12 +95,12 @@ device transfer. The dictionary screen requests secure window mode.
 
 ## Sensitive input
 
-Password flags disable reading surrounding text, suggestions, learning,
-dictation and clipboard tools. Private input, including Android's
-no-personalised-learning flag, can still use general local predictions
-and swipe. It excludes personal vocabulary, learning, recent emoji,
-voice and clipboard tools. Literal fields skip word features. An editor that
-mislabels a password field as ordinary text bypasses those signals.
+You can dictate and swipe in every text field. Private input, including
+Android's no-personalised-learning flag, excludes personal vocabulary,
+learning, recent emoji and clipboard tools. Passwords also disable
+surrounding-text reads, suggestions, the swipe trail and the speech
+draft. People nearby can still hear you speak. An editor that mislabels
+a password field as ordinary text bypasses those signals.
 See [editor sessions](technical/input-method.md).
 
 Marked sensitive clips and unsupported formats are skipped. Automatic

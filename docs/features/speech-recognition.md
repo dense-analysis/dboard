@@ -1,8 +1,8 @@
 # Local dictation
 
-[Install a model](model-management.md) in DBoard. In an ordinary text
-field, place the cursor where you want the words and tap the microphone
-at the upper right. Android may ask for microphone permission. Return
+[Install a model](model-management.md) in DBoard. In any text field,
+place the cursor where you want words or select text to replace. Tap the
+microphone at the upper right. Android may ask for permission. Return
 to the field and tap the microphone again after granting access.
 
 While the keyboard says Listening, speak normally. Watch the volume
@@ -10,7 +10,10 @@ indicator and the draft. Tap the square to stop and insert the result.
 Use the cross or Back to discard the session. Switching apps, moving
 the cursor or closing the keyboard can also cancel dictation. Preview
 text stays in the keyboard. The final result is sent to the original
-editor once. Start with a collapsed cursor. A selection is protected.
+editor once.
+
+The receiving app can restrict what it accepts. Number, PIN, phone
+and date keypads omit the microphone.
 
 ## Options
 
@@ -29,8 +32,10 @@ between sessions. See [settings](../configuration.md) for every value.
 ## Privacy and limitations
 
 The recorder runs only on request and does not save audio. Speech
-needs RECORD_AUDIO and the selected local model. It is unavailable in
-password, incognito, numeric and literal fields. Denying permission
+needs RECORD_AUDIO and the selected local model. Password fields hide
+the draft. Speaking a secret can reveal it to others nearby.
+Editors that withhold surrounding text receive the transcript without
+automatic spacing or sentence capitalisation. Denying permission
 leaves ordinary typing available. Use Android's App info → Permissions
 if repeated denial suppresses the prompt. No network fallback exists.
 

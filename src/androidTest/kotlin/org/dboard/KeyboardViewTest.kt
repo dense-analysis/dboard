@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.text.InputType.*
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -45,7 +46,7 @@ class KeyboardViewTest {
         override fun emoji() { pressed.add("emoji") }
         override fun choose(word: String) = fail()
         override fun removeSuggestion(word: String) { pressed.add("remove $word") }
-        override fun microphone() = fail()
+        override fun microphone() { pressed.add("dictate") }
         override fun clipboard() = fail()
     }
 
@@ -364,6 +365,57 @@ class KeyboardViewTest {
 
     private fun KeyGrid.send(event: MotionEvent) {
         try { assertTrue(dispatchTouchEvent(event)) } finally { event.recycle() }
+    }
+
+    @Test fun microphoneAndGlideSurviveFieldChanges() = onMain {
+        val actions = Actions()
+        val board = Keyboard(screen(360, 720, 320), actions)
+        val grid = board.keys
+        fun microphone(): View? {
+            val hits = ArrayList<View>()
+            board.findViewsWithText(hits, "Dictate", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            return hits.singleOrNull()
+        }
+        fun swipe() {
+            fun send(key: String, action: Int, time: Long) {
+                val tile = grid.tiles.single { it.key.label == key }
+                grid.send(MotionEvent.obtain(0L, time, action, tile.centreX, tile.centreY, 0))
+            }
+            send("t", MotionEvent.ACTION_DOWN, 0)
+            send("h", MotionEvent.ACTION_MOVE, 75)
+            send("e", MotionEvent.ACTION_UP, 150)
+        }
+        val fields = listOf(
+            Field.of(TYPE_CLASS_TEXT, 0, "nm"), Field.of(TYPE_CLASS_TEXT, 0, "app.noMicrophoneKey"),
+            Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_NO_SUGGESTIONS, 0),
+            Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_AUTO_COMPLETE, 0),
+            Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_EMAIL_ADDRESS, 0),
+            Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_URI, 0),
+            Field.of(TYPE_CLASS_TEXT, 0, "incognito"), Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD, 0),
+            Field.of(TYPE_NULL, 0), Field(),
+        )
+        for (field in fields) {
+            board.configure(field, options)
+            board.arrange()
+            assertTrue(checkNotNull(microphone()).performClick())
+            assertEquals(Page.ABC, grid.page)
+            swipe()
+        }
+        assertEquals(List(fields.size) { "dictate" }, actions.pressed)
+        assertEquals(fields.size, actions.gestures.size)
+        for (type in listOf(TYPE_CLASS_NUMBER, TYPE_CLASS_NUMBER or TYPE_NUMBER_VARIATION_PASSWORD,
+            TYPE_CLASS_PHONE, TYPE_CLASS_DATETIME)) {
+            board.configure(Field.of(type, 0), options)
+            board.arrange()
+            assertEquals(Page.KEYPAD, grid.page)
+            assertNull(microphone())
+            assertTrue(grid.tiles.none { it.key.letter })
+        }
+        board.configure(Field(), options.copy(swipe = false))
+        board.arrange()
+        assertNotNull(microphone())
+        swipe()
+        assertEquals(fields.size, actions.gestures.size)
     }
 
     @Test fun recordedTraceSurvivesBatchingAndNumberRow() {

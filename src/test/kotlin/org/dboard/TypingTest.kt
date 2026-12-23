@@ -21,7 +21,9 @@ class TypingTest {
         override fun read(): Window? {
             reads++
             if (!readable) return null
-            return Window(text.take(minOf(left, right)), text.drop(maxOf(left, right)), left != right, right)
+            val start = minOf(left, right)
+            val end = maxOf(left, right)
+            return Window(text.take(start), text.drop(end), text.substring(start, end).take(512), right)
         }
         override fun write(value: String): Boolean {
             if (!accepts) return false
@@ -70,6 +72,7 @@ class TypingTest {
         override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) {
             gesture = done
             this.history = history
+            if (personal) private = false
         }
     }
 
@@ -209,7 +212,9 @@ class TypingTest {
         typing.shift(4000)
         typing.typeAll("one")
         assertTrue(editor.text.endsWith("One"))
-        assertFalse(typing.dictation("new words", typing.doc.version))
+        typing.type(" ", 5000)
+        assertTrue(typing.dictation("new words", typing.doc.version))
+        assertTrue(editor.text.endsWith("One new words"))
     }
 
     @Test fun cursorOffsetGuardsRepeatedPassagesEvenBeforeASelectionCallback() {
@@ -235,12 +240,136 @@ class TypingTest {
         for (flags in listOf("nm", "org.example.noMicrophoneKey", "x, nm, y")) {
             val field = Field.of(TYPE_CLASS_TEXT, 0, flags)
             assertTrue(field.personal)
-            assertFalse(field.voice)
+            val typing = open(field)
+            assertTrue(typing.dictation("hello", typing.doc.version))
         }
         for (flags in listOf("incognitoMode", "com.example.noPersonalizedLearning")) {
             val field = Field.of(TYPE_CLASS_TEXT, 0, flags)
-            assertFalse(field.voice || field.clipboard || field.personal)
+            assertFalse(field.clipboard || field.personal)
+            val typing = open(field)
+            assertTrue(typing.dictation("hello", typing.doc.version))
         }
+    }
+
+    @Test fun recognitionWithoutSuggestionsDoesNotUseOrTeachPrivateWords() {
+        val variants = listOf(TYPE_TEXT_FLAG_AUTO_COMPLETE, TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            TYPE_TEXT_VARIATION_FILTER, TYPE_TEXT_VARIATION_PHONETIC, TYPE_TEXT_VARIATION_URI,
+            TYPE_TEXT_VARIATION_EMAIL_ADDRESS, TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
+        for (variant in variants) {
+            val field = Field.of(TYPE_CLASS_TEXT or variant, EditorInfo.IME_ACTION_SEARCH, "app.nm")
+            editor.text = "example"
+            editor.select(3, 3)
+            val typing = open(field)
+            assertTrue(typing.dictation("test", typing.doc.version))
+            typing.wordSwipe(gesture) { assertTrue(it) }
+            assertEquals(listOf("exatest"), source.history)
+            source.gesture!!(listOf("cat", "car"))
+            assertEquals("exatestcatmple", editor.text)
+            assertTrue(typing.choices.isEmpty())
+        }
+        assertTrue(source.private)
+        assertTrue(source.requests.isEmpty())
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun searchSwipesUseAvailableContextAndKeepTheStripEmpty() {
+        val typing = open(Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            EditorInfo.IME_ACTION_SEARCH, "nm"))
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("first", "fire"))
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        assertEquals(listOf("first"), source.history)
+        source.gesture!!(listOf("result"))
+        assertEquals("first result", editor.text)
+        assertTrue(typing.choices.isEmpty())
+        assertTrue(source.private)
+    }
+
+    @Test fun passwordsAndKeyOnlyEditorsAcceptRecognitionWithoutReadingOrLearning() {
+        val types = listOf(TYPE_NULL, TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD,
+            TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+        for (type in types) {
+            val typing = open(Field.of(type, 0))
+            typing.wordSwipe(gesture) { assertTrue(it) }
+            source.gesture!!(listOf("cat", "car"))
+            assertTrue(typing.dictation("dog", typing.doc.version))
+            assertTrue(editor.text.endsWith("catdog"))
+            assertTrue(typing.choices.isEmpty())
+            assertTrue(source.history.isEmpty())
+        }
+        assertTrue(source.private)
+        assertEquals(0, editor.reads)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun numericKeypadsSkipRecognition() {
+        for (type in listOf(TYPE_CLASS_NUMBER, TYPE_CLASS_NUMBER or TYPE_NUMBER_VARIATION_PASSWORD,
+            TYPE_CLASS_PHONE, TYPE_CLASS_DATETIME)) {
+            val typing = open(Field.of(type, 0))
+            typing.wordSwipe(gesture) { assertFalse(it) }
+            assertFalse(typing.dictation("123", typing.doc.version))
+        }
+        assertNull(source.gesture)
+        assertEquals("", editor.text)
+        assertEquals(0, editor.reads)
+    }
+
+    @Test fun recognitionReplacesOnlyTheOriginalSelection() {
+        editor.text = "old query"
+        editor.select(0, 3)
+        val typing = open(Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_NO_SUGGESTIONS, 0))
+        assertTrue(typing.dictation("new", typing.doc.version))
+        assertEquals("new query", editor.text)
+        editor.select(4, 9)
+        assertTrue(typing.selectionChanged(4, 9))
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("search"))
+        assertEquals("new search", editor.text)
+        val anchor = typing.doc.version
+        editor.select(0, 3)
+        assertFalse(typing.dictation("stale", anchor))
+        assertEquals("new search", editor.text)
+    }
+
+    @Test fun dictationRetriesAfterAnEditorRewriteAtTheSameSelection() {
+        editor.text = "old"
+        editor.select(0, 3)
+        val typing = open()
+        editor.text = "new"
+        assertFalse(typing.dictation("late", typing.doc.version))
+        assertEquals("new", editor.text)
+        assertTrue(typing.dictation("retry", typing.doc.version))
+        assertEquals("Retry", editor.text)
+    }
+
+    @Test fun losingAccessDuringRecognitionDiscardsOnlyTheOutstandingResult() {
+        val typing = open()
+        typing.typeAll("hi")
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        editor.readable = false
+        source.gesture!!(listOf("late"))
+        assertEquals("Hi", editor.text)
+        assertTrue(typing.dictation("!", typing.doc.version))
+        assertEquals("Hi!", editor.text)
+    }
+
+    @Test fun blindRecognitionStillChecksSessionAndCursorAndRespectsSwipeOptOut() {
+        val field = Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD, 0)
+        open(field, Options(swipe = false)).wordSwipe(gesture) { assertFalse(it) }
+        assertNull(source.gesture)
+        val typing = open(field)
+        val anchor = typing.doc.version
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        assertTrue(typing.selectionChanged(1, 1))
+        source.gesture!!(listOf("late"))
+        assertFalse(typing.dictation("late", anchor))
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        typing.close()
+        source.gesture!!(listOf("late"))
+        assertFalse(typing.dictation("late", typing.doc.version))
+        assertEquals("", editor.text)
+        assertEquals(0, editor.reads)
     }
 
     @Test fun staleGestureAndDictationAreRejected() {
@@ -457,7 +586,7 @@ class TypingTest {
         for (type in flags) {
             val field = Field.of(type, 0)
             assertTrue(field.sensitive)
-            assertFalse(field.clipboard || field.personal || field.voice)
+            assertFalse(field.clipboard || field.personal)
             val typing = open(field, Options(learn = true))
             typing.typeAll("teh  ")
             typing.backspace()
@@ -471,8 +600,12 @@ class TypingTest {
 
     @Test fun privateAndLiteralPolicies() {
         val private = Field.of(TYPE_CLASS_TEXT, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
-        assertFalse(private.personal || private.clipboard || private.voice)
+        assertFalse(private.personal || private.clipboard)
         val typing = open(private, Options(learn = true))
+        assertTrue(typing.dictation("private", typing.doc.version))
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("words"))
+        assertEquals("Private words", editor.text)
         typing.typeAll("local local local ")
         assertTrue(source.private)
         assertTrue(vocabulary.words.isEmpty())
@@ -687,12 +820,16 @@ class TypingTest {
     @Test fun swipeRetriesAnInitiallyUnavailableEditorBeforeRecognition() {
         editor.readable = false
         val typing = open()
-        typing.wordSwipe(gesture) { assertFalse(it) }
-        assertNull(source.gesture)
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(listOf("hello", "help"))
+        assertEquals("hello", editor.text)
+        assertTrue(typing.choices.isEmpty())
+        assertTrue(source.private)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
         editor.readable = true
         typing.wordSwipe(gesture) { assertTrue(it) }
-        source.gesture!!(listOf("hello"))
-        assertEquals("Hello", editor.text)
+        source.gesture!!(listOf("again"))
+        assertEquals("hello again", editor.text)
     }
 
     @Test fun editorRewriteDoesNotPermanentlyBlockBackspace() {

@@ -102,7 +102,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         suggestions.gravity = Gravity.CENTER_VERTICAL
         centre.addView(suggestions, -1, -1)
         strip.addView(centre, LinearLayout.LayoutParams(0, -1, 1f))
-        val right = if (policy.voice) SymbolButton(context, Icon.MIC, "Dictate", colours, click = events::microphone)
+        val right = if (policy.recognition) SymbolButton(context, Icon.MIC, "Dictate", colours, click = events::microphone)
             else if (policy.clipboard) SymbolButton(context, Icon.GEAR, "Settings", colours, click = events::settings)
             else Space(context)
         strip.addView(right, dp(44), dp(44))

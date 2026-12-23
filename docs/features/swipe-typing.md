@@ -19,9 +19,19 @@ so typing can resume. The dictionary can still respond during loading.
 Both English layouts use the FUTO Swipe Model with local dictionary
 constraints and up to eight preceding words. Add unusual spellings to
 the [personal dictionary](personalisation.md). Private fields skip
-personal data. Passwords, literal input and number pads disable swipes.
-Pausing briefly at a turn can help with repeated letters. Proper names
-outside the dictionaries may need to be typed.
+personal data. Pausing briefly at a turn can help with repeated letters.
+Proper names outside the dictionaries may need to be typed.
+
+Swipe works on the letter keys in every field, even when the app
+provides its own suggestions. The result replaces any selected text.
+In search fields that disable suggestions, successive swipes insert
+separate words. Email, URL and password fields add no spaces.
+Number, PIN, phone and date keypads omit swipe typing.
+
+Without surrounding text, DBoard inserts the best match directly.
+Enter spaces manually. Alternatives need ordinary text with readable
+context. Password fields also hide the swipe trail. See
+[sensitive input](../privacy.md#sensitive-input).
 
 DBoard checks for sustained jitter once you lift your finger. It leaves
 short paths and isolated corners alone. On very uneven traces it smooths
@@ -49,4 +59,4 @@ gesture requests a fresh decoder. The same applies after a full model
 timeout. A 350 ms tap deadline leaves the model alone. If the editor window
 has changed unexpectedly, DBoard discards the stale result and refreshes
 the window. Swipe again to insert at the current cursor. Recovery needs
-the native worker to return and the editor to provide readable context.
+the native worker to return and an editor that accepts input.

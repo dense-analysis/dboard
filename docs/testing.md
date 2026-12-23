@@ -1,5 +1,50 @@
 # Testing
 
+## 0.2.2 alpha
+
+Debug and unsigned release builds passed both APK audits. Both
+manifests report 0.2.2 with Android version code 8. The debug signature
+verified and all 35 assets matched their checksums, including the
+updated component notice. Debug lint reported four existing warnings
+and no errors.
+
+### Dictation and swipe across fields
+
+TypingTest reproduced blocked recognition in search, email, URL,
+password, private and key-only fields. The revised suite also checks
+numeric keypad exclusions, disabled swiping, unavailable context,
+selection changes and an editor rewriting the selected text.
+
+With cached models, 125 JVM tests passed. Only the opt-in network test
+skipped. VoiceTest delivered recorded speech with Parakeet v3, Ultra
+and Whisper small.en. SpeechBenchmark used Ultra with one sample per
+group. CTest passed. The host swipe replay processed 2,500 development
+gestures with the GB dictionary and adaptive smoothing.
+
+On Android 11, KeyboardViewTest activated Dictate and dispatched a
+swipe after switching between ten text field configurations. It also
+checked four numeric keypad configurations and the swipe opt-out.
+Both IntegrationTest checks of Android input connections passed.
+
+The Android 11 emulator stopped during the cross-app fixture run and
+again while installing 0.2.2 over 0.2.1. Those checks remain unverified,
+as do live microphone capture on a phone and Android 12 or newer.
+
+On a disposable Android profile install the debug app, fixture and
+both test APKs. Select DBoard and install the English swipe model.
+Use the following checks with swipe typing enabled.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    view=org.dboard.KeyboardViewTest
+    test=microphoneAndGlideSurviveFieldChanges
+    adb shell am instrument -w -e class "$view#$test" \
+        org.dboard.test/$runner
+    t=org.dboard.fixture.KeyboardTest
+    fields="$t#privatePasswordAndNumericFields"
+    swipe="$t#swipeInSearchAndPasswordFields"
+    adb shell am instrument -w -e liveIme true -e swipe required \
+        -e class "$fields,$swipe" org.dboard.fixture.test/$runner
+
 ## Full stop and pound menus
 
 The debug build, APK audit and 114 JVM tests passed. Four opt-in

@@ -18,6 +18,11 @@ editor. Phone fields add plus, star and hash. Time and date fields
 offer separators. Enter reflects the action requested by the app,
 including search, next, go, send and done.
 
+The microphone stays at the top right for all text fields. Hold
+Clipboard for Settings. When clipboard access is disabled, tap Settings
+on the left. Number, PIN, phone and date keypads omit both dictation
+and swipe typing.
+
 In Keys.kt each row occupies ten letter widths including side insets.
 KeyGrid.kt measures the grid from the available screen height. The
 optional number row takes 84% of a letter row. Landscape disables the
@@ -28,8 +33,7 @@ The first Android 11 portrait inspection used a 720 × 1440 display at
 320 dpi. The search layout fit the screen. Other layouts and densities
 are tracked in [testing](../testing.md).
 
-Editors supplying their own completions disable the keyboard ranker.
+Editors supplying their own completions keep their suggestion UI.
 Legacy key-only fields receive virtual key events. Support for pasting
-and unmapped characters there depends on the receiving editor. A field
-requesting its own microphone control can suppress Dictate. For the
+and unmapped characters there depends on the receiving editor. For the
 Android flags, see [editor sessions](../technical/input-method.md).

@@ -94,7 +94,7 @@ internal class Touch(private val grid: KeyGrid) {
         grid.postDelayed(hold, delay)
     }
 
-    private fun canSwipe(tile: Tile) = tile.key.letter && grid.options.swipe && grid.policy.words
+    private fun canSwipe(tile: Tile) = tile.key.letter && grid.options.swipe && grid.policy.recognition
 
     private fun hold() {
         val tile = initial ?: return
@@ -239,7 +239,7 @@ internal class Touch(private val grid: KeyGrid) {
 
     fun draw(canvas: Canvas) {
         val colours = grid.colours
-        if (mode == Mode.GLIDE || endTime != 0L) {
+        if (!grid.policy.sensitive && (mode == Mode.GLIDE || endTime != 0L)) {
             val age = if (endTime == 0L) 0 else SystemClock.uptimeMillis() - endTime
             pen.style = Paint.Style.STROKE
             pen.color = colours.trail
