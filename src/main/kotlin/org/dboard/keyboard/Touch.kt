@@ -8,7 +8,7 @@ import android.view.ViewConfiguration
 import org.dboard.language.Trace
 import kotlin.math.*
 
-/** One active path. Rollover commits the older tap first, regardless of lift order. */
+/** One typing path plus an optional Shift finger. Older taps commit first. */
 internal class Touch(private val grid: KeyGrid) {
     private enum class Mode { TAP, HOLD, REPEAT, GLIDE, MOVE, SELECT, ERASE, CONSUMED }
     private var trace: Trace? = null
@@ -18,11 +18,15 @@ internal class Touch(private val grid: KeyGrid) {
     private var mode = Mode.TAP
     private var id = -1
     private var initial: Tile? = null
+    private var shift: Tile? = null
+    private var shiftId = -1
+    private var shiftAt = 0L
     private var downX = 0f
     private var downY = 0f
     private var moved = 0
     private var presses = 0
     private val unit get() = grid.width / 10f
+    private val longPress get() = ViewConfiguration.getLongPressTimeout().toLong().coerceIn(350L, 1500L)
     private val hold = Runnable { hold() }
     private val repeat = object : Runnable {
         override fun run() {
@@ -54,18 +58,26 @@ internal class Touch(private val grid: KeyGrid) {
 
     fun event(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> begin(event, 0)
+            MotionEvent.ACTION_DOWN -> {
+                cancel()
+                begin(event, 0)
+            }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (mode == Mode.TAP) {
-                    initial?.let { press(it, event.eventTime) }
+                    // Shift stays down across any number of overlapping taps.
+                    initial?.takeUnless { it === shift }?.let { press(it, event.eventTime) }
+                    clearPath()
                     begin(event, event.actionIndex)
                 }
             }
             MotionEvent.ACTION_MOVE -> handlePoints(event)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                if (event.getPointerId(event.actionIndex) == id) {
-                    handlePoints(event)
-                    finish(event.eventTime)
+                when (event.getPointerId(event.actionIndex)) {
+                    id -> {
+                        handlePoints(event)
+                        finish(event.eventTime)
+                    }
+                    shiftId -> releaseShift()
                 }
             }
             MotionEvent.ACTION_CANCEL -> cancel()
@@ -74,24 +86,28 @@ internal class Touch(private val grid: KeyGrid) {
     }
 
     private fun begin(event: MotionEvent, index: Int) {
-        cancel()
         downX = event.getX(index)
         downY = event.getY(index)
         val tile = grid.hit(downX, downY) ?: return
+        if (tile === shift) return
         id = event.getPointerId(index)
         initial = tile
         mode = Mode.TAP
         tile.isPressed = true
         grid.buzz(grid.options.feedback)
+        if (tile.key.action == Action.SHIFT) {
+            shift = tile
+            shiftId = id
+            shiftAt = event.eventTime
+            grid.actions.holdShift(true)
+        }
         if (canSwipe(tile)) {
             trace?.add(downX, downY, event.eventTime)
             trail.moveTo(downX, downY)
             lastX = downX
             lastY = downY
         }
-        val delay = if (tile.key.action == Action.DELETE) 385L else
-            ViewConfiguration.getLongPressTimeout().toLong().coerceIn(350L, 1500L)
-        grid.postDelayed(hold, delay)
+        grid.postDelayed(hold, if (tile.key.action == Action.DELETE) 385L else longPress)
     }
 
     private fun canSwipe(tile: Tile) = tile.key.letter && grid.options.swipe && grid.policy.recognition
@@ -101,6 +117,8 @@ internal class Touch(private val grid: KeyGrid) {
         if (mode != Mode.TAP) return
         val key = tile.key
         when {
+            // Give feedback now, but only lock on release if no other key joins.
+            key.action == Action.SHIFT -> Unit
             key.action == Action.DELETE -> {
                 mode = Mode.REPEAT
                 repeat.run()
@@ -160,6 +178,7 @@ internal class Touch(private val grid: KeyGrid) {
             abs(dx) > unit * 1.45f || abs(y - downY) > grid.rowHeight -> {
                 mode = Mode.CONSUMED
                 tile.isPressed = false
+                if (tile === shift) releaseShift()
                 grid.removeCallbacks(hold)
             }
         }
@@ -202,7 +221,7 @@ internal class Touch(private val grid: KeyGrid) {
     private fun finish(time: Long) {
         val tile = initial ?: return
         when (mode) {
-            Mode.TAP -> press(tile, time)
+            Mode.TAP -> if (tile === shift && time - shiftAt >= longPress) grid.actions.caps() else press(tile, time)
             Mode.GLIDE -> {
                 trail.lineTo(lastX, lastY)
                 endTime = SystemClock.uptimeMillis()
@@ -213,14 +232,26 @@ internal class Touch(private val grid: KeyGrid) {
             Mode.ERASE -> if (moved > 0) grid.actions.delete(moved)
             else -> Unit
         }
+        if (tile === shift) releaseShift()
         clear()
+    }
+
+    private fun releaseShift() {
+        shiftId = -1
+        shift?.isPressed = false
+        // If Shift lifts first, the letter already under the other finger
+        // keeps its case until it commits or is cancelled.
+        if (initial != null && initial !== shift) return
+        shift = null
+        grid.actions.holdShift(false)
     }
 
     private fun clear() {
         grid.removeCallbacks(hold)
         grid.removeCallbacks(repeat)
-        initial?.isPressed = false
+        if (initial !== shift) initial?.isPressed = false
         initial = null
+        if (shift != null && shiftId == -1) releaseShift()
         id = -1
         presses = 0
         mode = Mode.TAP
@@ -231,10 +262,15 @@ internal class Touch(private val grid: KeyGrid) {
         grid.invalidate()
     }
 
-    fun cancel() {
+    private fun clearPath() {
         endTime = 0
         trail.rewind()
         clear()
+    }
+
+    fun cancel() {
+        shiftId = -1
+        clearPath()
     }
 
     fun draw(canvas: Canvas) {

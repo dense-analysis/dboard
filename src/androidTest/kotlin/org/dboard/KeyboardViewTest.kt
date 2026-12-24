@@ -36,7 +36,9 @@ class KeyboardViewTest {
     private class Actions : BoardActions {
         val pressed = mutableListOf<String>()
         val gestures = mutableListOf<Gesture>()
-        override fun key(key: Key, x: Float, y: Float, time: Long) { pressed.add(key.label) }
+        var shiftHeld = false
+        override fun holdShift(held: Boolean) { shiftHeld = held }
+        override fun key(key: Key, x: Float, y: Float, time: Long) { pressed.add(key.display(shiftHeld)) }
         override fun gesture(path: Gesture) { gestures.add(path) }
         override fun move(steps: Int, selecting: Boolean) { pressed.add("move $steps $selecting") }
         override fun delete(count: Int) { pressed.add("delete $count") }
@@ -453,33 +455,98 @@ class KeyboardViewTest {
         }
     }
 
+    private fun KeyGrid.touch(time: Long, type: Int, vararg points: Pair<Int, String>, index: Int = points.lastIndex) {
+        val fingers = Array(points.size) { i -> MotionEvent.PointerProperties().apply {
+            id = points[i].first
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        } }
+        val xy = Array(points.size) { i ->
+            val tile = tiles.single { it.key.label == points[i].second }
+            MotionEvent.PointerCoords().apply {
+                x = tile.centreX
+                y = tile.centreY
+                pressure = 1f
+            }
+        }
+        val action = if (type == MotionEvent.ACTION_POINTER_DOWN || type == MotionEvent.ACTION_POINTER_UP)
+            type or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else type
+        send(MotionEvent.obtain(0, time, action, points.size, fingers, xy, 0, 0, 1f, 1f,
+            0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0))
+    }
+
     @Test fun tapsCommitInPressOrderAndCancelDoesNotType() = onMain {
         val actions = Actions()
         val board = Keyboard(screen(370, 740, 440), actions)
         val grid = board.keys
         board.configure(Field(), options)
         board.arrange()
-        val keys = listOf("t", "h").map { name -> grid.tiles.first { it.key.label == name } }
-        val fingers = Array(2) { i -> MotionEvent.PointerProperties().apply {
-            id = i
-            toolType = MotionEvent.TOOL_TYPE_FINGER
-        } }
-        val xy = Array(2) { i -> MotionEvent.PointerCoords().apply {
-            x = keys[i].centreX
-            y = keys[i].centreY
-            pressure = 1f
-        } }
-        fun send(time: Long, type: Int, both: Boolean = false) {
-            val action = if (both) type or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else type
-            grid.send(MotionEvent.obtain(0, time, action, if (both) 2 else 1, fingers, xy, 0, 0, 1f, 1f,
-                0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0))
-        }
-        send(0, MotionEvent.ACTION_DOWN)
-        send(30, MotionEvent.ACTION_POINTER_DOWN, true)
-        send(66, MotionEvent.ACTION_POINTER_UP, true)
-        send(82, MotionEvent.ACTION_UP)
-        send(98, MotionEvent.ACTION_DOWN)
-        send(107, MotionEvent.ACTION_CANCEL)
+        val t = 0 to "t"
+        val h = 1 to "h"
+        grid.touch(0, MotionEvent.ACTION_DOWN, t)
+        grid.touch(30, MotionEvent.ACTION_POINTER_DOWN, t, h)
+        grid.touch(66, MotionEvent.ACTION_POINTER_UP, t, h)
+        grid.touch(82, MotionEvent.ACTION_UP, t)
+        grid.touch(98, MotionEvent.ACTION_DOWN, t)
+        grid.touch(107, MotionEvent.ACTION_CANCEL, t)
         assertEquals(listOf("t", "h"), actions.pressed)
+    }
+
+    @Test fun heldShiftSurvivesOverlappingLettersAndEitherLiftOrder() = onMain {
+        val actions = Actions()
+        val board = Keyboard(screen(360, 720, 320), actions)
+        val grid = board.keys
+        board.configure(Field(), options)
+        board.arrange()
+        val shift = 4 to "Shift"
+        val a = 7 to "a"
+        val b = 2 to "b"
+        val tile = grid.tiles.single { it.key.action == Action.SHIFT }
+        grid.touch(0, MotionEvent.ACTION_DOWN, shift)
+        assertTrue(actions.shiftHeld)
+        grid.touch(1800, MotionEvent.ACTION_POINTER_DOWN, shift, a)
+        grid.touch(1830, MotionEvent.ACTION_POINTER_DOWN, shift, a, b)
+        grid.touch(1850, MotionEvent.ACTION_POINTER_UP, shift, a, b)
+        grid.touch(1870, MotionEvent.ACTION_POINTER_UP, shift, a)
+        assertEquals(listOf("A", "B"), actions.pressed)
+        assertTrue(tile.isPressed)
+        grid.touch(1900, MotionEvent.ACTION_POINTER_DOWN, shift, a)
+        grid.touch(1950, MotionEvent.ACTION_POINTER_UP, shift, a)
+        grid.touch(2000, MotionEvent.ACTION_UP, shift)
+        assertFalse(actions.shiftHeld)
+        assertFalse(tile.isPressed)
+        grid.touch(2100, MotionEvent.ACTION_DOWN, shift)
+        grid.touch(2130, MotionEvent.ACTION_POINTER_DOWN, shift, b)
+        grid.touch(2150, MotionEvent.ACTION_POINTER_UP, shift, b, index = 0)
+        grid.touch(2180, MotionEvent.ACTION_UP, b)
+        grid.touch(2200, MotionEvent.ACTION_DOWN, a)
+        grid.touch(2250, MotionEvent.ACTION_UP, a)
+        assertEquals(listOf("A", "B", "A", "B", "a"), actions.pressed)
+        assertTrue(actions.gestures.isEmpty())
+    }
+
+    @Test fun onlySoloShiftTapsOrHoldsToggleCase() = onMain {
+        val actions = Actions()
+        val board = Keyboard(screen(360, 720, 320), actions)
+        val grid = board.keys
+        board.configure(Field(), options)
+        board.arrange()
+        val shift = 5 to "Shift"
+        val key = 1 to "a"
+        grid.touch(0, MotionEvent.ACTION_DOWN, shift)
+        grid.touch(60, MotionEvent.ACTION_UP, shift)
+        grid.touch(100, MotionEvent.ACTION_DOWN, shift)
+        grid.touch(1800, MotionEvent.ACTION_UP, shift)
+        assertEquals(listOf("Shift", "caps"), actions.pressed)
+        grid.touch(2000, MotionEvent.ACTION_DOWN, shift)
+        grid.touch(2040, MotionEvent.ACTION_POINTER_DOWN, shift, key)
+        grid.touch(2060, MotionEvent.ACTION_CANCEL, shift, key)
+        assertFalse(actions.shiftHeld)
+        assertTrue(grid.tiles.none { it.isPressed })
+        grid.touch(2100, MotionEvent.ACTION_DOWN, shift)
+        grid.touch(2130, MotionEvent.ACTION_POINTER_DOWN, shift, key)
+        grid.show(Page.SYMBOLS)
+        assertFalse(actions.shiftHeld)
+        assertTrue(grid.tiles.none { it.isPressed })
+        assertEquals(listOf("Shift", "caps"), actions.pressed)
     }
 }

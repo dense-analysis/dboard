@@ -199,6 +199,46 @@ class KeyboardTest {
         expect("T")
     }
 
+    @Test fun holdShiftForCapitals() {
+        tap("a")
+        expect("A")
+        val shift = bounds("Shift")
+        val letters = "bcd".map { bounds(it.toString()) }
+        val start = SystemClock.uptimeMillis()
+        val fingers = Array(2) { i -> MotionEvent.PointerProperties().apply {
+            id = i
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        } }
+        fun point(rect: Rect) = MotionEvent.PointerCoords().apply {
+            x = rect.exactCenterX()
+            y = rect.exactCenterY()
+            pressure = 1f
+        }
+        fun send(action: Int, letter: Rect? = null) {
+            val points = if (letter == null) arrayOf(point(shift)) else arrayOf(point(shift), point(letter))
+            val index = points.lastIndex shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+            inject(MotionEvent.obtain(start, SystemClock.uptimeMillis(), action or index, points.size,
+                fingers, points, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0),
+                synchronous = action != MotionEvent.ACTION_POINTER_DOWN)
+        }
+        send(MotionEvent.ACTION_DOWN)
+        for (letter in letters) {
+            send(MotionEvent.ACTION_POINTER_DOWN, letter)
+            send(MotionEvent.ACTION_POINTER_UP, letter)
+        }
+        expect("ABCD")
+        send(MotionEvent.ACTION_UP)
+        tap("e")
+        expect("ABCDe")
+        hold("Shift")
+        bounds("Caps lock on")
+        tap("f")
+        tap("g")
+        tap("Caps lock on")
+        tap("h")
+        expect("ABCDeFGh")
+    }
+
     @Test fun correctionUndoAndNextWord() {
         tap("t")
         expect("T")

@@ -78,7 +78,10 @@ class Typing(
     internal val showingSwipeAlternatives get() = accepted?.swipe == true
     var locked = false
         private set
-    val upper: Boolean get() {
+    var shiftHeld = false
+        private set
+    val upper get() = shiftHeld || nextUpper
+    private val nextUpper: Boolean get() {
         val before = if (gapAfterPunctuation || accepted != null) doc.before + " " else doc.before
         val automatic = options.capitalise && (doc.hasContext || this.field.capitals == Capitalisation.ALL)
         return locked || (forced ?: (automatic && before.needsCapital(this.field.capitals)))
@@ -98,6 +101,13 @@ class Typing(
         return true
     }
 
+    fun holdShift(held: Boolean) {
+        if (!active || shiftHeld == held) return
+        shiftHeld = held
+        updatePredictionCase()
+        changed()
+    }
+
     fun shift(time: Long) {
         if (!active) return
         if (shiftAt >= 0 && time - shiftAt in 0..360) {
@@ -105,7 +115,7 @@ class Typing(
             forced = null
             shiftAt = -1
         } else {
-            forced = if (locked) null else !upper
+            forced = if (locked) null else !nextUpper
             locked = false
             shiftAt = time
         }
@@ -153,24 +163,27 @@ class Typing(
         return if (field.words && !doc.selection && (last.isLetterOrDigit() || last in ".,?!:;)]”")) " " else ""
     }
 
-    fun type(value: String, time: Long, x: Float = 0f, y: Float = 0f) {
+    fun type(value: String, time: Long, x: Float = 0f, y: Float = 0f, held: Boolean = shiftHeld) {
         if (!active || value.isEmpty()) return
+        if (held) shiftAt = -1
         val c = value.singleOrNull()
         when {
-            c != null && c.isLetter() -> letter(value, x, y)
-            c != null && c in "'’" && typed.isNotEmpty() -> letter(value, x, y)
+            c != null && c.isLetter() -> letter(value, x, y, held)
+            c != null && c in "'’" && typed.isNotEmpty() -> letter(value, x, y, held)
             c != null && c in " .,?!:;\n" -> separator(value, time)
             else -> insert(value)
         }
         changed()
     }
 
-    private fun letter(text: String, x: Float, y: Float) {
+    private fun letter(text: String, x: Float, y: Float, held: Boolean) {
         beforePunctuation = null
+        val capital = held || nextUpper
+        val letter = text.formatted(capital, locked)
         if (!reviewedTail.isNullOrEmpty()) {
             // Direct input edits at the actual cursor, not at the word end.
             val original = editedFrom ?: typed
-            val inserted = doc.put(text.formatted(upper, locked))
+            val inserted = doc.put(letter)
             reset()
             if (inserted) resumeWord(original)
             return
@@ -181,9 +194,8 @@ class Typing(
         val space = if (accepted != null || gapAfterPunctuation) nextSpace() else ""
         val track = doc.hasContext && field.words && (typed.isNotEmpty() || space.isNotEmpty() ||
             (start.canStartWord() && doc.after.firstOrNull()?.joined() != true))
-        val automaticCase = upper && forced == null && !locked
-        val letter = text.formatted(upper, locked)
-        val manual = forced == true || locked
+        val manual = held || forced == true || locked
+        val automaticCase = capital && !manual
         undo = null
         accepted = null
         gapAfterPunctuation = false
@@ -251,7 +263,7 @@ class Typing(
     private fun updatePredictionCase() {
         if (predictions.isEmpty()) return
         val capital = upper
-        choices = predictions.map { it.formatted(capital, locked) }.distinct()
+        choices = predictions.map { it.formatted(capital, locked || shiftHeld) }.distinct()
     }
 
     /** Keep a proposed correction in the centre and the original on the left.
@@ -443,7 +455,7 @@ class Typing(
         return false
     }
 
-    fun wordSwipe(gesture: Gesture, complete: (Boolean) -> Unit) {
+    fun wordSwipe(gesture: Gesture, held: Boolean = shiftHeld, complete: (Boolean) -> Unit) {
         if (!active || !field.recognition || !options.swipe) { complete(false); return }
         if (!doc.hasContext) doc.refresh()
         pending = null
@@ -452,14 +464,15 @@ class Typing(
         val suggest = field.words && doc.hasContext
         val previous = if (suggest) contextOf(doc.before) else null
         val history = doc.before.history()
-        val upperCase = upper
+        val upperCase = nextUpper
+        val allCaps = held || locked
         source.swipe(gesture, history, suggest && field.personal) { result ->
             if (token != version || result.isEmpty() || !canInsertRecognition(anchor)) {
                 complete(false)
                 return@swipe
             }
             val ranked = if (suggest) rank(result, previous) else result.take(1)
-            val alternatives = ranked.map { it.formatted(upperCase, locked) }.distinct()
+            val alternatives = ranked.map { it.formatted(upperCase, allCaps) }.distinct()
             val best = alternatives.firstOrNull()
             val gap = if (field.kind == Kind.LITERAL && accepted?.swipe == true) " " else nextSpace()
             if (best == null || !doc.put(gap + best)) {

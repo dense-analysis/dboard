@@ -298,8 +298,15 @@ class Board : InputMethodService(), BoardActions {
         clips.close()
     }
 
+    // Show Shift immediately. Capture its state with each edit, since a
+    // pending swipe can delay the edit until after the finger lifts.
+    override fun holdShift(held: Boolean) {
+        typing?.holdShift(held)
+    }
+
     override fun key(key: Key, x: Float, y: Float, time: Long) {
         val view = keyboard ?: return
+        val held = typing?.shiftHeld == true
         clips.dismissImage()
         view.clearNotice()
         when (key.action) {
@@ -312,12 +319,12 @@ class Board : InputMethodService(), BoardActions {
                 when (key.action) {
                     Action.SHIFT -> session.shift(time)
                     Action.SPACE -> {
-                        session.type(" ", time)
+                        session.type(" ", time, held = held)
                         if (view.keys.page == Page.SYMBOLS || view.keys.page == Page.MORE) view.keys.show(Page.ABC)
                     }
                     Action.DELETE -> session.backspace()
                     Action.ENTER -> session.enter(time)
-                    else -> session.type(key.label, time, x, y)
+                    else -> session.type(key.label, time, x, y, held)
                 }
             }
         }
@@ -326,7 +333,8 @@ class Board : InputMethodService(), BoardActions {
     override fun alternate(text: String) {
         keyboard?.clearNotice()
         clips.dismissImage()
-        order.tap { typing?.type(text, SystemClock.uptimeMillis()) }
+        val held = typing?.shiftHeld == true
+        order.tap { typing?.type(text, SystemClock.uptimeMillis(), held = held) }
     }
     override fun caps() = order.tap { typing?.caps() }
     override fun choose(word: String) = order.tap { typing?.choose(word) }
@@ -341,6 +349,7 @@ class Board : InputMethodService(), BoardActions {
 
     override fun gesture(path: Gesture) {
         val view = keyboard ?: return
+        val held = typing?.shiftHeld == true
         view.clearNotice()
         clips.dismissImage()
         if (Pack.SWIPE !in app.installed) {
@@ -355,7 +364,7 @@ class Board : InputMethodService(), BoardActions {
                 val loading = language.openingSwipe
                 language.prepare(app.options.language, session.field.personal)
                 if (loading) view.message("Opening swipe model…")
-                session.wordSwipe(path) { ok ->
+                session.wordSwipe(path, held) { ok ->
                     if (loading && typing === session) view.clearNotice()
                     if (!ok && typing === session) view.message("Try again or check swipe model") { open("models") }
                     done()

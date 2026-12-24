@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
 
 interface KeyActions {
     fun key(key: Key, x: Float, y: Float, time: Long)
+    fun holdShift(held: Boolean)
     fun gesture(path: Gesture)
     fun move(steps: Int, selecting: Boolean)
     fun delete(count: Int)
@@ -176,7 +177,7 @@ class KeyGrid(context: Context, val actions: KeyActions) : ViewGroup(context) {
             tile.key = key
             tile.colours = colours
             tile.update(shift, lock)
-            tile.isLongClickable = key.alternatives.isNotEmpty() || key.opensEmoji
+            tile.isLongClickable = key.alternatives.isNotEmpty() || key.opensEmoji || key.action == Action.SHIFT
             tile
         }
         requestLayout()
@@ -190,6 +191,7 @@ class KeyGrid(context: Context, val actions: KeyActions) : ViewGroup(context) {
         }
         tile.setOnLongClickListener {
             when {
+                tile.key.action == Action.SHIFT -> actions.caps()
                 tile.key.opensEmoji -> actions.emoji()
                 tile.key.alternatives.isNotEmpty() -> actions.alternate(tile.variants()[tile.key.defaultIndex])
                 else -> return@setOnLongClickListener false

@@ -8,6 +8,39 @@ verified and all 35 assets matched their checksums, including the
 updated component notice. Debug lint reported four existing warnings
 and no errors.
 
+### Holding Shift
+
+The debug APK audit, both debug builds and both instrumentation builds
+passed. Of 129 JVM tests, 125 passed and four opt-in speech and download
+tests skipped. TypingTest covered automatic sentence case, spaces,
+deletions, accents, predictions, password fields, caps lock and delayed
+input. Debug lint passed with four existing app warnings and two fixture
+warnings. A stale file handle in an ignored checkout interrupted the first
+lint run. The rerun used a clean copy of the tracked working files.
+
+A temporary JVM harness exercised Touch with simulated Android events.
+It held Shift past the long-press delay, started the first letter and
+varied how six letter presses and seven lifts overlapped. All 110,410
+sequences preserved order and case and cleared pressed keys and timers.
+
+All 12 KeyboardViewTest cases passed on an Android 11 emulator. They
+included overlapping letters, lifting either finger first, cancelling
+touch, changing pages and distinguishing a solo hold from a tap.
+The System UI stalled during startup. After dismissing its prompt,
+the separate editor test passed. It received `ABCDeFGh` with sentence
+case on A, Shift held for BCD, caps lock for FG and normal case on
+e and h. Physical devices and TalkBack remain untested.
+
+On a disposable device with the debug app, editor fixture and both test
+APKs installed, select DBoard and run
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class org.dboard.KeyboardViewTest \
+        org.dboard.test/$runner
+    test=org.dboard.fixture.KeyboardTest#holdShiftForCapitals
+    adb shell am instrument -w -e liveIme true -e class "$test" \
+        org.dboard.fixture.test/$runner
+
 ### Dictation and swipe across fields
 
 TypingTest reproduced blocked recognition in search, email, URL,

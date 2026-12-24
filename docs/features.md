@@ -20,8 +20,10 @@ for all selectable values and [checklist](checklist.md) for acceptance.
 - **Implemented** — [English variants](features/dictionaries.md).
   English (UK) by default. Select English (US) in Typing for alternate
   frequencies, currency keys and spacebar label.
-- **Implemented** — [Shift and caps lock](features/touch-typing.md).
-  Tap for one letter or double-tap to lock. Starts unlocked.
+- **Verified** — [Shift and caps lock](features/touch-typing.md).
+  Tap for one letter or hold while typing several capitals. Double-tap
+  or hold and release Shift alone to lock. Starts unlocked. Tested
+  [across apps on Android 11](testing.md#holding-shift).
 - **Implemented** — [Editing](features/touch-typing.md). Hold
   backspace to repeat. Enter requests the appropriate action.
 - **Implemented** — [Symbols and accents](features/touch-typing.md).

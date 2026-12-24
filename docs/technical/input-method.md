@@ -20,6 +20,14 @@ conditional on matching text.
 An editor that rewrites text can invalidate a pending result. Prefer
 leaving its text intact over applying a delayed change at a new cursor.
 
+Touch tracks the Shift finger by pointer ID while another finger types.
+Once a second key joins, lifting Shift cannot trigger a tap or caps lock.
+Cancellation, a page change or closing the keyboard clears the hold.
+Typing treats held capitals as intentional, even at a sentence start.
+Board captures the hold with each edit before queuing it. Releasing
+Shift during swipe recognition leaves the word and its alternatives
+in the case requested by the gesture.
+
 The suggestion strip keeps only the latest set of labels. Each change
 restarts a 65 ms timer. Repeated results leave the deadline alone.
 Only display waits. Key presses, candidate searches and corrections

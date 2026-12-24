@@ -123,6 +123,57 @@ class TypingTest {
         assertTrue(editor.text.endsWith("ABCx"))
     }
 
+    @Test fun heldShiftMakesManualCapitalsAcrossWordsWithoutLocking() {
+        val typing = open()
+        typing.holdShift(true)
+        assertFalse(typing.locked)
+        typing.typeAll("teh ")
+        assertEquals("TEH ", editor.text)
+        assertEquals(listOf("T", "TE", "TEH", ""), source.requests.map { it.first })
+        assertEquals("ONE", typing.choices.first())
+        typing.holdShift(false)
+        assertEquals("one", typing.choices.first())
+        typing.holdShift(true)
+        typing.typeAll("ab")
+        typing.backspace()
+        typing.typeAll("é")
+        assertTrue(typing.upper)
+        typing.holdShift(false)
+        assertFalse(typing.upper)
+        typing.typeAll("c. d")
+        assertEquals("TEH AÉc. D", editor.text)
+    }
+
+    @Test fun heldShiftPreservesCapsLockAndWorksWithoutEditorReads() {
+        val typing = open(Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD, 0))
+        typing.holdShift(true)
+        typing.typeAll("a2b")
+        typing.holdShift(false)
+        typing.typeAll("c")
+        typing.caps()
+        typing.holdShift(true)
+        typing.typeAll("d")
+        typing.holdShift(false)
+        assertTrue(typing.locked)
+        typing.typeAll("e")
+        assertEquals("A2BcDE", editor.text)
+        assertEquals(0, editor.reads)
+    }
+
+    @Test fun delayedInputUsesShiftFromTheOriginalTouch() {
+        val typing = open(options = Options(capitalise = false))
+        typing.holdShift(true)
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        typing.holdShift(false)
+        source.gesture!!(listOf("hello", "help"))
+        assertEquals("HELLO", editor.text)
+        assertEquals(listOf("HELP"), typing.choices)
+        typing.type("x", 100, held = true)
+        typing.holdShift(true)
+        typing.type("y", 200, held = false)
+        assertEquals("HELLO Xy", editor.text)
+    }
+
     @Test fun punctuationAndDoubleSpace() {
         val typing = open()
         typing.typeAll("hello  world! how ")
