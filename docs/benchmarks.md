@@ -503,6 +503,70 @@ for GB and 7,497 to 7,505 for US. Wrong changes went from 107 to 103
 and 99 to 96 respectively. Each configuration changed two of the
 2,000 unaltered controls incorrectly.
 
+### Swipe preferences
+
+On 24 December 2026, a temporary host probe logged the top four
+results and scores from the revised GB replay above. The full 49,970
+rows again scored 92.08% first and 95.74% in the top four. Excluding
+1,318 taps and 135 paths outside the grid left 48,517 decoded swipes.
+
+| Intended word | Swipes |
+| --- | ---: |
+| First | 44,817 |
+| Second or third | 1,699 |
+| Fourth | 130 |
+| Absent from all four | 1,871 |
+
+Of the 3,700 misses, 2,001 were beyond the reach of the current
+top-three preference rule. Of those, 1,263 were outside the dictionary.
+Adjacent repeated letters scored 85.98% first on 4,873 swipes.
+
+The JVM replay gave each of 680 anonymous sessions a fresh Vocabulary.
+For each swipe in file order, open a normal text field with the reference
+words before word_idx. Pass the decoder results to Typing.wordSwipe.
+Compare the inserted word to the target ignoring case. In the correction
+trial, call Typing.choose whenever a miss has a correct visible alternative.
+The next field retains the session's preferences. The decoder still uses
+only contiguous reference history as above.
+
+Repeat the same inputs in the same order, retaining each session's
+preferences. Both columns count first-choice errors before any tap.
+
+| Preferences | First pass | Exact repeat |
+| --- | ---: | ---: |
+| None | 3,700 | 3,700 |
+| Learn every insertion | 3,876 | 4,030 |
+| Also pick correct alternatives | 3,818 | 2,190 |
+
+On the first pass with 1,947 simulated corrections, preferences changed
+132 first choices. They fixed six, spoiled 124 and changed two wrong
+guesses to other wrong guesses. Of the 124 regressions, 119 came at
+sentence starts, including 84 changes from “he” to “the”.
+
+Exploratory trials used WordPreferences directly with the same simulated
+corrections. The unchanged rule reproduced both error counts. Each row
+below changes only how sentence starts are handled.
+
+| Trial | First pass | Exact repeat |
+| --- | ---: | ---: |
+| Skip personal ranking | 3,704 | 2,272 |
+| Only count explicit corrections | 3,703 | 2,071 |
+| Require the same previous correction | 3,701 | 2,054 |
+| Limit the score gap to 1.0 | 3,701 | 2,124 |
+
+The third trial allowed a promotion only if the last explicit correction
+of that first guess at a sentence start led to the proposed replacement.
+The fourth rejected promotions more than 1.0 decoder score unit below
+the winner. This threshold came from the first 10,000 development rows.
+The scores are uncalibrated. We explored the other rules after seeing the
+test errors. They need independent validation. None shipped in DBoard.
+
+These are prompted web gestures. Reference text avoids carrying forward
+mistakes. Repeating identical phrases favours memorisation. The simulation
+omits manual retyping, dictionary additions, phone touch handling and
+longer-term personal histories. See the
+[model review](research.md#swipe-accuracy-and-learning).
+
 ## Recorded taps
 
 Use Keith Vertanen and Per Ola Kristensson's [IUI 2023 corpus][iui].

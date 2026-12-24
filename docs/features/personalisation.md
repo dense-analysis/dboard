@@ -42,6 +42,24 @@ five. A correction also reduces the rejected word's score. Two points
 qualify a match for predictions and completions. A swipe can only promote
 one of the decoder's first three visible results.
 
+### What swipes teach DBoard
+
+In ordinary text with readable context and learning on, DBoard counts
+a swiped word as soon as it inserts it. That includes wrong guesses.
+Tap the intended alternative to count a correction. For example, if
+you change “my cat” to “my car”, DBoard can favour “car” next time
+you swipe after “my”. If “car” is fourth, you can still pick it, but
+the preference can only move it up on a later swipe where it ranks
+among the first three.
+
+DBoard learns word choices. It does not save your paths or retrain the
+gesture model. More typing can help with familiar phrases. It can also
+reinforce a common guess in an unrelated sentence, especially at the
+start. If a name never appears, try adding it to Personal dictionary.
+See the [swipe review](../research.md#swipe-accuracy-and-learning).
+
+### Storage
+
 The model keeps eight successors for each of 1,024 recent contexts.
 Scores stop at 255. It keeps evidence for up to 256 unfamiliar spellings.
 Contexts, first observations and hidden words use salted 64-bit identifiers

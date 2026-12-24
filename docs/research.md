@@ -55,6 +55,42 @@ See the [MIT gesture corpus][gestures] for the distinction between
 the original test split and later unfiltered collection rounds.
 The web demo sends input to a server and is never used by DBoard.
 
+### Swipe accuracy and learning
+
+The 24 December 2026 review found no demonstrated English accuracy
+upgrade for DBoard among the published alternatives checked. DBoard
+already pins the latest [FUTO revision][versions], 0a9a44b, with the
+FP32 encoder, English decoder and chosen_planarian context model.
+The latest addition is a quantised encoder. The [model card][weights]
+reports similar accuracy for the encoder alone.
+
+- [YouCoded] reports 91.47% first choices on 1,946 English swipes,
+  against 93.32% for its previous FUTO integration with context.
+- [Compose] reports 89.07% with its shipped dictionary on a different
+  sample. Its 92.00% result adds missing test words to the dictionary.
+
+Both are MIT-licensed encoders and would need changes to the decoder.
+The figures come from their authors. We did not run either in DBoard.
+For a replacement trial, compare the same traces, dictionary, context
+and Android latency, including repeated letters and unfamiliar words.
+
+The [preference replay](benchmarks.md#swipe-preferences) found a
+separate problem. Swipe.kt discards decoder scores. WordPreferences
+can then promote a distant third choice because it was common in a
+similar context. Sentence starts share one context. Even two automatic
+insertions can qualify a word for promotion there.
+
+Prioritise explicit corrections at sentence starts. For example, a
+previous change from “he” to “the” is stronger evidence than using
+“the” twice. This distinction helped on both passes of the replay.
+Also test retaining decoder scores to limit large overrides, and
+whether to promote a fourth choice after an explicit correction.
+Measure both new phrases and deliberate repeats on fresh data.
+
+[versions]: https://huggingface.co/futo-org/futo-swipe/commits/main
+[YouCoded]: https://huggingface.co/youcoded/swipe-typing
+[Compose]: https://huggingface.co/xxparthparekhxx/compose-keyboard-swipe-encoder
+
 ## Speech
 
 [Outspoke] at 5226b7a and [Parakeetype] at 71465d7 are GPLv3 projects.
