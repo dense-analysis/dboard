@@ -16,7 +16,11 @@ interface WordSource {
     fun suggest(
         typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
     )
-    fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit)
+    fun swipe(
+        path: Gesture, history: List<String>, personal: Boolean, hint: String?,
+        done: (List<SwipeCandidate>) -> Unit,
+    )
+    fun lookup(word: String, done: (Membership) -> Unit)
 }
 
 /**
@@ -98,9 +102,23 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
         predictions = null
     }
 
-    override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) {
+    // A separator can beat the suggestions for the final letter. Checking
+    // the exact spelling must neither cancel a newer request nor edit text.
+    override fun lookup(word: String, done: (Membership) -> Unit) {
         val id = session.get()
-        fun complete(words: List<String>) {
+        worker.execute {
+            if (id != session.get()) return@execute
+            val status = safely { lexicon?.membership(word) } ?: return@execute
+            main.post { if (id == session.get()) done(status) }
+        }
+    }
+
+    override fun swipe(
+        path: Gesture, history: List<String>, personal: Boolean, hint: String?,
+        done: (List<SwipeCandidate>) -> Unit,
+    ) {
+        val id = session.get()
+        fun complete(words: List<SwipeCandidate>) {
             main.post { if (id == session.get()) done(words) }
         }
         worker.execute {
@@ -113,7 +131,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
                 if (opening !== decoder || engine == null) {
                     complete(emptyList())
                 } else {
-                    val result = safely { lexicon?.let { engine.recognize(it, personal, path, history) } }
+                    val result = safely { lexicon?.let { engine.recognize(it, personal, path, history, hint) } }
                     misses = if (result.isNullOrEmpty()) misses + 1 else 0
                     // A single unrecognised stroke is normal. A failed decoder
                     // or repeated empty results should not poison the session.

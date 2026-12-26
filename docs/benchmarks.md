@@ -505,6 +505,11 @@ and 99 to 96 respectively. Each configuration changed two of the
 
 ### Swipe preferences
 
+The [26 December replay](technical/typing-evidence.md) measures whole
+sentences twice after practice, including changes of motion, taps,
+retyping and erasing an unwanted swipe. The following results describe
+the earlier ranking policy.
+
 On 24 December 2026, a temporary host probe logged the top four
 results and scores from the revised GB replay above. The full 49,970
 rows again scored 92.08% first and 95.74% in the top four. Excluding
@@ -517,7 +522,7 @@ rows again scored 92.08% first and 95.74% in the top four. Excluding
 | Fourth | 130 |
 | Absent from all four | 1,871 |
 
-Of the 3,700 misses, 2,001 were beyond the reach of the current
+Of the 3,700 misses, 2,001 were beyond the reach of the earlier
 top-three preference rule. Of those, 1,263 were outside the dictionary.
 Adjacent repeated letters scored 85.98% first on 4,873 swipes.
 

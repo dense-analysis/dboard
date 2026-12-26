@@ -1,0 +1,192 @@
+# Swipe, tap and learning decisions
+
+26 December 2026. See [measurements](typing-evidence.md) for the
+experiments and [learning](../features/personalisation.md) for the
+controls. This records the behaviour we want, the changes in this
+patch and questions for later phone tests.
+
+## Continuing on another machine
+
+Install Git LFS, then run the following in the checkout.
+
+    git lfs install --local
+    git lfs pull
+    ./gradlew :testDebugUnitTest :assembleDebug
+
+See the [build prerequisites](../building.md) first. The standard
+tests include a scored 12-word example. For the real FUTO model,
+follow the [Linux replay instructions](typing-evidence.md#reproduce-on-linux).
+The host decoder, weights and public recordings are external inputs.
+A normal build skips the model replay when no pack is supplied.
+
+Start with [Typing](../../src/main/kotlin/org/dboard/editor/Typing.kt)
+for accepts, edits and retries. In the sibling language directory,
+Swipe.kt handles decoding and WordPreferences.kt ranks the results.
+SwipeReplayTest.kt in the JVM tests drives the complete loop.
+
+The next check is an Android session with independent repeats and
+topic changes. Compare immediate retries with deliberately repeating
+a correct word. Keep the original reachable and verify that reversing
+a correction after restart cancels it. The recorded results use
+simulated repetitions. See the [test log](../testing.md) for limits.
+
+## What prompted the change
+
+An occasional wrong word is very noticeable in a sentence. Even
+independent 95% word accuracy gives only about a 54% chance of a
+perfect 12-word sentence. In practice an earlier mistake changes
+the context, so count whole sentences directly.
+
+The request was for a glide experience close to [Gboard][glide],
+with easy [repairs][edit], using the installed [FUTO model][futo]
+and learning locally. Our check is to practise a 12-word sentence
+three times, then get it right twice in a row with fresh variations
+of the strokes. Include everyday speech, software terms and names.
+Track first choices and words available in the strip separately.
+We have no head-to-head phone measurements against Gboard.
+
+### Erasing a swipe and trying again
+
+A tester described getting an unwanted word, deleting it and trying
+a similar motion. This is useful feedback even without a chip tap.
+Repeating the same answer is frustrating. Deletion tells us which
+answer to avoid here, but gives no reliable label for its replacement.
+
+- Track the last swipe in this editor while deleting characters or
+  dragging left on Backspace. Require the entire word to disappear.
+  Keep whole-word undo and ordinary character deletion.
+- On another swipe at that position within eight seconds of deletion,
+  prefer the first fresh result within three FUTO score units of the
+  decoder winner if the usual insertion was erased. Keep that insertion
+  accessible. Remember up to three attempts to avoid alternating between
+  two rejected words. If no alternative qualifies, trust FUTO.
+- Typing elsewhere, changing selection, cancelling input or switching
+  fields ends a retry. An automatic retry earns no long-term credit.
+  An explicit selection or edit can teach the final word. Private
+  fields and disabled learning skip this feature.
+- Eight seconds is a usability choice. Verify it with slower users.
+  A person can also delete a correct word and want the same word back.
+  The [retry measurements](typing-evidence.md) cover both directions.
+
+## What the decoder contributes
+
+The previous adapter discarded the scores. Popular choices in unrelated
+phrases could beat clear gestures. Automatic guesses also became
+evidence for future guesses, especially at sentence starts.
+
+1. Keep the existing touch geometry, timing, selective smoothing, beam
+   width 100 and English scoring file. FUTO receives up to eight words
+   from the current sentence. The final score already includes its
+   context model when available. Adding that prediction again would
+   count the same evidence twice.
+2. Usually request four results. With a specific correction or repeated
+   word after a matching prefix of previous words, give one confirmed
+   spelling a small additional trie for this search. Take the spelling
+   and frequency from the active dictionary. This lets FUTO score paths
+   pruned from the large trie. All tries use the same neural pass.
+   Request up to 32 results in this case. Retain the best raw gesture
+   score (CTC) in the first four, as FUTO normally does.
+3. The language worker owns all tries and the native decoder. The
+   temporary trie has a stable handle. Clear it after the call, even on
+   failure. No file access, second encoder or background training is
+   needed. Sentence starts supply no extra trie.
+4. Compare scores only within this swipe. Personal ranking must find
+   the spelling among FUTO's candidates. Display one insertion and
+   up to three alternatives. A promoted word leaves the original
+   available in the strip. Preserve the original through edits,
+   including a partially deleted apostrophe or hyphen.
+
+## How much a choice counts
+
+One table covers words after one or two other words and starts of
+sentences. Update the shorter row as a fallback. Only the exact
+context can overrule a swipe. An ordinary completed literal adds one
+point, a choice adds two and a correction adds five. Reduce the rejected
+word by the same amount. The points order the history. They are on
+a different scale from the decoder scores.
+
+For example, suppose the gesture after “please send” yielded “legs”
+and the user chose “logs”. Compare the gap between the scores for those
+two words on the next gesture. A tiny gap between first and second
+says little about a distant fourth option.
+
+| Evidence in the same context | Maximum gap on the next swipe |
+| --- | --- |
+| Sentence start, same rejected winner | 1.25 per correction |
+| One previous word, first correction | 1.25 |
+| Two previous words, first correction | 4 |
+| Two previous words, a new mistake | 1.25 after one correction |
+| Repeated uses worth four points | 0.5 after one word, 1.25 after two |
+| Only a shorter fallback row matches | No automatic change |
+
+For repeated explicit corrections of the same winner, use the gap
+seen at selection, rounded up with one unit of slack. Keep at least
+the first allowance and cap it at 10 or 18 for one or two previous
+words. Without an observed gap, e.g. after fully retyping a missing
+word, allow four more units per repeat. A different winner can use
+this count only with two matching previous words. Cap correction
+counts at three. Sentence starts always keep their own smaller limit.
+
+These are empirical choices for the pinned English model. Recheck
+them when changing models. A close call should not become a rule
+that overrides every clear stroke. Selecting the decoder's original
+word cancels a promotion without creating the opposite rule.
+
+## One path for feedback
+
+- Typing holds one pending observation. Settle it after a successful
+  boundary, including an implicit space, a following prediction or
+  a successful send. Undo, an immediate edit or leaving the field can
+  discard it. Punctuation waits for separation so a domain fragment
+  cannot teach a name. Swipes and automatic fixes never teach their
+  own guesses.
+- When the next key overtakes a dictionary request, a small exact
+  lookup can check membership on the worker without cancelling newer
+  suggestions. Stale replies cannot change text. Discard feedback
+  after navigation, deletion, dictionary changes or session closure.
+- Gate unfamiliar words before publishing either the spelling or a
+  readable successor. Preserve intentional case with a bit mask. See
+  [admission and removal](../features/personalisation.md). Manual
+  additions stay available for names the heuristic misses.
+- Native spelling decides an automatic fix before allowing personal
+  prefix matches of three or more letters. Keep exact personal words
+  protected. Skip fuzzy matching of personal names. The literal and
+  the actual fix remain visible.
+- Predictions and completions share this history. They can fill a
+  blank strip. Otherwise move one plausible word into reach. Require
+  repeated use in that context before introducing an absent word into
+  a full strip or letting it lead. A known correction already in the
+  spelling list can lead sooner. FUTO predictions still combine with
+  [local counts](../features/predictions.md).
+
+## Privacy and recovery
+
+Keep the existing on-device storage and field policy. The profile
+contains bounded counts, a small correction allowance, confirmed
+spellings and salted identifiers. No traces, per-swipe score lists,
+sentences, timestamps, app identities or network calls are added.
+
+Version 1 did not distinguish accepted words from automatic guesses.
+The version 2 reader retains removals and reduces those successors
+to anonymous first uses. Discard ambiguous pending evidence. The
+personal dictionary is separate and survives. Invalid learning data
+falls back to empty history. For unwanted choices use the bin or
+**Clear words and learning**. See [privacy](../privacy.md).
+
+## What still needs testing
+
+Measure end-to-end latency, accidental deletions, missed frames and
+edits per sentence on phones. Include opposite corrections, new
+phrases, abrupt topic changes, quick retries and people who rarely
+use the strip. Check the 65 ms strip delay, 200 ms late-fix window
+and the 350 ms budget for gestures ahead of a tap. Use prepared
+prompts and aggregate counts. Do not record personal conversations.
+
+Future trials could compare [adaptive tap offsets](typing-evidence.md)
+and a different balance for competing preferences. The current tap
+experiment improved some profiles but hurt others. Verify on actual
+hardware before changing the key geometry or automatic replacements.
+
+[futo]: https://huggingface.co/futo-org/futo-swipe
+[glide]: https://support.google.com/gboard/answer/2811346?hl=en
+[edit]: https://support.google.com/gboard/answer/7068415?hl=en

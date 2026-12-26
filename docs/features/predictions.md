@@ -13,10 +13,12 @@ marker when no previous text is available. The same evidence rewards
 contextual completions during typing. No speech or swipe files are
 needed. Unseen contexts can yield no predictions.
 
-With **Learn from typing** on, repeated words, explicit choices and
-manual corrections can take priority over the bundled suggestions.
-The [personal counts](personalisation.md) also work without model
-downloads. Private fields use the general models alone.
+With **Learn from typing** on, the keyboard can reuse a corrected
+swipe when you tap a prefix or ask for the next word. A single
+choice can move an existing prediction into view. Repeating it in
+the same context can bring it to the centre. A learned word can fill
+an empty strip. The [personal counts](personalisation.md) also work
+without model downloads. Private fields use the general models alone.
 
 ## Training data and reproduction
 

@@ -1,13 +1,73 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include <nlohmann/json.hpp>
-#include <fstream>
-#include <iostream>
 #include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <unordered_map>
+
+// Local benchmark only. Retain contiguous twelve-word prompts from the
+// public corpus. Replace the session string with an ordinal. The JVM runs
+// the actual Android Trace gate before including a sentence in the trial.
+static int sentences(std::istream& input) {
+    std::unordered_map<std::string, size_t> profiles;
+    std::string line, previousSession, previousPrompt;
+    std::ostringstream sample;
+    bool written = false;
+    int index = -1;
+    while (std::getline(input, line)) {
+        const auto row = nlohmann::json::parse(line);
+        const int i = row.at("word_idx");
+        const auto& session = row.at("session").get_ref<const std::string&>();
+        const auto& prompt = row.at("sentence").get_ref<const std::string&>();
+        if (i == 0) {
+            previousSession = session;
+            previousPrompt = prompt;
+            sample.str("");
+            std::istringstream words(prompt);
+            int count = 0;
+            for (std::string token; words >> token;) ++count;
+            index = count == 12 ? 0 : -1;
+        }
+        const auto& points = row.at("data");
+        // An interruption invalidates the entire sample. Never stitch
+        // retries or fragments from different prompts into a sentence.
+        if (index < 0 || i != index || session != previousSession || prompt != previousPrompt || points.empty()) {
+            index = -1;
+            continue;
+        }
+        auto word = row.at("word").get<std::string>();
+        constexpr auto punctuation = ".,!?;:\"()[] ";
+        word.erase(0, word.find_first_not_of(punctuation));
+        word.erase(word.find_last_not_of(punctuation) + 1);
+        if (word.empty()) {
+            index = -1;
+            continue;
+        }
+        const auto profile = profiles.emplace(session, profiles.size()).first->second;
+        sample << profile << '\t' << word << std::setprecision(9);
+        const double t0 = points.front().at("t");
+        for (const auto& p : points) {
+            sample << '\t' << p.at("x").get<float>() << ',' << p.at("y").get<float>()
+                   << ',' << std::llround(p.at("t").get<double>() - t0);
+        }
+        sample << '\n';
+        if (++index == 12) {
+            std::cout << sample.str();
+            written = true;
+            index = -1;
+        }
+    }
+    return written ? 0 : 1;
+}
 
 // Export an anonymised integration sample from the MIT dev set. No session IDs or sentences.
 int main(int argc, char** argv) {
-    if (argc != 2) return 2;
+    if (argc != 2 && argc != 3) return 2;
     std::ifstream input(argv[1]);
+    if (argc == 3) return std::string(argv[2]) == "--sentences" ? sentences(input) : 2;
     std::string line;
     int written = 0;
     while (written < 32 && std::getline(input, line)) {

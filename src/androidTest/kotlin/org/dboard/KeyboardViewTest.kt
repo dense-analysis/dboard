@@ -92,7 +92,11 @@ class KeyboardViewTest {
                 typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
             ) = done(Candidates(words = if (typed.isEmpty()) listOf("next") else emptyList()))
 
-            override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) =
+            override fun lookup(word: String, done: (Membership) -> Unit) = done(Membership.MISSING)
+            override fun swipe(
+                path: Gesture, history: List<String>, personal: Boolean, hint: String?,
+                done: (List<SwipeCandidate>) -> Unit,
+            ) =
                 fail("Unexpected gesture")
         }
         fun label(word: String): TextView? {
@@ -163,8 +167,12 @@ class KeyboardViewTest {
                 typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
             ) = done(Candidates())
 
-            override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) =
-                done(listOf("help", "helping", "helps", "a".repeat(32)))
+            override fun lookup(word: String, done: (Membership) -> Unit) = done(Membership.MISSING)
+            override fun swipe(
+                path: Gesture, history: List<String>, personal: Boolean, hint: String?,
+                done: (List<SwipeCandidate>) -> Unit,
+            ) =
+                done(listOf("help", "helping", "helps", "a".repeat(32)).map { SwipeCandidate(it, 0f) })
         }
         val doc = Document(AndroidEditor(BaseInputConnection(keyboard, true)) { true }, field, 0, 0)
         lateinit var typing: Typing

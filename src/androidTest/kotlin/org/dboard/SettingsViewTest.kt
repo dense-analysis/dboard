@@ -192,12 +192,13 @@ class SettingsViewTest {
             if (mode == "seed") {
                 assertEquals("", memory.snapshot().encode())
                 vocabulary.remove("Discarded")
-                repeat(2) { vocabulary.observe("Swanland") }
-                memory.record(memory.context("arrive in"), "Swanland", Signal.CORRECTED)
+                repeat(2) { vocabulary.observe("Swanland", memory.context("in")!!) }
+                memory.record(memory.context("arrive in"), "London", Signal.CORRECTED, "Linden")
             } else {
                 assertTrue(memory.excludes("discarded"))
-                assertEquals(listOf("Swanland"), memory.rank(memory.context("arrive in"), emptyList(), ""))
-                vocabulary.observe("Swanland")
+                assertEquals("London", memory.swipeHint(memory.context("arrive in")!!))
+                assertEquals(listOf("London"), memory.rank(memory.context("arrive in"), emptyList(), ""))
+                vocabulary.observe("Swanland", memory.context("near")!!)
                 assertEquals(listOf("Swanland"), vocabulary.words)
                 tap("Learn from typing")
                 assertFalse(app.options.learn)
@@ -205,6 +206,7 @@ class SettingsViewTest {
                 tap("Learn from typing")
                 assertTrue(app.options.learn)
                 vocabulary.remove("Swanland")
+                vocabulary.remove("London")
             }
         }
         val disk = app.getSharedPreferences("board", android.content.Context.MODE_PRIVATE)
@@ -212,7 +214,7 @@ class SettingsViewTest {
         while (true) {
             val restored = WordPreferences.load(disk.getString("successors", null))
             val ranked = restored.rank(restored.context("arrive in"), emptyList(), "")
-            if (mode == "seed" && ranked == listOf("Swanland")) break
+            if (mode == "seed" && ranked == listOf("London")) break
             if (mode == "verify" && restored.excludes("Swanland") && ranked.isEmpty() &&
                 disk.getStringSet("words", null)?.isEmpty() == true && disk.getBoolean("learn", false)) break
             assertTrue("Learning did not reach storage", SystemClock.elapsedRealtime() < deadline)

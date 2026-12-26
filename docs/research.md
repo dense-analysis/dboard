@@ -74,18 +74,17 @@ The figures come from their authors. We did not run either in DBoard.
 For a replacement trial, compare the same traces, dictionary, context
 and Android latency, including repeated letters and unfamiliar words.
 
-The [preference replay](benchmarks.md#swipe-preferences) found a
-separate problem. Swipe.kt discards decoder scores. WordPreferences
-can then promote a distant third choice because it was common in a
-similar context. Sentence starts share one context. Even two automatic
-insertions can qualify a word for promotion there.
+The [preference replay](benchmarks.md#swipe-preferences) identified
+a second problem. DBoard discarded decoder scores. Two automatic
+insertions could promote even a distant third choice. This hurt most
+at sentence starts, where unrelated sentences share one context.
 
-Prioritise explicit corrections at sentence starts. For example, a
-previous change from “he” to “the” is stronger evidence than using
-“the” twice. This distinction helped on both passes of the replay.
-Also test retaining decoder scores to limit large overrides, and
-whether to promote a fourth choice after an explicit correction.
-Measure both new phrases and deliberate repeats on fresh data.
+The [26 December study](technical/typing-evidence.md) compares
+explicit corrections, different score limits and the effect of names
+on unrelated taps. It measures whole sentences as well as individual
+words. A tester also reported erasing an incorrect word and swiping
+again. The [design notes](technical/typing-plan.md) explain how that
+differs from picking an alternative or removing a word permanently.
 
 [versions]: https://huggingface.co/futo-org/futo-swipe/commits/main
 [YouCoded]: https://huggingface.co/youcoded/swipe-typing

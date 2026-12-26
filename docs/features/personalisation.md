@@ -27,43 +27,55 @@ names without moving to punctuation. Exact matches inhibit correction.
 The dictionary page requests Android's secure window mode to exclude
 the list from ordinary screenshots and recent-app thumbnails.
 
-## Local ranking
+## Learning a new spelling
 
-Three observations of an unfamiliar spelling can add it across restarts.
-Undoing a correction protects the original for the current process.
-A space confirms a typed word, including the automatic space before
-a swipe. After punctuation, DBoard waits for whitespace. Another letter
-discards the pending observation so a domain prefix cannot teach a name.
+Type a name and continue with another word, space or a successful
+send action. After punctuation, wait for a word boundary. For example,
+typing a domain must not add its first part to your dictionary.
 
-DBoard counts successors after one or two words and at sentence starts.
-It checks the longer match first, then fills gaps from the shorter one.
-An ordinary use adds one point, a choice adds two and a correction adds
-five. A correction also reduces the rejected word's score. Two points
-qualify a match for predictions and completions. A swipe can only promote
-one of the decoder's first three visible results.
+- Two uses can teach a spelling if you deliberately capitalised it,
+  chose the literal or corrected another word to it. The keyboard
+  can remember your capitalisation across restarts.
+- For plain typing it takes three uses across at least two preceding
+  contexts and a vowel, including Y. Repeating the same short phrase
+  in one editor counts once towards a new spelling.
+- Automatic additions need at least three letters. Runs along a row
+  of keys and triple letters are filtered. These checks can miss real
+  names and admit repeated mistakes. Add unusual names by hand.
 
-### What swipes teach DBoard
+Until a new spelling qualifies, DBoard keeps evidence without offering
+it as a learned successor. A saved name can be swiped or completed
+after three letters. The personal dictionary protects exact matches.
+A similar name cannot suppress an unrelated automatic correction.
 
-In ordinary text with readable context and learning on, DBoard counts
-a swiped word as soon as it inserts it. That includes wrong guesses.
-Tap the intended alternative to count a correction. For example, if
-you change “my cat” to “my car”, DBoard can favour “car” next time
-you swipe after “my”. If “car” is fourth, you can still pick it, but
-the preference can only move it up on a later swipe where it ranks
-among the first three.
+## What swipes teach DBoard
 
-DBoard learns word choices. It does not save your paths or retrain the
-gesture model. More typing can help with familiar phrases. It can also
-reinforce a common guess in an unrelated sentence, especially at the
-start. If a name never appears, try adding it to Personal dictionary.
-See the [swipe review](../research.md#swipe-accuracy-and-learning).
+DBoard remembers the words you choose and keep. The keyboard's own
+swipe winners and automatic corrections earn no points. You can undo
+a prediction immediately without teaching it. Undoing an automatic
+correction protects the original spelling for the current process.
 
-### Storage
+For example, change “my cat” to “my car” by tapping an alternative or
+by editing the word. Continue typing to confirm. A future ambiguous
+swipe after “my” can favour “car”. A clear stroke for “cat” can
+still win. The same memory helps when typing “ca” or predicting
+what comes after “my”. Picking the original result can reverse a
+learned correction. See the [design notes][design].
+
+If you erase the entire swipe and try again at the same position,
+the keyboard briefly favours other plausible results. Only a choice
+or edit you confirm teaches a lasting preference. Swiping in another
+place starts fresh. DBoard never saves the path.
+
+[design]: ../technical/typing-plan.md
+
+## Storage
 
 The model keeps eight successors for each of 1,024 recent contexts.
 Scores stop at 255. It keeps evidence for up to 256 unfamiliar spellings.
-Contexts, first observations and hidden words use salted 64-bit identifiers
-derived from SHA-256. These can be guessed from a dictionary. Confirmed
+Contexts, rejected words, first observations and hidden words use
+salted 64-bit identifiers derived from SHA-256. A dictionary can
+help someone guess the original words. Confirmed
 successors also store their spelling for display. The binary records are
 Base64 encoded in private preferences. This encoding provides no secrecy.
 The model does not store sentences, app names or timestamps.
@@ -71,4 +83,4 @@ The model does not store sentences, app names or timestamps.
 Ordinary changes are batched for up to three seconds. Explicit dictionary
 changes request a write immediately. Killing the process before a write
 completes can lose recent changes. See [privacy](../privacy.md) and
-the [verification notes](../testing.md#swipe-recovery-and-local-learning).
+the [verification notes](../testing.md#swipe-and-tap-learning-26-december-2026).

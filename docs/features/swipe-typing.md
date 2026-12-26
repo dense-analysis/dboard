@@ -22,6 +22,13 @@ the [personal dictionary](personalisation.md). Private fields skip
 personal data. Pausing briefly at a turn can help with repeated letters.
 Proper names outside the dictionaries may need to be typed.
 
+With learning enabled, erase the whole swiped word and try again
+within eight seconds. A similar stroke can now insert a close
+alternative. The original stays available in the strip. Backspace
+one letter at a time or drag left from Backspace to delete a word.
+Deleting a word this way keeps it in the dictionary. To hide it
+permanently, use the [removal control](personalisation.md).
+
 Swipe works on the letter keys in every field, even when the app
 provides its own suggestions. The result replaces any selected text.
 In search fields that disable suggestions, successive swipes insert

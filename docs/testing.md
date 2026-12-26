@@ -1,5 +1,36 @@
 # Testing
 
+## Swipe and tap learning, 26 December 2026
+
+The [design notes](technical/typing-plan.md) record the request to
+learn from choices and the observation that a person may erase an
+unwanted swipe and immediately try again. The [replay results][replay]
+include the protocol, model setup, thresholds and remaining mistakes.
+
+After three practice rounds and a profile reload, all 12 synthetic
+sentences were correct on both further attempts. With taps alone for
+practice, ten passed twice. With variations of public recordings,
+190 of 207 passed twice, up from 169 on the previous code. Repeating
+a perturbed recording is easier than collecting independent gestures.
+
+The offline Gradle run used the local 0.3.0 tree before the swipe
+changes were moved onto the published 0.2.2 base. It passed 156 JVM
+tests and skipped five optional checks. The native language test,
+Android test compilation, debug and
+unsigned release builds and both APK audits passed. Debug lint found
+three existing warnings about storage and the launcher icon.
+The public recording replay ran separately. The later tests for
+learning names and practising by tapping passed in a focused JVM run.
+The full build predates those two test additions.
+
+No Android device or emulator was available. On a phone, try erasing
+with repeated Backspace and with a word deletion. Repeat the motion,
+then try choosing the original and changing fields. Check that private
+input and disabled learning leave no new preference. Use invented
+text and count corrections without recording messages.
+
+[replay]: technical/typing-evidence.md
+
 ## 0.2.2 alpha
 
 Debug and unsigned release builds passed both APK audits. Both

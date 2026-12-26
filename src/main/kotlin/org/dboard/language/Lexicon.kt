@@ -3,11 +3,20 @@ package org.dboard.language
 
 import java.io.Closeable
 
+enum class Membership { MISSING, INDEXED, EXCLUDED }
+
 data class Candidates(
     val known: Boolean = false,
     val replacement: String = "",
     val words: List<String> = emptyList(),
-)
+    val excluded: Boolean = false,
+) {
+    val membership get() = when {
+        excluded -> Membership.EXCLUDED
+        known -> Membership.INDEXED
+        else -> Membership.MISSING
+    }
+}
 
 /** Confined to the language worker. The decoder borrows the tries until close. */
 class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
@@ -26,6 +35,20 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
         return if (withWords && usePersonal) longArrayOf(base, trie(handle, true)) else longArrayOf(base)
     }
 
+    /** FUTO borrows stable handles. Clear the temporary trie even if
+     * changing decoder mode or running the model fails. */
+    internal fun <T> withTries(personal: Boolean, hint: String?, decode: (LongArray) -> T): T {
+        val base = tries(personal)
+        if (!personal || hint == null) return decode(base)
+        val extra = prefer(handle, hint.replace('’', '\''))
+        if (extra == 0L) return decode(base)
+        return try {
+            decode(base + extra)
+        } finally {
+            prefer(handle, null)
+        }
+    }
+
     fun suggest(
         word: String, history: List<String>, taps: FloatArray, usePersonal: Boolean,
         neural: Array<String>? = null,
@@ -33,8 +56,13 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
         check(handle != 0L)
         val prior = history.getOrNull(history.size - 2).orEmpty()
         val last = history.lastOrNull().orEmpty()
-        val values = rank(handle, word, prior, last, taps, usePersonal, neural)
-        return Candidates(values[0] == "1", values[1], values.drop(2))
+        val values = rank(handle, word.replace('’', '\''), prior, last, taps, usePersonal, neural)
+        return Candidates(values[0] != "0", values[1], values.drop(2), values[0] == "2")
+    }
+
+    fun membership(word: String): Membership {
+        check(handle != 0L)
+        return Membership.entries[lookup(handle, word.replace('’', '\''))]
     }
 
     override fun close() {
@@ -45,6 +73,8 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
     private external fun create(data: ByteArray, context: ByteArray): Long
     private external fun trie(handle: Long, personal: Boolean): Long
     private external fun update(handle: Long, personal: Array<String>)
+    private external fun lookup(handle: Long, word: String): Int
+    private external fun prefer(handle: Long, word: String?): Long
     private external fun rank(
         handle: Long, word: String, prior: String, last: String, taps: FloatArray, personal: Boolean,
         neural: Array<String>?,

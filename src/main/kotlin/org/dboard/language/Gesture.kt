@@ -4,6 +4,8 @@ package org.dboard.language
 import kotlin.math.abs
 import kotlin.math.hypot
 
+data class SwipeCandidate(val word: String, val score: Float)
+
 data class Gesture(val x: FloatArray, val y: FloatArray, val time: FloatArray) {
     init {
         require(x.size >= 2 && x.size == y.size && x.size == time.size)

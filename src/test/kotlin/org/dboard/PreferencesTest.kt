@@ -10,6 +10,49 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PreferencesTest {
+    @Test fun legacyMemoryKeepsRemovalsButDoesNotPromoteGuessesOrUnconfirmedSpellings() {
+        // Version 1 snapshot from bb6a245 with "hidden" removed, one
+        // unknown spelling and two successors of "test".
+        val data = "ASAeO9pY4vebCVoyF2AN69sAAAABUpjn0rqpCoEAAVCMO7B8lhYWAQAB" +
+            "ATpBev73MQ8AAAAAAAAAAAICAAdtaXN0YWtlAQAAYrbs9A2vPKY="
+        val memory = WordPreferences.load(data)
+        assertTrue(memory.excludes("Hidden"))
+        assertTrue(memory.rank(memory.context("test"), emptyList()).isEmpty())
+        val updated = memory.snapshot().encode()
+        assertFalse("mistake" in java.util.Base64.getDecoder().decode(updated).decodeToString())
+        val words = Vocabulary(WordPreferences.load(updated)) {}
+        assertTrue(words.preferences.excludes("HIDDEN"))
+        assertNull(words.observe("Unconfirmed", words.preferences.context("test")!!, deliberate = true))
+        words.preferences.apply {
+            record(context("test"), "choice", Signal.TYPED)
+            assertEquals(listOf("choice"), rank(context("test"), emptyList()))
+        }
+    }
+
+    @Test fun deliberateCapitalisationSurvivesRestartWithoutSavingAReadableFirstSpelling() {
+        val first = Vocabulary {}
+        first.observe("DevTools", first.preferences.context("open")!!, deliberate = true)
+        val data = first.preferences.snapshot().encode()
+        assertFalse("DevTools" in java.util.Base64.getDecoder().decode(data).decodeToString())
+        val second = Vocabulary(WordPreferences.load(data)) {}
+        assertEquals("DevTools", second.observe("devtools", second.preferences.context("test")!!))
+        assertEquals(listOf("DevTools"), second.words)
+    }
+
+    @Test fun doNotAutomaticallySaveKeyboardRunsBurstsOrRepeatedWeakEvidence() {
+        val words = Vocabulary {}
+        for (before in listOf("one", "two", "three", "four")) {
+            val here = words.preferences.context(before)!!
+            for (bad in listOf("ASDF", "rewq", "zxcvbnm", "aaaa", "ggggot", "q", "ab", "one2", "x--y")) {
+                assertNull(words.observe(bad, here, deliberate = true))
+            }
+            assertNull(words.observe("fgwb", here))
+            assertNull(words.observe("unverified", words.preferences.context("same")!!))
+        }
+        assertTrue(words.words.isEmpty())
+        assertTrue(words.add("ASDF"))
+    }
+
     @Test fun defaultsAndRecovery() {
         val options = Options.read(emptyMap<String, Any>())
         assertEquals(Options(), options)
@@ -52,9 +95,9 @@ class PreferencesTest {
         assertFalse(words.add("two--two"))
         assertFalse(words.add("end-"))
         assertFalse(words.add("q".repeat(33)))
-        repeat(2) { words.observe("GitHub") }
+        repeat(2) { words.observe("GitHub", words.preferences.context("visit")!!) }
         assertTrue(disk.isEmpty())
-        words.observe("GitHub")
+        words.observe("GitHub", words.preferences.context("see")!!)
         assertEquals(setOf("GitHub"), disk)
         words.add("O’Neill")
         words.add("Ankh-Morpork")
@@ -71,14 +114,14 @@ class PreferencesTest {
 
     @Test fun learningSurvivesRestartAndRemovalPurgesBothSides() {
         val first = Vocabulary {}
-        repeat(2) { first.observe("Zelda") }
+        repeat(2) { first.observe("Zelda", first.preferences.context("visit")!!) }
         first.preferences.apply {
             record(context("visit"), "Zelda", Signal.CHOSEN)
             record(context("zelda"), "today", Signal.CHOSEN)
             record(context("zelda visits"), "often", Signal.CHOSEN)
         }
         val second = Vocabulary(WordPreferences.load(first.preferences.snapshot().encode())) {}
-        second.observe("Zelda")
+        second.observe("Zelda", second.preferences.context("see")!!)
         assertTrue(second.contains("zelda"))
         second.preferences.apply {
             assertEquals(listOf("Zelda"), rank(context("visit"), emptyList(), "ze"))
@@ -122,7 +165,7 @@ class PreferencesTest {
             assertEquals(listOf("Hello"), rank(context("Done. "), emptyList(), ""))
             assertEquals(listOf("author"), rank(context("favourite"), emptyList(), "au"))
             assertEquals(listOf("soup"), rank(context("favourite"), listOf("soup")))
-            assertEquals(listOf("song", "soup"), rank(context("favourite"), listOf("soup", "song")))
+            assertEquals(listOf("soup", "song"), rank(context("favourite"), listOf("soup", "song")))
         }
     }
 
@@ -140,14 +183,14 @@ class PreferencesTest {
 
     @Test fun correctingAProvisionalNameClearsTheRejectedEvidence() {
         val words = Vocabulary {}
-        repeat(2) { words.observe("Swanlnd") }
+        repeat(2) { words.observe("Swanlnd", words.preferences.context("visit")!!) }
         words.preferences.apply {
             record(context("visit"), "Swanland", Signal.CORRECTED, "Swanlnd")
             record(context("visit"), "O’Neill", Signal.CHOSEN)
             assertEquals(listOf("O’Neill"), rank(context("visit"), emptyList(), "o'n"))
         }
         val restored = Vocabulary(WordPreferences.load(words.preferences.snapshot().encode())) {}
-        restored.observe("Swanlnd")
+        restored.observe("Swanlnd", restored.preferences.context("see")!!)
         assertFalse(restored.contains("Swanlnd"))
     }
 

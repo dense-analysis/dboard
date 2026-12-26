@@ -6,6 +6,7 @@
 namespace dboard {
 struct Suggestions {
     bool known = false;
+    bool excluded = false;
     std::string correction;
     std::vector<std::string> choices;
 };
@@ -14,6 +15,8 @@ class Language {
 public:
     Lexicon dictionary;
     Lexicon personal;
+    // One likely successor, for the duration of a single FUTO beam search.
+    Lexicon preferred;
 
     void loadContext(std::string_view counts);
     bool follows(const std::string& prior, uint32_t form) const;

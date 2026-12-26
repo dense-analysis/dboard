@@ -10,39 +10,75 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * Per-installation identifiers for context, unconfirmed spellings and removals.
- * Only a repeated or explicitly chosen successor needs its display spelling.
+ * One successor table for taps, predictions and swipes. Only the exact
+ * context can authorise changing a swipe. Never store a trace or a sentence.
  * Accessed on the main thread after loading. Rows are immutable for snapshots.
  */
 class WordPreferences(private val dirty: () -> Unit = {}) {
     data class Context(val last: Long, val prior: Long = 0)
-    internal data class Choice(val id: Long, val spelling: String, val score: Int)
+    internal data class Choice(
+        val id: Long, val spelling: String, val score: Int, val uses: Int,
+        val correction: Correction? = null,
+    )
+
+    /** The model's ranking can vary even for similar strokes. A correction
+     * records a bounded allowance for this pair, never the raw scores. */
+    internal data class Correction(val rejected: Long, val count: Int, val allowance: Int) {
+        fun limit(context: Context, winner: Long): Float {
+            if (context.last == 0L) return 1.25f * count
+            val first = if (context.prior == 0L) 1.25f else 4f
+            if (count == 1) return if (winner == rejected) first else 1.25f
+            if (winner != rejected || allowance == 0) return first + 4f * (count - 1)
+            return allowance.toFloat().coerceIn(first, if (context.prior == 0L) 10f else MAX_ALLOWANCE.toFloat())
+        }
+    }
+
+    internal data class Evidence(
+        val first: Long, val count: Int, val varied: Boolean, val deliberate: Boolean, val capitals: Int,
+    )
     enum class Signal(val weight: Int) { TYPED(1), CHOSEN(2), CORRECTED(5) }
 
     private val rows = linkedMapOf<Context, List<Choice>>()
-    private val evidence = linkedMapOf<Long, Int>()
+    private val evidence = linkedMapOf<Long, Evidence>()
     private val hidden = mutableSetOf<Long>()
     private val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
     private val digest = MessageDigest.getInstance("SHA-256")
 
-    private fun id(word: String): Long {
+    internal fun id(word: String): Long {
         digest.update(salt)
-        val bytes = digest.digest(word.lowercase().replace('’', '\'').toByteArray())
+        val bytes = digest.digest(normal(word).toByteArray())
         return ByteBuffer.wrap(bytes).long
     }
 
     fun excludes(word: String) = hidden.isNotEmpty() && id(word) in hidden
 
-    fun observedOften(word: String): Boolean {
+    /** Retain the deliberate capitalisation, without retaining the provisional word. */
+    internal fun confirm(word: String, context: Context, deliberate: Boolean): String? {
         val key = id(word)
-        val count = (evidence.remove(key) ?: 0) + 1
-        if (count < 3) evidence[key] = count
+        val old = evidence.remove(key)
+        val count = minOf(3, (old?.count ?: 0) + 1)
+        val first = old?.first ?: context.last
+        val varied = old?.varied == true || first != context.last
+        val kept = deliberate || old?.deliberate == true
+        var capitals = 0
+        word.forEachIndexed { i, c -> if (c.isUpperCase()) capitals = capitals or (1 shl i) }
+        if (capitals == 0 && old != null) capitals = old.capitals
+        if ((kept && count >= 2) || (count >= 3 && varied && word.any { it.lowercaseChar() in "aeiouy" })) {
+            return buildString {
+                word.forEachIndexed { i, c -> append(if (capitals and (1 shl i) != 0) c.uppercaseChar() else c) }
+            }
+        }
+        evidence[key] = Evidence(first, count, varied, kept, capitals)
         if (evidence.size > MAX_EVIDENCE) evidence.remove(evidence.keys.first())
         dirty()
-        return count >= 3
+        return null
     }
 
     fun forgetEvidence() = evidence.clear()
+
+    internal fun discard(word: String) {
+        if (evidence.remove(id(word)) != null) dirty()
+    }
 
     fun allow(word: String) {
         val key = id(word)
@@ -52,13 +88,20 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
 
     fun hide(word: String) {
         val key = id(word)
-        evidence.remove(key)
+        evidence.entries.removeAll { it.key == key || it.value.first == key }
         hidden.add(key)
         rows.keys.removeAll { it.last == key || it.prior == key }
         for (entry in rows.entries) {
-            if (entry.value.any { it.id == key }) entry.setValue(entry.value.filterNot { it.id == key })
+            entry.setValue(entry.value.mapNotNull {
+                when (key) {
+                    it.id -> null
+                    it.correction?.rejected -> it.copy(correction = null)
+                    else -> it
+                }
+            })
         }
         rows.values.removeAll { it.isEmpty() }
+        dirty()
     }
 
     fun clear() {
@@ -84,26 +127,50 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         return Context(key, if (other in hidden) 0 else other)
     }
 
-    fun record(context: Context?, word: String, signal: Signal, rejected: String? = null) {
+    /** The displayed word can differ from FUTO's original winner after promotion. */
+    fun record(
+        context: Context?, word: String, signal: Signal, rejected: String? = null,
+        base: String? = rejected, gap: Float? = null,
+    ) {
         if (context == null || !Vocabulary.valid(word) || context.last in hidden || context.prior in hidden) return
         val key = id(word)
         if (key in hidden) return
-        val wrong = rejected?.let(::id)?.takeUnless { it == key }
+        val wrong = rejected?.let(::id)?.takeUnless { it == key || it in hidden }
         if (wrong != null) evidence.remove(wrong)
+        val winner = base?.takeIf { signal == Signal.CORRECTED && Vocabulary.valid(it) }
+            ?.let(::id)?.takeUnless { it in hidden }
         fun update(index: Context) {
-            val old = rows.remove(index).orEmpty()
-            val score = ((old.firstOrNull { it.id == key }?.score ?: 0) + signal.weight).coerceAtMost(255)
-            val next = Choice(key, if (score >= 2) word else "", score)
-            val rest = old.mapNotNull {
-                when {
-                    it.id == key -> null
-                    it.id != wrong -> it
-                    it.score <= signal.weight -> null
-                    else -> {
-                        val remaining = it.score - signal.weight
-                        it.copy(score = remaining, spelling = if (remaining == 1) "" else it.spelling)
-                    }
+            val row = rows.remove(index).orEmpty()
+            val old = row.firstOrNull { it.id == key }
+            val exact = index == context
+            val score = ((old?.score ?: 0) + signal.weight).coerceAtMost(255)
+            val uses = minOf(2, (old?.uses ?: 0) + if (exact) 1 else 0)
+            val previous = old?.correction
+            val correction = when {
+                !exact || winner == null -> previous
+                winner == key -> null
+                else -> {
+                    val same = previous?.rejected == winner
+                    val repeats = if (same || context.prior != 0L) previous?.count ?: 0 else 0
+                    // Round up and allow one extra score unit on the next
+                    // stroke. A different rejected winner has its own margin.
+                    val measured = gap?.takeIf { it.isFinite() && it >= 0f }
+                        ?.let { kotlin.math.ceil(it + 1f).toInt().coerceAtMost(MAX_ALLOWANCE) }
+                    val allowance = measured ?: if (same) previous?.allowance ?: 0 else 0
+                    Correction(winner, minOf(3, repeats + 1), allowance)
                 }
+            }
+            val next = Choice(key, if (score >= 2) word else "", score, uses, correction)
+            val rest = row.mapNotNull {
+                if (it.id == key) return@mapNotNull null
+                val remaining = it.score - if (it.id == wrong) signal.weight else 0
+                if (remaining <= 0) return@mapNotNull null
+                val cancel = exact && (it.id == wrong || winner != null && it.correction?.rejected == winner)
+                it.copy(
+                    score = remaining, spelling = if (remaining == 1) "" else it.spelling,
+                    uses = if (cancel) 0 else it.uses,
+                    correction = if (cancel) null else it.correction,
+                )
             }
             rows[index] = (listOf(next) + rest).sortedByDescending { it.score }.take(MAX_CHOICES)
             if (rows.size > MAX_CONTEXTS) rows.remove(rows.keys.first())
@@ -113,27 +180,115 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         dirty()
     }
 
-    /** An empty prefix predicts. A null prefix only reorders plausible swipes. */
-    fun rank(context: Context?, candidates: List<String>, prefix: String? = null): List<String> {
+    private fun choices(context: Context): List<Choice> {
+        val exact = rows[context].orEmpty()
+        return if (context.prior == 0L) exact else exact + rows[Context(context.last)].orEmpty()
+    }
+
+    /** Fill a blank strip from memory. Otherwise change at most one slot. */
+    fun rank(context: Context?, candidates: List<String>, prefix: String = ""): List<String> {
         val visible = if (hidden.isEmpty()) candidates else candidates.filterNot(::excludes)
         if (context == null) return visible
+        val available = choices(context)
+        if (available.isEmpty()) return visible
+        val start = normal(prefix)
+        if (visible.isEmpty()) return available.map { it.spelling }
+            .filter { it.isNotEmpty() && normal(it).startsWith(start) }.distinctBy(::normal)
+        val slot = if (start.isEmpty()) 2 else 1
+        val exactSize = rows[context].orEmpty().size
+        val literal = if (start.isEmpty()) null else id(start)
+        for ((index, choice) in available.withIndex()) {
+            if (choice.spelling.isEmpty()) continue
+            val word = normal(choice.spelling)
+            val position = visible.indexOfFirst { normal(it) == word }
+            val exact = index < exactSize && choice.uses > 0
+            val corrected = exact && literal != null && choice.correction?.rejected == literal && position >= 0
+            if (!corrected && !word.startsWith(start)) continue
+            val strong = exact && choice.uses >= 2
+            if (position < 0 && !strong && (!exact || visible.size > slot)) continue
+            val to = if (strong || corrected) 0 else minOf(slot, visible.size)
+            if (position in 0..to) return visible
+            return visible.toMutableList().apply {
+                if (position >= 0) removeAt(position)
+                add(to, choice.spelling)
+            }
+        }
+        return visible
+    }
+
+    /** Give the strongest specific choice its own chance in FUTO's beam.
+     * A sentence start is shared by many unrelated phrases. */
+    fun swipeHint(context: Context): String? {
+        if (context.last == 0L) return null
+        return rows[context]?.firstOrNull {
+            it.spelling.isNotEmpty() && (it.correction != null || it.uses >= 2)
+        }?.spelling
+    }
+
+    /** FUTO's scores are comparable only within this stroke. Keep the decoder
+     * winner reachable even after applying a previous explicit correction. */
+    fun rankSwipe(
+        context: Context?, candidates: List<SwipeCandidate>, erased: List<String> = emptyList(),
+    ): List<String> {
+        val visible = if (hidden.isEmpty()) candidates else candidates.filterNot { excludes(it.word) }
+        val best = visible.firstOrNull() ?: return emptyList()
+        val words = visible.take(4).map { it.word }
+        val ranked = preferSwipe(context, visible, words)
+        if (erased.isEmpty()) return ranked
+        // A retry rejects a particular answer at this cursor. Let the new
+        // stroke decide between alternatives. Never learn from this move.
+        fun rejected(word: String) = erased.any { it.equals(word, ignoreCase = true) }
+        if (!rejected(ranked.first())) return ranked
+        val alternative = visible.take(4).firstOrNull {
+            !rejected(it.word) && best.score - it.score in 0f..3f
+        } ?: return ranked
+        return (listOf(alternative.word) + ranked).distinct().take(4)
+    }
+
+    private fun preferSwipe(
+        context: Context?, visible: List<SwipeCandidate>, words: List<String>,
+    ): List<String> {
+        if (context == null || words.size < 2) return words
         val exact = rows[context].orEmpty()
-        val fallback = if (context.prior != 0L) rows[Context(context.last)].orEmpty() else emptyList()
-        if (exact.isEmpty() && fallback.isEmpty()) return visible
-        val start = prefix?.replace('’', '\'')
-        val preferred = (exact + fallback).filter { choice ->
-            choice.score >= 2 && if (start == null)
-                visible.take(3).any { it.equals(choice.spelling, true) }
-            else choice.spelling.replace('’', '\'').startsWith(start, true)
-        }.map { it.spelling }
-        return (preferred + visible).distinctBy { it.lowercase() }
+        val available = choices(context)
+        if (available.isEmpty()) return words
+        val best = visible.first()
+        val winner = id(best.word)
+        fun match(choice: Choice): SwipeCandidate? {
+            val spelling = choice.spelling.replace('’', '\'')
+            return visible.firstOrNull { it.word.equals(spelling, ignoreCase = true) }
+        }
+        // Only a full two-word context can rescue a correction when
+        // a slightly different stroke produces a different mistake.
+        val corrected = exact.firstOrNull { it.correction?.rejected == winner && match(it) != null }
+            ?: exact.firstOrNull { context.prior != 0L && it.correction != null && match(it) != null }
+        val preferred = corrected ?: available.firstOrNull { it.id != winner && match(it) != null } ?: return words
+        val correction = corrected?.correction
+        val candidate = match(preferred) ?: return words
+        if (candidate == best) return words
+        val gap = best.score - candidate.score
+        if (!gap.isFinite() || gap < 0f) return words
+        val repeated = context.last != 0L && preferred.uses >= 2 && exact.any { it === preferred }
+        if (candidate.word !in words && correction == null && !repeated) return words
+        // Measured in final-score units for the pinned English model.
+        // Repeated choices while tapping can break a close tie in the
+        // same phrase. Only an actual correction can carry more weight.
+        val promote = when {
+            correction != null -> gap <= correction.limit(context, winner)
+            repeated && preferred.correction == null && preferred.score >= 4 &&
+                exact.none { it.id == winner && it.score >= preferred.score } ->
+                    gap <= if (context.prior != 0L) 1.25f else .5f
+            else -> false
+        }
+        val head = if (promote) listOf(candidate.word, best.word) else listOf(best.word, candidate.word)
+        return (head + words).distinct().take(4)
     }
 
     fun snapshot() = Snapshot(salt, hidden.toSet(), evidence.toMap(), rows.toMap())
 
     class Snapshot internal constructor(
         private val salt: ByteArray, private val hidden: Set<Long>,
-        private val evidence: Map<Long, Int>, private val rows: Map<Context, List<Choice>>,
+        private val evidence: Map<Long, Evidence>, private val rows: Map<Context, List<Choice>>,
     ) {
         fun encode(): String {
             if (hidden.isEmpty() && evidence.isEmpty() && rows.isEmpty()) return ""
@@ -144,9 +299,16 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                 output.writeInt(hidden.size)
                 hidden.forEach(output::writeLong)
                 output.writeShort(evidence.size)
-                evidence.forEach { (key, count) -> output.writeLong(key); output.writeByte(count) }
+                for ((key, value) in evidence) {
+                    output.writeLong(key)
+                    output.writeLong(value.first)
+                    output.writeByte(value.count)
+                    output.writeBoolean(value.varied)
+                    output.writeBoolean(value.deliberate)
+                    output.writeInt(value.capitals)
+                }
                 output.writeShort(rows.size)
-                rows.forEach { (context, row) ->
+                for ((context, row) in rows) {
                     output.writeLong(context.last)
                     output.writeLong(context.prior)
                     output.writeByte(row.size)
@@ -154,6 +316,12 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                         output.writeByte(choice.score)
                         output.writeUTF(choice.spelling)
                         if (choice.spelling.isEmpty()) output.writeLong(choice.id)
+                        output.writeByte(choice.uses)
+                        output.writeByte(choice.correction?.count ?: 0)
+                        choice.correction?.let {
+                            output.writeLong(it.rejected)
+                            output.writeByte(it.allowance)
+                        }
                     }
                 }
             }
@@ -162,32 +330,55 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
     }
 
     private fun read(input: DataInputStream) {
-        require(input.readUnsignedByte() == VERSION)
+        val version = input.readUnsignedByte()
+        require(version in 1..VERSION)
         input.readFully(salt)
         repeat(input.readInt().also { require(it in 0..input.available() / 8) }) { hidden.add(input.readLong()) }
         repeat(input.readUnsignedShort().also { require(it <= MAX_EVIDENCE) }) {
-            evidence[input.readLong()] = input.readUnsignedByte().also { require(it in 1..2) }
+            val key = input.readLong()
+            if (version == 1) {
+                require(input.readUnsignedByte() in 1..2)
+            } else {
+                val item = Evidence(input.readLong(), input.readUnsignedByte(), input.readBoolean(),
+                    input.readBoolean(), input.readInt())
+                require(item.count in 1..3)
+                if (key !in hidden && item.first !in hidden) evidence[key] = item
+            }
         }
         repeat(input.readUnsignedShort().also { require(it <= MAX_CONTEXTS) }) {
             val context = Context(input.readLong(), input.readLong())
             val count = input.readUnsignedByte()
             require(count in 1..MAX_CHOICES)
-            rows[context] = List(count) {
+            val row = List(count) {
                 val score = input.readUnsignedByte()
                 val word = input.readUTF()
                 require(score > 0 && (Vocabulary.valid(word) || (score == 1 && word.isEmpty())))
                 val key = if (word.isEmpty()) input.readLong() else id(word)
-                Choice(key, word, score)
-            }
+                // Version 1 counted guesses and could contain unverified spellings.
+                // Keep at most an anonymous first use until the user confirms it.
+                if (version == 1) return@List Choice(key, "", 1, 0)
+                val uses = input.readUnsignedByte().also { require(it <= 2) }
+                val corrections = input.readUnsignedByte().also { require(it <= 3) }
+                val correction = if (corrections == 0) null else {
+                    val rejected = input.readLong()
+                    val allowance = input.readUnsignedByte()
+                    require(rejected != key && uses > 0 && allowance <= MAX_ALLOWANCE)
+                    Correction(rejected, corrections, allowance)
+                }
+                Choice(key, word, score, uses, correction)
+            }.filterNot { it.id in hidden || it.correction?.rejected in hidden }
+            if (row.isNotEmpty() && context.last !in hidden && context.prior !in hidden) rows[context] = row
         }
         require(input.available() == 0)
     }
 
     companion object {
-        private const val VERSION = 1
+        private const val VERSION = 2
+        private const val MAX_ALLOWANCE = 18
         private const val MAX_EVIDENCE = 256
         private const val MAX_CONTEXTS = 1024
         private const val MAX_CHOICES = 8
+        private fun normal(word: String) = word.lowercase().replace('’', '\'')
 
         fun load(data: String?, dirty: () -> Unit = {}): WordPreferences {
             val result = WordPreferences(dirty)

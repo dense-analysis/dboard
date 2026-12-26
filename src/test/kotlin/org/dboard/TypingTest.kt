@@ -54,6 +54,15 @@ class TypingTest {
 
     private class Source : WordSource {
         var gesture: ((List<String>) -> Unit)? = null
+        var scores = emptyList<Float>()
+        var hint: String? = null
+        var delayLookup = false
+        val lookups = mutableListOf<Pair<String, (Membership) -> Unit>>()
+        private fun known(word: String) = word.lowercase() in setOf("cat", "car", "dog", "my", "works", "the")
+        override fun lookup(word: String, done: (Membership) -> Unit) {
+            lookups += word to done
+            if (!delayLookup) done(if (known(word)) Membership.INDEXED else Membership.MISSING)
+        }
         val requests = mutableListOf<Pair<String, (Candidates) -> Unit>>()
         var history = emptyList<String>()
         var delay = false
@@ -66,11 +75,17 @@ class TypingTest {
             if (!delay) done(when (typed) {
                 "" -> Candidates(words = listOf("one", "two", "three"))
                 "teh" -> Candidates(false, "the", listOf("the", "tech"))
-                else -> Candidates()
+                else -> Candidates(known = known(typed))
             })
         }
-        override fun swipe(path: Gesture, history: List<String>, personal: Boolean, done: (List<String>) -> Unit) {
-            gesture = done
+        override fun swipe(
+            path: Gesture, history: List<String>, personal: Boolean, hint: String?,
+            done: (List<SwipeCandidate>) -> Unit,
+        ) {
+            this.hint = hint
+            gesture = { words -> done(words.mapIndexed { i, word ->
+                SwipeCandidate(word, scores.getOrElse(i) { -i * .2f })
+            }) }
             this.history = history
             if (personal) private = false
         }
@@ -87,6 +102,263 @@ class TypingTest {
 
     private fun Typing.typeAll(text: String) {
         text.forEachIndexed { index, c -> type(c.toString(), 1000 + index * 60L) }
+    }
+
+    private fun Typing.swipe(vararg results: String) {
+        wordSwipe(gesture) { assertTrue(it) }
+        source.gesture!!(results.toList())
+    }
+
+    @Test fun erasingRepeatedSwipesTriesOtherPlausibleWordsAndKeepsTheOriginalAvailable() {
+        val typing = open()
+        fun retry() = typing.swipe("cat", "car", "cap", "can")
+        retry()
+        assertEquals("Cat", editor.text)
+        repeat(3) { typing.backspace() }
+        retry()
+        assertEquals("Car", editor.text)
+        assertEquals("Cat", typing.suggestionAt(1))
+        typing.backspace()
+        typing.deleteWords(1)
+        retry()
+        assertEquals("Cap", editor.text)
+        assertTrue("Car" in typing.choices)
+        typing.deleteWords(1)
+        retry()
+        assertEquals("Can", editor.text)
+        typing.typeAll(" ")
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        retry()
+        assertEquals("Can cat", editor.text)
+    }
+
+    @Test fun retryRespectsNewMotionStrongScoresAndExpiry() {
+        val typing = open()
+        typing.swipe("cat", "car")
+        typing.deleteWords(1)
+        typing.swipe("dog", "cat")
+        assertEquals("Dog", editor.text)
+        repeat(3) { typing.backspace() }
+        source.scores = listOf(8f, 4.9f)
+        typing.swipe("dog", "dot")
+        assertEquals("Dog", editor.text)
+        typing.deleteWords(1)
+        source.scores = emptyList()
+        now += 9_000_000_000L
+        typing.swipe("dog", "dot")
+        assertEquals("Dog", editor.text)
+        typing.deleteWords(1)
+        typing.backspace()
+        assertEquals("Dog", editor.text)
+        typing.swipe("dog", "dot")
+        assertEquals("Dog dog", editor.text)
+    }
+
+    @Test fun editingOrMovingElsewhereCancelsTheRetry() {
+        val typing = open()
+        typing.swipe("cat", "car")
+        typing.backspace()
+        typing.swipe("cat", "car")
+        assertEquals("Ca cat", editor.text)
+        typing.deleteWords(1)
+        typing.move(-1, false)
+        typing.move(1, false)
+        typing.swipe("cat", "car")
+        assertEquals("Ca cat", editor.text)
+        typing.deleteWords(2)
+        typing.swipe("cat", "car")
+        assertEquals("Cat", editor.text)
+    }
+
+    @Test fun retryChoiceIsLocalUntilAnotherWordIsExplicitlyChosenAndKept() {
+        val typing = open()
+        typing.swipe("my")
+        typing.swipe("cat", "car", "cap")
+        typing.deleteWords(1)
+        typing.swipe("cat", "car", "cap")
+        assertEquals("My car", editor.text)
+        typing.choose("cap")
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        typing.swipe("works")
+        assertEquals("My cap works", editor.text)
+        editor.text = "my "
+        editor.select(3, 3)
+        open().swipe("cat", "car", "cap")
+        assertEquals("cap", source.hint)
+        assertEquals("my cap", editor.text)
+    }
+
+    @Test fun deletingThroughAnApostropheKeepsTheOriginalWrongWinner() {
+        val typing = open()
+        typing.swipe("my")
+        typing.swipe("can't", "cat")
+        repeat(5) { typing.backspace() }
+        typing.typeAll("cat ")
+        assertEquals("My cat ", editor.text)
+        vocabulary.preferences.apply {
+            val result = listOf(SwipeCandidate("can't", 1.2f), SwipeCandidate("cat", 1f))
+            assertEquals("cat", rankSwipe(context("my"), result).first())
+        }
+    }
+
+    @Test fun aManualRewriteCanReverseAPreviousPromotion() {
+        vocabulary.preferences.apply {
+            repeat(3) { record(context("my"), "car", Signal.CORRECTED, "cat") }
+        }
+        val typing = open()
+        typing.swipe("my")
+        typing.swipe("cat", "car")
+        assertEquals("My car", editor.text)
+        typing.backspace()
+        typing.typeAll("t ")
+        assertEquals("My cat ", editor.text)
+        vocabulary.preferences.apply {
+            val cat = SwipeCandidate("cat", 1f)
+            val car = SwipeCandidate("car", 1f)
+            assertEquals("cat", rankSwipe(context("my"), listOf(cat, car)).first())
+            assertEquals("car", rankSwipe(context("my"), listOf(car, cat)).first())
+        }
+    }
+
+    @Test fun aTwelveWordPhraseWorksTwiceAfterCorrectionAndReload() {
+        // A deterministic scored source exercises the editor on machines
+        // without the model pack. SwipeReplayTest supplies real FUTO scores.
+        val words = "please send the latest server logs before our team meets tomorrow morning".split(" ")
+        val confusions = mapOf(
+            "send" to listOf("sand", "sent", "end", "send"),
+            "server" to listOf("sever", "serve", "sewer", "server"),
+            "logs" to listOf("legs", "logos", "logs"),
+        )
+        fun pass(profile: Vocabulary, round: Int, correct: Boolean): Int {
+            editor.text = ""
+            editor.select(0, 0)
+            val field = Field()
+            val typing = Typing(Document(editor, field, 0, 0), field, Options(), profile, source) {}
+            typing.start()
+            var missed = 0
+            for (target in words) {
+                val candidates = confusions[target] ?: listOf(target)
+                val gap = when (target) {
+                    "send" -> .8f
+                    "server" -> 6.3f
+                    else -> 2.7f
+                }
+                source.scores = candidates.indices.map { -it * (gap + round * .05f) / candidates.size }
+                typing.swipe(*candidates.toTypedArray())
+                if (!editor.text.substringAfterLast(' ').equals(target, true)) {
+                    missed++
+                    if (correct) typing.choose(typing.choices.single { it.equals(target, true) })
+                }
+            }
+            typing.close()
+            assertEquals(words.joinToString(" "), editor.text.lowercase())
+            return missed
+        }
+        assertEquals(3, pass(vocabulary, 1, true))
+        assertEquals(1, pass(vocabulary, 2, true))
+        val restored = Vocabulary(WordPreferences.load(vocabulary.preferences.snapshot().encode())) {}
+        val frozen = restored.preferences.snapshot().encode()
+        assertEquals(0, pass(restored, 3, false))
+        assertEquals(0, pass(restored, 4, false))
+        assertEquals(frozen, restored.preferences.snapshot().encode())
+    }
+
+    @Test fun disablingLearningAndPrivateFieldsDoNotTrackRetries() {
+        for (private in listOf(true, false)) {
+            val typing = open(Field(privateMode = private), Options(learn = private))
+            typing.swipe("cat", "car")
+            typing.deleteWords(1)
+            typing.swipe("cat", "car")
+            assertEquals("Cat", editor.text)
+            typing.deleteWords(1)
+            typing.close()
+        }
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun swipesAndAutomaticFixesDoNotTeachTheirOwnGuesses() {
+        val typing = open()
+        repeat(6) { typing.swipe("cat", "car") }
+        typing.typeAll(" teh ")
+        assertTrue(editor.text.endsWith(" the "))
+        typing.close()
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun choosingThenUndoingDoesNotRewardTheChoice() {
+        val typing = open()
+        typing.swipe("cat", "car")
+        typing.choose("Car")
+        typing.choose("one")
+        typing.backspace()
+        assertEquals("Car", editor.text)
+        vocabulary.preferences.apply {
+            assertEquals(listOf("Car"), rank(context(""), emptyList()))
+            assertTrue(rank(context("car"), emptyList()).isEmpty())
+        }
+        vocabulary.clear()
+        typing.swipe("cat", "car")
+        typing.choose("car")
+        repeat(3) { typing.backspace() }
+        typing.close()
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun choosingAnAlternativeTwiceBeforeMovingOnCountsOnlyTheFinalSpelling() {
+        val typing = open()
+        typing.swipe("my")
+        typing.swipe("cat", "car")
+        typing.choose("car")
+        typing.backspace()
+        typing.typeAll("t ")
+        assertEquals("My cat ", editor.text)
+        vocabulary.preferences.apply {
+            assertFalse("car" in rank(context("my"), emptyList()))
+            assertEquals("cat", rankSwipe(context("my"),
+                listOf(SwipeCandidate("cat", 1f), SwipeCandidate("car", .99f))).first())
+        }
+    }
+
+    @Test fun quickTypingUsesExactLookupAndDropsStaleReplies() {
+        source.delay = true
+        source.delayLookup = true
+        val typing = open()
+        typing.typeAll("cat d")
+        assertEquals(listOf("cat"), source.lookups.map { it.first })
+        val reply = source.lookups.single().second
+        typing.move(-1, false)
+        reply(Membership.INDEXED)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        typing.move(1, false)
+        typing.typeAll("og c")
+        assertEquals("dog", source.lookups.last().first)
+        source.lookups.last().second(Membership.EXCLUDED)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        typing.typeAll("ar t")
+        assertEquals("car", source.lookups.last().first)
+        vocabulary.clear()
+        source.lookups.last().second(Membership.INDEXED)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        typing.typeAll("he c")
+        typing.close()
+        source.lookups.last().second(Membership.MISSING)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun anUnknownLiteralCannotBypassTheDictionaryThroughPredictions() {
+        fun field() = open(options = Options(correct = false, capitalise = false))
+        val first = field()
+        first.typeAll("my vex-loria")
+        first.choose("vex-loria")
+        first.typeAll(" my vex-loria ")
+        assertFalse(vocabulary.contains("vex-loria"))
+        vocabulary.preferences.apply {
+            assertTrue(rank(context("my"), emptyList()).isEmpty())
+            assertFalse("vex-loria" in java.util.Base64.getDecoder().decode(snapshot().encode()).decodeToString())
+        }
+        first.close()
+        field().typeAll("ask vex-loria ")
+        assertTrue(vocabulary.contains("vex-loria"))
     }
 
     @Test fun historyReadsOnlyTheLastEightWordsOfTheCurrentSentence() {
@@ -606,7 +878,7 @@ class TypingTest {
     }
 
     @Test fun personalCompletionDoesNotConcealAnAutomaticReplacement() {
-        vocabulary.preferences.apply { record(context(""), "Tehran", Signal.CHOSEN) }
+        vocabulary.preferences.apply { repeat(2) { record(context(""), "Tehran", Signal.CHOSEN) } }
         val typing = open()
         typing.typeAll("teh")
         assertEquals(listOf("Teh", "The", "Tehran"), (0..2).map(typing::suggestionAt))
@@ -687,7 +959,7 @@ class TypingTest {
 
     @Test fun learnOnlyWhenEnabled() {
         val typing = open(options = Options(learn = true))
-        typing.typeAll("dboard dboard dboard ")
+        typing.typeAll("dboard dboard with dboard ")
         assertTrue(vocabulary.contains("DBoard"))
         typing.typeAll("a@foo.bar a@foo.bar a@foo.bar ")
         assertFalse(vocabulary.contains("foo"))
@@ -707,7 +979,10 @@ class TypingTest {
         reply(Candidates(words = listOf("car", "cat")))
         typing.choose("car")
         assertEquals("My car", editor.text)
-        assertEquals("car", vocabulary.preferences.run { rank(context("my"), listOf("cat", "car")) }.first())
+        typing.typeAll(" ")
+        val close = listOf(SwipeCandidate("cat", 2f), SwipeCandidate("car", 1.5f))
+        assertEquals("car", vocabulary.preferences.run { rankSwipe(context("my"), close) }.first())
+        typing.backspace()
         typing.backspace()
         assertEquals("My ca", editor.text)
     }
@@ -778,7 +1053,7 @@ class TypingTest {
         vocabulary.preferences.apply {
             assertEquals(listOf("car"), rank(context("my"), emptyList(), ""))
         }
-        repeat(3) { typing.typeAll("swanland! ") }
+        typing.typeAll("in swanland! near swanland! visit swanland! ")
         assertTrue(vocabulary.contains("Swanland"))
         repeat(3) { typing.typeAll("notaname.example ") }
         assertFalse(vocabulary.contains("notaname"))
@@ -914,7 +1189,7 @@ class TypingTest {
             source.gesture!!(listOf("cat", "car", "cap"))
             return typing
         }
-        swipe(Field()).choose("car")
+        swipe(Field()).apply { choose("car"); typeAll(" ") }
         swipe(Field(privateMode = true))
         assertEquals("my cat", editor.text)
         swipe(Field(), Options(learn = false))

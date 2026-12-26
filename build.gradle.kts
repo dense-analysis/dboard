@@ -68,6 +68,8 @@ android {
         it.workingDir = projectDir
         it.systemProperty("java.library.path", file("build/host").absolutePath)
         it.systemProperty("dboard.models", providers.gradleProperty("testModels").orNull.orEmpty())
+        it.systemProperty("dboard.swipe", providers.gradleProperty("swipeModels").orNull.orEmpty())
+        it.systemProperty("dboard.sentences", providers.gradleProperty("swipeSentences").orNull.orEmpty())
         it.systemProperty("dboard.verifyDownloads", providers.gradleProperty("verifyDownloads").orNull.orEmpty())
         it.systemProperty("dboard.speech", providers.gradleProperty("speechData").orNull.orEmpty())
         it.systemProperty("dboard.meeting", providers.gradleProperty("meeting").orNull.orEmpty())

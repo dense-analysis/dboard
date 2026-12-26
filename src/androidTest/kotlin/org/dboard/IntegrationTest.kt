@@ -150,8 +150,8 @@ class IntegrationTest {
                     val begin = elapsedRealtimeNanos()
                     val results = engine.recognize(words, false, trace, emptyList())
                     timings.add(elapsedRealtimeNanos() - begin)
-                    if (results.firstOrNull().equals(parts[0], true)) first++
-                    if (results.any { it.equals(parts[0], true) }) top4++
+                    if (results.firstOrNull()?.word.equals(parts[0], true)) first++
+                    if (results.take(4).any { it.word.equals(parts[0], true) }) top4++
                 }
                 words.personal(listOf("DBoard", "Swanland"))
                 val test = samples.first().split('\t').drop(1).map { it.split(',').map(String::toFloat) }

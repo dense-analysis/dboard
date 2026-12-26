@@ -43,9 +43,17 @@ class Vocabulary(val preferences: WordPreferences = WordPreferences(), private v
         if (vetoes.size > 256) vetoes.remove(vetoes.first())
     }
 
-    fun observe(word: String) {
-        if (word.length < 3 || !valid(word) || contains(word) || preferences.excludes(word)) return
-        if (preferences.observedOften(word)) add(word)
+    /** Only called for a completed, dictionary-checked literal. The same
+     * admission decision gates the personal trie and readable successors. */
+    fun observe(word: String, context: WordPreferences.Context, deliberate: Boolean = false): String? {
+        val key = normal(word)
+        stored[key]?.let { return it }
+        if (!valid(word) || preferences.excludes(word) || stored.size >= MAX_WORDS) return null
+        val letters = key.filter(Char::isLetter)
+        if (letters.length < 3 || letters.windowed(3).any { it[0] == it[1] && it[1] == it[2] }) return null
+        if (letters.length >= 4 && rows.any { letters in it || letters.reversed() in it }) return null
+        val spelling = preferences.confirm(word, context, deliberate) ?: return null
+        return spelling.takeIf(::add)
     }
 
     fun forgetEvidence() {
@@ -69,6 +77,7 @@ class Vocabulary(val preferences: WordPreferences = WordPreferences(), private v
 
     companion object {
         const val MAX_WORDS = 2048
+        private val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
         private val english = Regex("[a-zA-Z]+(?:['’-][a-zA-Z]+)*")
         fun valid(word: String) = word.length in 1..32 && english.matches(word)
     }

@@ -23,6 +23,17 @@ int main() {
     CHECK(std::find(inContext.choices.begin(), inContext.choices.end(), "cap") == inContext.choices.end());
     CHECK(small.suggest("car", "", "", {}, false, {"cat"}).correction.empty());
     CHECK(small.suggest("ca", "", "", {}).choices.front() == "car");
+    CHECK(small.suggest("cap", "", "", {}).excluded);
+    CHECK(!small.suggest("cat", "", "", {}).excluded);
+    small.personal.add("Carina", 140);
+    auto offersName = [&](const std::string& prefix) {
+        auto words = small.suggest(prefix, "", "", {}).choices;
+        return std::find(words.begin(), words.end(), "Carina") != words.end();
+    };
+    CHECK(!offersName("ca"));
+    CHECK(offersName("car"));
+    CHECK(!offersName("carima"));
+    CHECK(small.suggest("Carina", "", "", {}).known);
     dboard::Lexicon forms;
     forms.load(" word=shell,f=124\n word=she'll,f=100\n word=shells,f=88\n word=shelter,f=96\n"
                " word=muted,f=0,originalFreq=0,possibly_offensive=true\n"
@@ -124,6 +135,11 @@ int main() {
         CHECK(unseen.size() == 2 && unseen[0] == "the");
         auto prefix = engine.suggest("yo", "", "thank", {}).choices;
         CHECK(std::find(prefix.begin(), prefix.end(), "you") != prefix.end());
+        engine.personal.add("Tehran", 145);
+        auto suggestions = engine.suggest("teh", "", "", {});
+        CHECK(suggestions.correction == "the");
+        CHECK(suggestions.choices.front() == "the");
+        CHECK(std::count(suggestions.choices.begin(), suggestions.choices.end(), "the") == 1);
         engine.personal.add("Teh", 145);
         engine.personal.add("Ankh-Morpork", 145);
         CHECK(engine.personal.match("ankh-morpork"));

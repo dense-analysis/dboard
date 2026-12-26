@@ -86,4 +86,12 @@ flatbuffers, flatcc, gflags, googletest, json, pocketfft and pybind11.
 Then follow [benchmarks](benchmarks.md). The phone uses the upstream
 Android AAR. The Linux build is for testing only.
 
+For the optional [sentence replay](technical/typing-evidence.md),
+also build the host JNI bridge and public data converter. The
+Android build does not include the host logging shim.
+
+    cmake -S . -B build/host -DTRAIN=ON -DSWIPE_ROOT="$SWIPE_ROOT"
+    cmake --build build/host --target swipe_jni dboard_language \
+        gesture_samples
+
 [lib]: https://gitlab.futo.org/keyboard/swipe-library

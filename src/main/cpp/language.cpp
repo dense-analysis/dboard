@@ -155,7 +155,8 @@ struct Search {
             const auto matched = dict->find(path);
             if (matched) visit(matched, 0, true);
         }
-        if (query.size() < 2) return;
+        // Fuzzy matches to names crowd out unrelated spelling corrections.
+        if (personal || query.size() < 2) return;
         Row initial;
         for (size_t i = 0; i <= query.size(); ++i) initial[i] = i * .93f;
         edits(0, initial, nullptr);
@@ -306,9 +307,9 @@ Suggestions Language::suggest(const std::string& input, const std::string& prior
     const auto typed = lower(input);
     Search search(hints, typed, offsets);
     if (search.query.empty()) return result;
-    result.known = dictionary.match(typed) || dictionary.excluded(typed) ||
+    result.excluded = dictionary.excluded(typed);
+    result.known = dictionary.match(typed) || result.excluded ||
                    (usePersonal && personal.match(typed));
-    if (usePersonal) search.run(personal, true);
     search.run(dictionary, false);
     if (!result.known) {
         search.split(*this);
@@ -316,8 +317,11 @@ Suggestions Language::suggest(const std::string& input, const std::string& prior
         if (!shortcut.empty()) search.offer({shortcut, 10.f, 0.f, 200, false});
     }
     result.correction = search.correction(result.known, input);
+    // Decide the automatic fix before a name can change the score margin.
+    if (usePersonal && search.query.size() >= 3) search.run(personal, true);
+    if (!result.correction.empty()) result.choices.push_back(result.correction);
     for (const auto& item : search.ranked) {
-        if (item.word != input) result.choices.push_back(item.word);
+        if (item.word != input && item.word != result.correction) result.choices.push_back(item.word);
         if (result.choices.size() == 5) break;
     }
     return result;

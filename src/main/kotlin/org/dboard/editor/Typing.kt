@@ -19,15 +19,42 @@ class Typing(
         val inserted: String, val space: String,
         val swipe: Boolean = false, val prediction: Boolean = false,
     )
+    // The displayed word can be a personalised alternative. Keep the
+    // decoder winner through a manual edit so it can undo that preference.
+    private data class Original(val word: String, val base: String = word, val gap: Float? = null)
+
+    // Follow consecutive deletions of the last swipe, including the
+    // whole-word gesture. Only a complete erasure can affect a retry.
+    private data class Attempt(
+        val original: Original, val earlier: List<String>, val remaining: Int, val erasedAt: Long = 0,
+        val offered: List<SwipeCandidate> = emptyList(),
+    ) {
+        fun correctedTo(word: String): Original {
+            val best = offered.firstOrNull { it.word == original.base } ?: return original
+            val choice = offered.firstOrNull { it.word.equals(word, true) } ?: return original
+            return original.copy(gap = best.score - choice.score)
+        }
+
+        fun retry(now: Long): List<String> {
+            if (remaining != 0 || now - erasedAt !in 0..8_000_000_000L) return emptyList()
+            return earlier.takeLast(2) + original.word
+        }
+    }
+    private var attempt: Attempt? = null
     private data class PendingCorrection(
-        val request: Long, val previous: WordPreferences.Context?, val word: String,
-        val separator: String, val capital: Boolean, val start: Long,
+        val request: Long, val word: String, val separator: String,
+        val capital: Boolean, val start: Long, val observation: Observation?,
     )
-    private class Observation(
+    private data class Observation(
         val context: WordPreferences.Context?, val word: String,
-        val unknownSpelling: String?, val rejected: String? = null,
+        val membership: Membership?, val signal: Signal,
+        val rejected: Original? = null, val deliberate: Boolean = false,
     )
-    private var beforePunctuation: Observation? = null
+    private var unsettled: Observation? = null
+    private var learningRevision = 0L
+    // In this field, repeating the same short phrase is a single vote
+    // for an unfamiliar spelling, even when the longer context changes.
+    private val seen = linkedSetOf<Pair<Long, Long>>()
     private var pending: PendingCorrection? = null
     private var undo: Undo? = null
     private var accepted: Accepted? = null
@@ -37,7 +64,7 @@ class Typing(
     private var version = 0L
     private var active = true
     private var automatic = false
-    private var editedFrom: String? = null
+    private var editedFrom: Original? = null
     private var context: WordPreferences.Context? = null
     // When revisiting a word, typed spans both sides of the cursor. Keep
     // the right side so a selected replacement never leaves a suffix.
@@ -53,12 +80,14 @@ class Typing(
 
     internal fun blocked(word: String) = field.personal && preferences.excludes(word)
 
-    private fun rank(words: List<String>, context: WordPreferences.Context?, prefix: String? = null) =
+    private fun rank(words: List<String>, context: WordPreferences.Context?, prefix: String) =
         if (field.personal) preferences.rank(context, words, prefix)
         else words
 
     fun forget(word: String) {
         if (!active || !field.personal || word.isBlank()) return
+        learningRevision++
+        attempt = null
         vocabulary.remove(word)
         choices = choices.filterNot(::blocked)
         predictions = predictions.filterNot(::blocked)
@@ -96,6 +125,7 @@ class Typing(
 
     fun selectionChanged(start: Int, end: Int): Boolean {
         if (!doc.selectionChanged(start, end)) return false
+        learningRevision++
         reset()
         resumeWord()
         return true
@@ -134,7 +164,8 @@ class Typing(
 
     private fun clearWord() {
         version++
-        beforePunctuation = null
+        attempt = null
+        unsettled = null
         pending = null
         answer = null
         choices = emptyList()
@@ -165,11 +196,12 @@ class Typing(
 
     fun type(value: String, time: Long, x: Float = 0f, y: Float = 0f, held: Boolean = shiftHeld) {
         if (!active || value.isEmpty()) return
+        attempt = null
         if (held) shiftAt = -1
         val c = value.singleOrNull()
         when {
             c != null && c.isLetter() -> letter(value, x, y, held)
-            c != null && c in "'’" && typed.isNotEmpty() -> letter(value, x, y, held)
+            c != null && c in "'’-" && typed.isNotEmpty() -> letter(value, x, y, held)
             c != null && c in " .,?!:;\n" -> separator(value, time)
             else -> insert(value)
         }
@@ -177,12 +209,13 @@ class Typing(
     }
 
     private fun letter(text: String, x: Float, y: Float, held: Boolean) {
-        beforePunctuation = null
+        val previous = unsettled
+        unsettled = null
         val capital = held || nextUpper
         val letter = text.formatted(capital, locked)
         if (!reviewedTail.isNullOrEmpty()) {
             // Direct input edits at the actual cursor, not at the word end.
-            val original = editedFrom ?: typed
+            val original = editedFrom ?: Original(typed)
             val inserted = doc.put(letter)
             reset()
             if (inserted) resumeWord(original)
@@ -206,6 +239,8 @@ class Typing(
             clearWord()
             return
         }
+        if (space.isNotEmpty()) previous?.let(::learn)
+        pending?.takeIf { it.separator.isBlank() }?.observation?.let(::learn)
         if (first) {
             wordStart(start)
             automatic = automaticCase
@@ -281,24 +316,43 @@ class Typing(
 
     private fun observation(): Observation? {
         if (!learning) return null
-        if (typed.isEmpty()) return beforePunctuation
+        if (typed.isEmpty()) return unsettled
         // Merely visiting a word, or splitting it, must not teach it.
         if (reviewedTail != null && (editedFrom == null || !reviewedTail.isNullOrEmpty())) return null
-        // Manual capitals can beat an asynchronous dictionary lookup.
-        val unknown = answer?.known == false || (answer == null && intentional && typed.any(Char::isUpperCase))
-        return Observation(context, query(), typed.takeIf { unknown }, editedFrom)
+        val signal = if (editedFrom == null) Signal.TYPED else Signal.CORRECTED
+        return Observation(context, query(), answer?.membership, signal, editedFrom,
+            deliberate = editedFrom != null || (intentional && typed.any(Char::isUpperCase)))
     }
 
     private fun observe(use: Observation, separator: String) {
         // A dot may be inside a domain name. Only confirm a punctuated
         // word when whitespace follows, never when another letter follows.
         if (!separator.single().isWhitespace()) {
-            beforePunctuation = use
+            unsettled = use
             return
         }
-        val signal = if (use.rejected == null) Signal.TYPED else Signal.CORRECTED
-        preferences.record(use.context, use.word, signal, use.rejected)
-        use.unknownSpelling?.let(vocabulary::observe)
+        learn(use)
+    }
+
+    /** Exactly one event for the final word. Never publish a provisional
+     * spelling via the successor table while the dictionary is still unsure. */
+    private fun learn(use: Observation) {
+        val here = use.context ?: return
+        if (!learning || !doc.hasContext || !Vocabulary.valid(use.word) || blocked(use.word)) return
+        val revision = learningRevision
+        val dictionary = vocabulary.version
+        fun confirmed(status: Membership) {
+            if (!active || revision != learningRevision || dictionary != vocabulary.version ||
+                status == Membership.EXCLUDED || blocked(use.word)) return
+            use.rejected?.word?.takeUnless { it.equals(use.word, true) }?.let(preferences::discard)
+            val spelling = if (status == Membership.MISSING && !vocabulary.contains(use.word)) {
+                if (!seen.add(here.last to preferences.id(use.word))) return
+                if (seen.size > 256) seen.remove(seen.first())
+                vocabulary.observe(use.word, here, use.deliberate) ?: return
+            } else use.word
+            preferences.record(here, spelling, use.signal, use.rejected?.word, use.rejected?.base, use.rejected?.gap)
+        }
+        if (use.membership == null) source.lookup(use.word, ::confirmed) else confirmed(use.membership)
     }
 
     // If space wins a race with ranking, it is still committed immediately.
@@ -311,9 +365,8 @@ class Typing(
             val updated = fix + boundary.separator
             if (fix.isNotEmpty() && fix != original && doc.put(updated, original + boundary.separator)) {
                 undo = Undo(updated, original, true)
-            } else if (fix.isEmpty() && learning && doc.matches()) {
-                val word = if (boundary.capital) original.replaceFirstChar { it.lowercaseChar() } else original
-                observe(Observation(boundary.previous, word, original.takeUnless { ranked.known }), boundary.separator)
+            } else if (fix.isEmpty() && boundary.observation != null && doc.matches()) {
+                observe(boundary.observation.copy(membership = ranked.membership), boundary.separator)
             }
         }
         predict()
@@ -329,7 +382,7 @@ class Typing(
         val check = typed.isNotEmpty() && mayCorrect(typed)
         val fix = if (check) answer?.replacement.orEmpty().takeUnless(::blocked).orEmpty().formatted(automatic) else ""
         val deferred = if (check && answer == null && separator != "\n")
-            PendingCorrection(version, context, typed, separator, automatic, nanos()) else null
+            PendingCorrection(version, typed, separator, automatic, nanos(), observation()) else null
         undo = null
         val saved = typed
         when {
@@ -338,7 +391,7 @@ class Typing(
                 undo = Undo(fix + separator, saved, true)
             !doc.put(separator) -> { reset(); return }
         }
-        val use = if (undo == null && deferred == null) observation() else null
+        val use = pending?.observation ?: if (undo == null && deferred == null) observation() else null
         clearWord()
         if (use != null) observe(use, separator)
         gapAfterPunctuation = addGap
@@ -361,14 +414,21 @@ class Typing(
         if ((suffix.isEmpty() || unchanged) && !doc.matches()) return
         if (unchanged || doc.put(gap + word, suffix, tail)) {
             if (word == typed && field.personal) vocabulary.reject(typed)
-            if (learning) {
-                if (prediction && gap.isNotEmpty()) beforePunctuation?.let { observe(it, gap) }
-                val rejected = priorChoice?.inserted ?: editedFrom ?: typed.takeIf { reviewedTail != null }
+            val use = if (learning) {
+                if (prediction && gap.isNotEmpty()) unsettled?.let(::learn)
+                val rejected = when {
+                    priorChoice != null -> attempt?.correctedTo(word) ?: Original(priorChoice.inserted)
+                    editedFrom != null -> editedFrom
+                    reviewedTail != null -> Original(typed)
+                    else -> null
+                }
                 val signal = if (rejected != null) Signal.CORRECTED else Signal.CHOSEN
-                preferences.record(previous, word, signal, rejected)
-                if (word == typed && answer?.known != true) vocabulary.observe(word)
-            }
+                val status = if (word == typed) answer?.membership else Membership.INDEXED
+                Observation(previous, if (word == typed) query() else word, status, signal,
+                    rejected, deliberate = true)
+            } else null
             reset()
+            unsettled = use
             accepted = Accepted(word, gap, prediction = prediction)
             predict()
             changed()
@@ -377,10 +437,14 @@ class Typing(
 
     fun backspace() {
         if (!active) return
+        learningRevision++
         val reversal = undo
         val last = accepted
+        val deleting = attempt?.takeIf { it.remaining > 0 && !doc.selection }
+        attempt = null
         val original = if (learning && !doc.selection && doc.before.lastOrNull()?.wordPart() == true) {
-            editedFrom ?: last?.inserted ?: typed.ifEmpty { doc.before.takeLastWhile { it.wordPart() } }
+            deleting?.original ?: editedFrom ?: unsettled?.rejected ?:
+                Original(last?.inserted ?: typed.ifEmpty { doc.before.takeLastWhile { it.wordPart() } })
         } else null
         undo = null
         forced = null
@@ -392,7 +456,7 @@ class Typing(
                 if (reversal.reject) {
                     if (field.personal) vocabulary.reject(reversal.original)
                     typed = reversal.original
-                    editedFrom = reversal.inserted.dropLast(1)
+                    editedFrom = Original(reversal.inserted.dropLast(1))
                     intentional = true
                     wordStart(doc.before.dropLast(typed.length))
                     offsets.fill(0f)
@@ -407,18 +471,20 @@ class Typing(
                 doc.refresh()
                 resumeWord()
             }
-            reviewedTail == null && typed.isNotEmpty() && doc.before.endsWith(typed.dropLast(1)) -> {
-                editedFrom = original
-                intentional = true
-                typed = typed.dropLast(1)
-                if (typed.isNotEmpty()) request() else resumeWord(original)
+            else -> {
+                if (reviewedTail == null && typed.isNotEmpty() && doc.before.endsWith(typed.dropLast(1))) {
+                    editedFrom = original
+                    intentional = true
+                    typed = typed.dropLast(1)
+                    if (typed.isNotEmpty()) request() else resumeWord(original)
+                } else resumeWord(original)
+                if (deleting != null) attempt = deleting.copy(remaining = deleting.remaining - 1, erasedAt = nanos())
             }
-            else -> resumeWord(original)
         }
         changed()
     }
 
-    private fun resumeWord(original: String? = null) {
+    private fun resumeWord(original: Original? = null) {
         clearWord()
         if (!field.words || !doc.hasContext || doc.selection) return
         val head = doc.before.takeLastWhile { it.wordPart() }
@@ -429,7 +495,7 @@ class Typing(
             doc.after.getOrNull(tail.length)?.joined() == true) {
             // Keep the correction signal through deletion of the last letter.
             // Moving the cursor or deleting the preceding space clears it.
-            if (word.isEmpty() && original != null && start.canStartWord()) {
+            if (original != null && tail.isEmpty() && start.canStartWord()) {
                 editedFrom = original
                 intentional = true
             }
@@ -458,6 +524,8 @@ class Typing(
     fun wordSwipe(gesture: Gesture, held: Boolean = shiftHeld, complete: (Boolean) -> Unit) {
         if (!active || !field.recognition || !options.swipe) { complete(false); return }
         if (!doc.hasContext) doc.refresh()
+        val previousUse = pending?.observation ?: observation()
+        val separated = pending?.separator?.isBlank() == true
         pending = null
         val token = ++version
         val anchor = doc.version
@@ -466,12 +534,19 @@ class Typing(
         val history = doc.before.history()
         val upperCase = nextUpper
         val allCaps = held || locked
-        source.swipe(gesture, history, suggest && field.personal) { result ->
+        val hint = previous?.let(preferences::swipeHint)
+        val erased = attempt?.retry(nanos()).orEmpty()
+        attempt = null
+        source.swipe(gesture, history, suggest && field.personal, hint) { result ->
             if (token != version || result.isEmpty() || !canInsertRecognition(anchor)) {
                 complete(false)
                 return@swipe
             }
-            val ranked = if (suggest) rank(result, previous) else result.take(1)
+            val ranked = when {
+                !suggest -> listOf(result.first().word)
+                field.personal -> preferences.rankSwipe(previous, result, erased)
+                else -> result.take(4).map { it.word }
+            }
             val alternatives = ranked.map { it.formatted(upperCase, allCaps) }.distinct()
             val best = alternatives.firstOrNull()
             val gap = if (field.kind == Kind.LITERAL && accepted?.swipe == true) " " else nextSpace()
@@ -479,14 +554,17 @@ class Typing(
                 complete(false)
                 return@swipe
             }
-            if (suggest && learning) {
-                if (gap.isNotEmpty()) observation()?.let { observe(it, gap) }
-                val replaced = editedFrom?.takeIf { typed.isEmpty() }
-                preferences.record(previous, best, if (replaced == null) Signal.TYPED else Signal.CORRECTED, replaced)
-            }
+            if (suggest && (gap.isNotEmpty() || separated)) previousUse?.let(::learn)
             reset()
             if (suggest || (field.kind == Kind.LITERAL && doc.hasContext)) {
+                // The automatic winner supplies no evidence. Keep its identity
+                // so a subsequent choice can reverse a learned promotion.
                 accepted = Accepted(best, gap, swipe = true)
+                if (learning) {
+                    val base = result.first { !blocked(it.word) }.word
+                    attempt = Attempt(Original(best, base), erased, best.length,
+                        offered = result.filter { it.word in ranked })
+                }
                 choices = alternatives.drop(1).take(3)
             }
             changed()
@@ -495,6 +573,8 @@ class Typing(
     }
 
     fun cancelPending() {
+        learningRevision++
+        attempt = null
         pending = null
         version++
     }
@@ -521,6 +601,7 @@ class Typing(
 
     fun move(steps: Int, select: Boolean) {
         if (!active || !field.canMove || !doc.move(steps, select)) return
+        learningRevision++
         reset()
         resumeWord()
         changed()
@@ -530,8 +611,15 @@ class Typing(
         if (!active || !field.canMove || doc.selection) return
         val removed = doc.before.lastWords(count)
         if (removed.isEmpty()) return
+        val deleting = attempt?.takeIf { removed == it.original.word.take(it.remaining) }
+        learningRevision++
         reset()
         if (doc.put("", removed)) {
+            if (deleting != null) {
+                attempt = deleting.copy(remaining = 0, erasedAt = nanos())
+                editedFrom = deleting.original
+                intentional = true
+            }
             undo = Undo("", removed)
             predict()
         }
@@ -542,8 +630,9 @@ class Typing(
         if (!active) return
         if (field.multiline && field.action <= 1) type("\n", time)
         else {
+            val use = pending?.observation ?: observation()
             reset()
-            doc.enter()
+            if (doc.enter() && use != null) learn(use)
             changed()
         }
     }

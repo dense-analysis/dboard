@@ -59,9 +59,10 @@ hides the notification. See [Android permissions][network] and
 | --- | --- | --- |
 | Preferences | App data | [Settings](configuration.md) |
 | Saved words | App data | Personal dictionary → Clear words and learning |
-| Word counts and name evidence | App data | Clear words and learning |
+| Word choices and name evidence | App data | Clear words and learning |
 | Hidden suggestion hashes | App data | Clear words and learning |
 | Correction vetoes | Memory | Clear words and learning |
+| Last swipe attempts | Current editor only | Type elsewhere or leave |
 | Recent emoji | Up to 24 on disk | Typing → Remember recent emoji |
 | Emoji search | Current picker only | Leave search |
 | History | Memory, up to 24 text entries | Clipboard → Clear history |
@@ -76,6 +77,13 @@ Turn off **Learn from typing** to stop using and updating personal
 counts. **Clear words and learning** also deletes saved names and
 hidden suggestion identifiers. See [local storage and removal][learn]
 for what the keyboard retains, including readable spellings.
+
+The keyboard can remember a rejected result by a salted identifier
+alongside a word you explicitly corrected. It can save a bounded
+integer derived from the score gap when you chose the correction.
+Pending name evidence includes a capitalisation pattern. Erasing a
+swipe for an immediate retry only affects the current editor. The
+profile never contains gesture coordinates, raw scores or timings.
 
 Restarting clears in-memory clips and correction vetoes. Clearing
 history leaves the system clipboard intact. Clearing app storage

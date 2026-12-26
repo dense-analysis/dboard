@@ -15,6 +15,8 @@
 - [Project overview](../README.md)
 - [Privacy](privacy.md)
 - [Architecture](architecture.md)
+- [Swipe, tap and learning decisions](technical/typing-plan.md)
+- [Typing experiments and evidence](technical/typing-evidence.md)
 - [Features](features.md)
 - [Settings](configuration.md)
 - [Clipboard and image paste](features/clipboard.md)

@@ -15,7 +15,8 @@ flowchart TD
     Language --> Trie[Native dictionaries and context counts]
     Language --> Swipe[Optional neural decoder]
     Swipe --> Trie
-    Language --> Strip[Suggestion strip]
+    Session <--> Preferences[Local word preferences]
+    Session --> Strip[Suggestion strip]
     IME --> Voice[Dictation]
     Audio[AudioRecord and WebRTC VAD] --> Voice
     Voice --> Engines[Parakeet or Whisper]
@@ -49,6 +50,11 @@ filesystem access or model inference. The strip updates separately.
   The callback for a waiting gesture runs on the serial worker
   only once loading finishes. It checks session and model identity
   before using the dictionary, even if the engine has been replaced.
+  A confirmed preference can add one temporary trie to the same
+  decoder call. The worker returns scored candidates to Typing.
+  A separate spelling lookup can finish learning a typed word after
+  the next suggestion request has started. See the
+  [ranking and feedback rules](technical/typing-plan.md).
 - Capture, speech inference and recorder stop use distinct workers.
   Recording starts while a model opens. Progress returns to the main
   thread. [Dictation](technical/speech-inference.md) has its own

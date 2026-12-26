@@ -22,15 +22,28 @@ internal class Swipe(folder: File) : AutoCloseable {
         }
     }
 
-    fun recognize(lexicon: Lexicon, personal: Boolean, path: Gesture, history: List<String>): List<String> {
-        val tries = lexicon.tries(personal)
-        if (!tries.contentEquals(bound)) {
-            check(decoder.setMode(letters, cx, cy, tries))
-            bound = tries
-        }
+    fun recognize(
+        lexicon: Lexicon, personal: Boolean, path: Gesture, history: List<String>, hint: String? = null,
+    ): List<SwipeCandidate> {
         val gesture = path.forRecognition()
+        val preferred = hint?.takeIf { personal && history.isNotEmpty() }
         return withHistory(history) {
-            decoder.recognize(gesture.x, gesture.y, gesture.time).map { it.word }.distinct()
+            // FUTO's final score already incorporates the context model.
+            val results = lexicon.withTries(personal, preferred) { tries ->
+                if (!tries.contentEquals(bound)) {
+                    check(decoder.setMode(letters, cx, cy, tries))
+                    bound = tries
+                }
+                decoder.recognize(gesture.x, gesture.y, gesture.time, topK = if (preferred != null) 32 else 4)
+            }
+            // FUTO retains the best raw gesture match in its last slot after
+            // language reranking. Preserve the four-word slate when asking
+            // for more candidates for a known correction.
+            val raw = results.maxByOrNull { it.ctcScore }
+            val ordered = if (preferred != null && raw != null && raw !in results.take(4)) {
+                results.take(3) + raw + results.drop(3)
+            } else results
+            ordered.distinctBy { it.word }.map { SwipeCandidate(it.word, it.score) }
         }
     }
 

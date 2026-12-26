@@ -15,6 +15,12 @@ such as “wierd”. The original spelling is protected for known entries,
 mixed case and explicitly typed apostrophes. The pronoun “I” has a
 capitalisation rule.
 
+An exact [personal spelling](personalisation.md) is protected.
+After three letters the keyboard can also complete a saved name.
+The engine chooses any automatic fix before adding these completions
+and keeps that fix visible. A fuzzy match to a name can otherwise
+displace a useful spelling correction.
+
 The alpha compares the squared distances to the pressed and proposed
 keys and weights vertical misses more heavily. A two-letter unknown
 word can be changed only for a close, common two-letter candidate

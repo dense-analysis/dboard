@@ -73,6 +73,41 @@ Java_org_dboard_language_Lexicon_update(JNIEnv* env, jobject, jlong handle, jobj
     }
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_org_dboard_language_Lexicon_lookup(JNIEnv* env, jobject, jlong handle, jstring input) {
+    try {
+        const auto& dictionary = model(handle).dictionary;
+        const auto word = lower(text(env, input));
+        if (dictionary.excluded(word)) return 2;
+        return dictionary.match(word) ? 1 : 0;
+    } catch (...) {
+        fail(env);
+        return 0;
+    }
+}
+
+// Score a confirmed word in its own small beam. Keep the dictionary's
+// spelling and frequency so we don't apply a preference bonus twice.
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_dboard_language_Lexicon_prefer(JNIEnv* env, jobject, jlong handle, jstring input) {
+    try {
+        auto& language = model(handle);
+        language.preferred.clear();
+        if (!input) return 0;
+        const auto word = lower(text(env, input));
+        for (const auto* source : {&language.personal, &language.dictionary}) {
+            if (const auto form = source->match(word)) {
+                language.preferred.add(source->text(form), source->form(form).frequency);
+                return reinterpret_cast<jlong>(language.preferred.api());
+            }
+        }
+        return 0;
+    } catch (...) {
+        fail(env);
+        return 0;
+    }
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_dboard_language_Lexicon_rank(JNIEnv* env, jobject, jlong handle, jstring input,
                                       jstring prior, jstring last, jfloatArray taps, jboolean personal,
@@ -99,7 +134,7 @@ Java_org_dboard_language_Lexicon_rank(JNIEnv* env, jobject, jlong handle, jstrin
             env->SetObjectArrayElement(array, i++, item);
             env->DeleteLocalRef(item);
         };
-        append(result.known ? "1" : "0");
+        append(result.excluded ? "2" : result.known ? "1" : "0");
         append(result.correction);
         for (const auto& word : result.choices) append(word);
         return array;
