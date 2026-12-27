@@ -38,6 +38,7 @@ class Catalog(input: InputStream) {
     }
 
     operator fun get(pack: Pack) = parts.getValue(pack)
+    internal val packs get() = parts.keys
     fun size(pack: Pack) = get(pack).sumOf { it.bytes }
 }
 
@@ -106,26 +107,68 @@ class ModelStore(
     private val slots = Pack.entries.associateWith { Slot() }
     init {
         if (!root.isDirectory && !root.mkdirs()) throw IOException("Cannot create model directory")
-        for (pack in Pack.entries) {
-            // Reclaim abandoned staging files on upgrades from the alpha.
-            File(root, ".install-${pack.name}").deleteRecursively()
-            val backup = backup(pack)
-            if (!folder(pack).exists() && backup.exists()) move(backup, folder(pack))
-            backup.deleteRecursively()
+        for (pack in catalog.packs) {
+            try {
+                recover(pack)
+            } catch (_: IOException) {
+                // Leave both copies for the next launch. One unreadable pack
+                // must not hide the other models from the IME.
+            }
         }
     }
 
     private fun partial(pack: Pack) = File(root, ".download-${pack.name}")
     private fun backup(pack: Pack) = File(root, ".old-${pack.name}")
     private fun folder(pack: Pack) = File(root, pack.name)
+    private fun staging(pack: Pack) = File(root, ".install-${pack.name}")
+
+    private fun complete(pack: Pack, dir: File) = catalog[pack].all { part ->
+        File(dir, part.path).let { it.isFile && it.length() == part.bytes }
+    }
+
+    private fun verify(pack: Pack, dir: File) {
+        for (part in catalog[pack]) {
+            File(dir, part.path).inputStream().use { it.verify(part) }
+        }
+    }
+
+    private fun valid(pack: Pack, dir: File): Boolean {
+        if (!complete(pack, dir)) return false
+        val allowed = catalog[pack].map { it.path }.toSet()
+        if (dir.walkTopDown().any { it.isFile && it.relativeTo(dir).invariantSeparatorsPath !in allowed }) {
+            return false
+        }
+        return try {
+            verify(pack, dir)
+            true
+        } catch (_: BadModel) {
+            false
+        }
+    }
+
+    // A package replacement can stop the process between either rename or
+    // after the last download write. Keep the fast size-only path on a normal
+    // launch. Never prefer an unverified replacement over the rollback copy.
+    private fun recover(pack: Pack) {
+        val target = folder(pack)
+        val old = backup(pack)
+        val legacy = staging(pack)
+        val saved = partial(pack)
+        if (!old.exists() && !legacy.exists() && (complete(pack, target) || !complete(pack, saved))) return
+        if (!valid(pack, target)) {
+            val replacement = listOf(old, legacy, saved).firstOrNull { valid(pack, it) } ?: return
+            if (target.exists() && !target.deleteRecursively()) throw IOException("Cannot recover model")
+            move(replacement, target)
+        }
+        old.deleteRecursively()
+        legacy.deleteRecursively()
+    }
 
     private fun move(from: File, to: File) {
         if (!from.renameTo(to)) throw IOException("Cannot publish model")
     }
 
-    fun installed(pack: Pack): Boolean = !slots.getValue(pack).damaged && catalog[pack].all { part ->
-        File(folder(pack), part.path).let { it.isFile && it.length() == part.bytes }
-    }
+    fun installed(pack: Pack) = !slots.getValue(pack).damaged && complete(pack, folder(pack))
 
     fun usage(pack: Pack): Long = folder(pack).walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
@@ -140,12 +183,12 @@ class ModelStore(
     fun <T> open(pack: Pack, load: (File) -> T): T = synchronized(slots.getValue(pack)) {
         val dir = folder(pack)
         try {
-            for (part in catalog[pack]) {
-                File(dir, part.path).inputStream().use { it.verify(part) }
-            }
+            verify(pack, dir)
         } catch (e: IOException) {
-            slots.getValue(pack).damaged = true
-            if (e is FileNotFoundException) throw BadModel()
+            if (e is BadModel || e is FileNotFoundException && !complete(pack, dir)) {
+                slots.getValue(pack).damaged = true
+                throw BadModel()
+            }
             throw e
         }
         slots.getValue(pack).damaged = false
@@ -153,7 +196,12 @@ class ModelStore(
     }
 
     fun remove(pack: Pack) = synchronized(slots.getValue(pack)) {
-        if (!folder(pack).deleteRecursively()) throw IOException("Cannot remove model")
+        // A complete but unpublished replacement must not resurrect a
+        // deliberately removed pack. Preserve genuinely partial transfers.
+        if (complete(pack, partial(pack))) discard(pack)
+        for (dir in listOf(backup(pack), staging(pack), folder(pack))) {
+            if (!dir.deleteRecursively()) throw IOException("Cannot remove model")
+        }
         slots.getValue(pack).damaged = false
     }
 
@@ -178,6 +226,26 @@ class ModelStore(
         if (available() < total - saved + margin) throw NoSpace()
         fun checkActive() {
             if (cancelled()) throw InterruptedIOException()
+        }
+        // A catalogue change or a missing sidecar need not cost a second
+        // encoder download. Seed repairs only from individually verified files.
+        // Copying keeps a resumed or discarded transfer independent of the IME.
+        if (!installed(pack)) {
+            for (part in parts.values) {
+                checkActive()
+                val file = File(tmp, part.path)
+                val local = File(folder(pack), part.path)
+                if (file.length() == part.bytes || local.length() != part.bytes) continue
+                progress(saved, true)
+                try {
+                    local.inputStream().use { it.verify(part, ::checkActive) }
+                } catch (_: BadModel) {
+                    continue
+                }
+                val oldSize = file.length()
+                local.copyTo(file, overwrite = true, bufferSize = 128 * 1024)
+                saved += part.bytes - oldSize
+            }
         }
         for (part in parts.values) {
             checkActive()
@@ -210,6 +278,7 @@ class ModelStore(
     private fun activate(pack: Pack, tmp: File) {
         val target = folder(pack)
         val old = backup(pack)
+        if (old.exists() && !old.deleteRecursively()) throw IOException("Cannot replace model")
         if (target.exists()) move(target, old)
         try {
             move(tmp, target)

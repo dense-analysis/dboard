@@ -197,7 +197,7 @@ class Settings : Activity() {
         }
         section("Recognition")
         button("Local models", "Download swipe typing and offline dictation") { navigate("models") }
-        button("Voice input", options.engine(app.installed)?.title ?: "No speech model installed") { navigate("voice") }
+        button("Voice input", voiceStatus("No speech model installed")) { navigate("voice") }
         section("Preferences")
         button("Keyboard", "Layout, height, theme and haptics") { navigate("appearance") }
         button("Typing", "Language, gestures and corrections") { navigate("typing") }
@@ -211,9 +211,14 @@ class Settings : Activity() {
     private fun typing() = with(ui) {
         choice("Language", options.language, English.entries,
             { if (it == English.GB) "English (UK)" else "English (US)" }) { app.configure(options.copy(language = it)) }
-        toggle("Swipe typing", options.swipe, if (Pack.SWIPE in app.installed) "Powered by FUTO Swipe technology"
-            else "Requires a local swipe model.") { app.configure(options.copy(swipe = it)) }
-        if (Pack.SWIPE !in app.installed) button("Set up swipe typing") { navigate("models") }
+        toggle("Swipe typing", options.swipe, when {
+            Pack.SWIPE in app.installed -> "Powered by FUTO Swipe technology"
+            app.storage.isEmpty() -> storageStatus()
+            else -> "Requires a local swipe model."
+        }) { app.configure(options.copy(swipe = it)) }
+        if (app.storage.isNotEmpty() && Pack.SWIPE !in app.installed) {
+            button("Set up swipe typing") { navigate("models") }
+        }
         section("Suggestions")
         toggle("Auto-correction", options.correct) { app.configure(options.copy(correct = it)) }
         toggle("Next-word suggestions", options.predict) { app.configure(options.copy(predict = it)) }
@@ -274,13 +279,19 @@ class Settings : Activity() {
         else -> "$seconds seconds"
     }
 
+    private fun storageStatus() =
+        if (app.storageError) "Couldn't check device storage" else "Checking device storage…"
+
+    private fun voiceStatus(empty: String) =
+        options.engine(app.installed)?.title ?: if (app.storage.isEmpty()) storageStatus() else empty
+
     private fun voice() = with(ui) {
         val available = listOf<Pack?>(null) + app.installed.filter { it.isSpeech }
         val chosen = options.speech?.takeIf { it in available }
         choice("Recognition engine", chosen, available, { it?.title ?: "Automatic · prefer Parakeet" }) {
             app.configure(options.copy(speech = it))
         }
-        button("Local models", options.engine(app.installed)?.title ?: "Install a speech model to start") { navigate("models") }
+        button("Local models", voiceStatus("Install a speech model to start")) { navigate("models") }
         choice("Stop after silence", options.silenceSeconds, Options.silence,
             { if (it == 0) "Manual stop" else duration(it) }) { app.configure(options.copy(silenceSeconds = it)) }
         choice("Keep model in memory", options.keepSeconds, Options.retention,
@@ -291,6 +302,11 @@ class Settings : Activity() {
 
     private fun models() = with(ui) {
         working = app.jobs.running
+        if (app.storageError && working == null) {
+            note(storageStatus())
+            primary("Check again") { app.inspectModels() }
+            return@with
+        }
         val selected = model
         if (selected != null && (working == null || selected == app.jobs.verification?.pack)) {
             val storage = app.storage[selected]
@@ -398,7 +414,7 @@ class Settings : Activity() {
         if (needsDownload && pack in Pack.featured) {
             val resume = storage.downloaded > 0
             if (resume) note("${size(storage.downloaded)} saved on this device.")
-            if (storage.bytes > 0) note("The installed files are damaged. Download again to repair them.")
+            if (storage.bytes > 0) note("Some files need repair. DBoard reuses verified files on this device.")
             note("This download may use mobile data. DBoard checks every file before installation.")
             val action = if (resume) "Resume download" else "Download"
             primary("$action · ${size(storage.expected)}") { startDownload(pack) }

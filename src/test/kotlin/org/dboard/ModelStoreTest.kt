@@ -105,6 +105,73 @@ class ModelStoreTest {
         assertFalse(root.resolve(".install-TINY").exists())
     }
 
+    @Test fun upgradeRecoversVerifiedPacksAndPreservesOtherDownloads() {
+        val original = ModelStore(root, catalog)
+        original.download(Pack.SWIPE, source)
+        original.download(Pack.SMALL, source)
+        val saved = root.resolve(".download-SMALL/model.bin")
+        saved.parentFile!!.mkdirs()
+        saved.writeText("val")
+        val swipe = root.resolve("SWIPE")
+        assertTrue(swipe.renameTo(root.resolve(".old-SWIPE")))
+        // The new files have the right lengths but one failed verification.
+        swipe.resolve("a").mkdirs()
+        swipe.resolve("a/b").writeText("tampering")
+        swipe.resolve("c").writeText(good)
+        val updated = ModelStore(root, catalog)
+        updated.open(Pack.SWIPE) { assertEquals(good, it.resolve("a/b").readText()) }
+        assertTrue(updated.installed(Pack.SMALL))
+        assertEquals(3L, updated.downloaded(Pack.SMALL))
+        assertFalse(root.resolve(".old-SWIPE").exists())
+    }
+
+    @Test fun restartChecksFinishedDownloadsAndAlphaStagingBeforePublication() {
+        for (prefix in listOf(".install-", ".download-")) {
+            val dir = root.resolve("${prefix}SMALL").apply { mkdirs() }
+            val part = dir.resolve("model.bin")
+            part.writeText("tampering")
+            assertFalse(ModelStore(root, catalog).installed(Pack.SMALL))
+            part.writeText(good)
+            val extra = dir.resolve("unknown")
+            extra.writeText("stale")
+            assertFalse(ModelStore(root, catalog).installed(Pack.SMALL))
+            extra.delete()
+            val restored = ModelStore(root, catalog)
+            restored.open(Pack.SMALL) { assertEquals(good, it.resolve("model.bin").readText()) }
+            assertFalse(dir.exists())
+            restored.remove(Pack.SMALL)
+        }
+    }
+
+    @Test fun repairFetchesOnlyTheChangedComponentAndHonoursRemoval() {
+        val store = ModelStore(root, catalog)
+        store.download(Pack.SWIPE, source)
+        root.resolve("SWIPE/c").writeText("tampering")
+        assertThrows(BadModel::class.java) { store.open(Pack.SWIPE) { fail() } }
+        val requested = mutableListOf<String>()
+        store.download(Pack.SWIPE, { pack, part, offset ->
+            requested.add(part.path)
+            source.open(pack, part, offset)
+        })
+        assertEquals(listOf("c"), requested)
+        store.open(Pack.SWIPE) {}
+        root.resolve("SWIPE").copyRecursively(root.resolve(".download-SWIPE"))
+        store.remove(Pack.SWIPE)
+        assertFalse(ModelStore(root, catalog).installed(Pack.SWIPE))
+    }
+
+    @Test fun replacingOnlyTheCatalogueReusesTheLargeUnchangedPart() {
+        ModelStore(root, catalog).download(Pack.SWIPE, source)
+        val next = Catalog("SWIPE\ta/b\t9\t$sha\nSWIPE\tmetadata\t9\t$sha".byteInputStream())
+        val store = ModelStore(root, next)
+        assertFalse(store.installed(Pack.SWIPE))
+        store.download(Pack.SWIPE, { pack, part, offset ->
+            assertEquals("metadata", part.path)
+            source.open(pack, part, offset)
+        })
+        ModelStore(root, next).open(Pack.SWIPE) { assertFalse(it.resolve("c").exists()) }
+    }
+
     @Test fun productionCatalogHasEveryPack() {
         val catalog = Catalog(File("src/main/assets/catalog.tsv").inputStream())
         Pack.entries.forEach { pack ->

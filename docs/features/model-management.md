@@ -49,6 +49,20 @@ Verification works offline and never starts a download.
 
 ### Recovery
 
+Install updates over the existing DBoard with the same package ID and
+signing key. In particular, debug builds made on different computers
+can use different keys. If Android rejects the update, keep the installed
+app and rebuild with the original key. Uninstalling or clearing storage
+deletes the private models and personal words. Neither can be restored
+from the cloud.
+
+Allow the storage check to finish after an update. If it fails, tap
+**Check again**. On startup DBoard checks for interrupted installations.
+It can restore the previous model, recover a complete older staging
+folder or finish installing a fully downloaded pack offline. Recovery
+checks the hashes against this build's catalogue. A failed recovery for
+one model leaves the other packs available.
+
 After a pause, lost connection or process restart, open the model
 and tap Resume download. DBoard keeps completed files and requests
 the missing bytes. If a server ignores the range request, that file
@@ -81,12 +95,12 @@ data, and publishes only the complete pack. A partial model is never
 passed to the native decoder. See [tests](../testing.md).
 
 Each model opens only after another full hash check. The inventory
-initially checks sizes for speed. For a damaged pack, tap Download
-to replace it. For an older pack no longer offered, choose another
-model. DBoard keeps existing models until a replacement passes
-verification. Startup recovers interrupted publications and clears
-obsolete staging files. Locks are per pack so a speech transfer cannot
-delay opening swipe.
+normally checks sizes for speed. For a damaged pack, tap Download.
+DBoard copies matching files into private staging, so a missing small
+file need not trigger another large encoder transfer. Allow space for
+the replacement until it passes verification. For an older pack no
+longer offered, choose another model. Locks are per pack so a speech
+transfer cannot delay opening swipe.
 
 ## Model sources and licences
 
@@ -103,3 +117,11 @@ delay opening swipe.
 [v3]: https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 [ultra]: https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx
 [ggml]: https://huggingface.co/ggerganov/whisper.cpp
+
+## Upgrade checks
+
+All 14 ModelStoreTest cases passed on the host. Tests replace a catalogue,
+recover over a same-size corrupt target, interrupt publication, reuse a
+verified component and preserve a paused transfer. The debug build and
+APK audit passed. These tests do not simulate a device wiping private
+storage or changing the signing identity.

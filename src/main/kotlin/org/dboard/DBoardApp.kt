@@ -35,6 +35,8 @@ class DBoardApp : Application() {
         private set
     var installed = emptySet<Pack>()
         private set
+    var storageError = false
+        private set
     var options = Options()
         private set
     var ready = false
@@ -94,10 +96,13 @@ class DBoardApp : Application() {
                 Pack.entries.associateWith {
                     Storage(models.usage(it), models.catalog.size(it), models.installed(it), models.downloaded(it))
                 }
-            }.getOrDefault(emptyMap())
+            }.getOrNull()
             main.post {
-                storage = inventory
-                installed = inventory.filterValues { it.installed }.keys
+                storageError = inventory == null
+                if (inventory != null) {
+                    storage = inventory
+                    installed = inventory.filterValues { it.installed }.keys
+                }
                 complete()
                 changed()
             }
