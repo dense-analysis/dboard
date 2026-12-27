@@ -6,8 +6,25 @@ import java.io.Closeable
 enum class Membership { MISSING, INDEXED, EXCLUDED }
 
 /** One neural pass for the current preceding words, in model order. */
-class NextWords(val words: Array<String>, val logits: FloatArray? = null) {
+class NextWords(
+    val words: Array<String>, val logits: FloatArray? = null,
+    private val completions: Array<String> = words,
+) {
     init { require(logits == null || logits.size == words.size) }
+
+    /** Filter the cached distribution on the worker. Only send a few
+     * matching words back through JNI, even for a one-letter prefix. */
+    internal fun matching(prefix: String): Array<String>? {
+        if (prefix.isEmpty()) return null
+        val matches = ArrayList<String>(6)
+        for (word in completions) {
+            if (word.length > prefix.length && word.startsWith(prefix, ignoreCase = true)) {
+                matches += word
+                if (matches.size == 6) break
+            }
+        }
+        return if (matches.isEmpty()) null else matches.toTypedArray()
+    }
 }
 
 data class Candidates(
@@ -61,8 +78,9 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
         check(handle != 0L)
         val prior = history.getOrNull(history.size - 2).orEmpty()
         val last = history.lastOrNull().orEmpty()
-        val values = rank(handle, word.replace('’', '\''), prior, last, taps, usePersonal, neural?.words,
-            if (word.isEmpty()) neural?.logits else null)
+        val typed = word.replace('’', '\'')
+        val values = rank(handle, typed, prior, last, taps, usePersonal, neural?.words,
+            if (typed.isEmpty()) neural?.logits else null, neural?.matching(typed))
         return Candidates(values[0] != "0", values[1], values.drop(2), values[0] == "2")
     }
 
@@ -96,7 +114,7 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
     private external fun priors(handle: Long, prior: String, last: String, words: Array<String>): FloatArray
     private external fun rank(
         handle: Long, word: String, prior: String, last: String, taps: FloatArray, personal: Boolean,
-        neural: Array<String>?, logits: FloatArray?,
+        neural: Array<String>?, logits: FloatArray?, completions: Array<String>?,
     ): Array<String>
     private external fun destroy(handle: Long)
 

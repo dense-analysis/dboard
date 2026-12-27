@@ -238,6 +238,23 @@ class SwipeReplayTest {
         assertTrue(source.profile.contains("Vexloria"))
     }
 
+    @Test fun prefixSuggestionsReachBeyondTheTwelveGeneralPredictions() = withSource { source ->
+        val history = "please send me the".history()
+        val pool = source.engine.predict(history)
+        assertEquals(12, pool.words.size)
+        val newlyReachable = ('a'..'z').flatMap { letter ->
+            val typed = letter.toString()
+            val matches = pool.matching(typed).orEmpty()
+            assertTrue(matches.size <= 6)
+            val result = source.words.suggest(typed, history, floatArrayOf(), false, pool)
+            result.words.take(2).filter { candidate ->
+                matches.any { it.equals(candidate, true) } &&
+                    pool.words.none { it.equals(candidate, true) }
+            }
+        }
+        assertTrue(newlyReachable.isNotEmpty())
+    }
+
     @Test fun frequentNextWordStillLetsOtherClearStrokesThrough() = withSource { source ->
         val memory = source.profile.preferences
         val before = "send the"

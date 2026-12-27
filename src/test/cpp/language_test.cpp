@@ -26,7 +26,23 @@ int main() {
     CHECK(small.suggest("ca", "", "", {}).choices.front() == "car");
     CHECK(small.suggest("cap", "", "", {}).excluded);
     CHECK(!small.suggest("cat", "", "", {}).excluded);
+    auto partial = small.suggest("ca", "", "", {});
+    small.promoteCompletions(partial, "Ca", false, {"cap", "dog", "cad", "CAT", "cat"});
+    CHECK(partial.choices == std::vector<std::string>({"cat", "car"}));
+    CHECK(partial.correction.empty());
+    dboard::Suggestions typo{false, false, "", {"can", "car"}};
+    small.promoteCompletions(typo, "car", false, {"cat", "car"});
+    CHECK(typo.choices == std::vector<std::string>({"can", "car"}));
+    typo.choices = {"bar", "car"};
+    small.promoteCompletions(typo, "ca", false, {"cat"});
+    CHECK(typo.choices == std::vector<std::string>({"bar", "cat", "car"}));
+    typo.correction = "car";
+    small.promoteCompletions(typo, "c", false, {"car"});
+    CHECK(typo.choices == std::vector<std::string>({"bar", "cat", "car"}));
     small.personal.add("Carina", 140);
+    dboard::Suggestions name{false, false, "", {"Carina", "car"}};
+    small.promoteCompletions(name, "ca", true, {"cat", "car"});
+    CHECK(name.choices == std::vector<std::string>({"Carina", "cat", "car"}));
     auto offersName = [&](const std::string& prefix) {
         auto words = small.suggest(prefix, "", "", {}).choices;
         return std::find(words.begin(), words.end(), "Carina") != words.end();

@@ -272,6 +272,35 @@ sentences were excluded from the bundled counts. They could overlap
 with the neural training set. These figures measure word availability
 and ordering, without a claim about typing speed or competing keyboards.
 
+### Completing a prefix
+
+    build/host/predict_bench "$MODEL_DIR" held-out.tsv --prefixes
+
+After the same lookup, try the first one, two and three letters of
+each longer alphabetic target up to 32 letters long. Compare the
+ordinary ranker using twelve model results with promotion of matching
+completions from the top 128. Count gains and losses in the two
+visible slots alongside the literal. Use the same target and context
+for both searches. No personal history or offsets are provided.
+
+| Keys | Targets | Old first | First | In two | Gained | Lost |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 47,123 | 13,984 | 15,889 | 21,758 | 4,128 | 1,217 |
+| 2 | 39,276 | 12,919 | 15,232 | 20,059 | 3,930 | 724 |
+| 3 | 29,687 | 11,500 | 13,359 | 17,587 | 2,436 | 274 |
+
+Next-word results stayed at 9,322 first and 14,738 in three. The
+same sample informed the prefix rule. These are exact reference
+prefixes. See the [phone replay](technical/typing-evidence.md) for
+the effect of the same rule on finished words with typing errors.
+
+With a limit of 5,000 and three runs of each variant on the shared
+Linux host, the median neural lookup and filtering time ranged from
+0.66 to 0.72 ms for 12 results and 0.69 to 0.79 ms for 128 results.
+These times exclude prefix ranking, JNI allocation and Android. One
+model pass serves the whole prefix in LanguageWorker. SwipeReplayTest
+also checks that the Kotlin adapter can reach deeper predictions.
+
 ### Earlier rank-only comparison
 
 The harness uses the preceding eight reference tokens at most,
@@ -615,11 +644,15 @@ CMake with SWIPE_ROOT enables both variants. For counts alone use
     build/host/phone_bench "$TAPS" dev_word --models="$MODEL_DIR"
     build/host/phone_bench "$TAPS" test_word --models="$MODEL_DIR" --adapt
     build/host/phone_bench "$TAPS" test_word --models="$MODEL_DIR" --half
+    build/host/phone_bench "$TAPS" test_word --models="$MODEL_DIR" \
+        --adapt --prefixes
 
 With --adapt, replay each profile in order and simulate a correction
 when a missed target is available on the strip. Use --half to take
 every other opportunity. Both trials check the original automatic
 fix on every word and time both native searches in alternating order.
+Add --prefixes to compare visibility before and after using more
+model results for completions. This still replays completed words.
 See [results and limitations](technical/typing-evidence.md).
 
 The program reads the word-aligned phone partition. Ignore deleted

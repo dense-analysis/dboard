@@ -4,6 +4,20 @@
 #include "language.hpp"
 #include "swipe_decoder/engine.hpp"
 
+// Mirror NextWords.matching before calling the application's native
+// spelling code. The first twelve words still drive automatic corrections.
+using Predicted = std::vector<std::pair<std::string, float>>;
+inline std::vector<std::string> matching(const Predicted& words, const std::string& prefix) {
+    std::vector<std::string> matches;
+    for (const auto& [word, score] : words) {
+        if (word.size() > prefix.size() && dboard::lower(word).compare(0, prefix.size(), prefix) == 0) {
+            matches.push_back(word);
+            if (matches.size() == 6) break;
+        }
+    }
+    return matches;
+}
+
 inline bool openPredictionModel(swipe_decoder::SwipeEngine& engine,
                                 dboard::Language& language, const std::string& directory) {
     const auto root = directory + "/";

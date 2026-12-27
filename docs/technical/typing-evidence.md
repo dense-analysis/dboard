@@ -469,6 +469,18 @@ These figures exclude neural inference, JNI and Android rendering.
 Simulated users know the reference, accept a visible missed target
 and never choose an incorrect word. Real behaviour may differ.
 
+### Does the wider completion list crowd out spelling fixes?
+
+Promoting completions into both slots without checking for spelling
+fixes displaced 53 visible targets on dev_word in an early trial.
+The shipped rule protects corrections, personal entries and, after
+two letters, every non-prefix alternative. With --adapt --prefixes,
+visibility and automatic fixes on all 15,305 dev_word and 45,757
+test_word inputs stayed unchanged from --adapt. See the separate
+[prefix replay](../benchmarks.md#completing-a-prefix) for earlier
+keystrokes. Results on these complete inputs cannot establish that
+the new choice will always be preferable while typing.
+
 [data]: https://huggingface.co/datasets/futo-org/swipe.futo.org
 [spatial]: https://arxiv.org/abs/2209.11311
 [lib]: https://code.futo.org/keyboard/swipe-library/src/tag/v0.5.2

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "prediction_model.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -33,6 +34,29 @@ struct Stats {
     }
 };
 
+struct PrefixStats {
+    size_t n = 0, oldFirst = 0, first = 0, visible = 0, gained = 0, lost = 0;
+
+    void add(const Language& language, const std::string& prior, const std::string& last,
+             const Words& hints, const Predicted& pool, const std::string& target, size_t length) {
+        const auto typed = target.substr(0, length);
+        auto answer = language.suggest(typed, prior, last, {}, false, hints);
+        auto at = [&](size_t i) {
+            return i < answer.choices.size() && lower(answer.choices[i]) == target;
+        };
+        ++n;
+        oldFirst += at(0);
+        // The keyboard reserves one slot for the literal.
+        const bool before = at(0) || at(1);
+        language.promoteCompletions(answer, typed, false, matching(pool, typed));
+        first += at(0);
+        const bool after = at(0) || at(1);
+        visible += after;
+        gained += after && !before;
+        lost += before && !after;
+    }
+};
+
 Words blend(const Words& local, const Words& neural, float weight) {
     std::vector<std::pair<std::string, float>> entries;
     auto append = [&](const Words& words, float scale) {
@@ -55,10 +79,12 @@ Words blend(const Words& local, const Words& neural, float weight) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "predict_bench MODEL_DIR SENTENCES [limit]\n";
+        std::cerr << "predict_bench MODEL_DIR SENTENCES [limit] [--prefixes]\n";
         return 2;
     }
-    const auto limit = argc > 3 ? std::stoul(argv[3]) : 0;
+    const bool prefixes = std::string(argv[argc - 1]) == "--prefixes";
+    const auto limit = argc > 3 + prefixes ? std::stoul(argv[3]) : 0;
+    std::array<PrefixStats, 3> partial{};
     Language language;
     language.dictionary.load(asset("en_GB_wordlist.combined"));
     language.loadContext(asset("context.tsv"));
@@ -81,10 +107,11 @@ int main(int argc, char** argv) {
                 const auto& prior = history.size() < 2 ? "" : history[history.size() - 2];
                 auto baseline = language.suggest("", prior, history.back(), {}).choices;
                 auto start = Clock::now();
-                auto output = engine.predict_next(history, 12);
+                auto output = engine.predict_next(history, prefixes ? 128 : 12);
                 Words neural, raw;
                 std::vector<float> logits;
                 for (const auto& entry : output) {
+                    if (raw.size() == 12) break;
                     raw.push_back(entry.first);
                     logits.push_back(entry.second);
                     const auto key = lower(entry.first);
@@ -105,6 +132,11 @@ int main(int argc, char** argv) {
                 stats["rankOnly"].add(fused.choices, target);
                 const auto scored = language.suggest("", prior, history.back(), {}, false, raw, logits);
                 stats["application"].add(scored.choices, target);
+                if (prefixes && target.size() <= 32 && letters(target) == target) {
+                    for (size_t i = 0; i < partial.size() && i + 1 < target.size(); ++i) {
+                        partial[i].add(language, prior, history.back(), raw, output, target, i + 1);
+                    }
+                }
                 const bool before = !fused.choices.empty() && lower(fused.choices.front()) == target;
                 const bool after = !scored.choices.empty() && lower(scored.choices.front()) == target;
                 if (before != after) (after ? gains : losses)++;
@@ -117,6 +149,12 @@ int main(int argc, char** argv) {
         }
     }
     if (ms.empty()) return 4;
+    if (prefixes) for (size_t i = 0; i < partial.size(); ++i) {
+        const auto& row = partial[i];
+        std::cout << "letters=" << i + 1 << " n=" << row.n << " firstBefore=" << row.oldFirst
+                  << " first=" << row.first << " visible=" << row.visible
+                  << " gained=" << row.gained << " lost=" << row.lost << '\n';
+    }
     std::cout << "firstGained=" << gains << " firstLost=" << losses << '\n';
     for (const auto& [name, value] : stats) {
         std::cout << name << " n=" << value.count << " top1=" << value.first << " top3=" << value.top3

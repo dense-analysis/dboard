@@ -58,8 +58,12 @@ internal class Swipe(folder: File) : AutoCloseable {
     }
 
     fun predict(history: List<String>): NextWords = withHistory(history) {
-        val results = decoder.predictNext(12)
-        NextWords(Array(results.size) { results[it].word }, FloatArray(results.size) { results[it].score })
+        // The model has already scored its vocabulary. Keep a wider
+        // shortlist for prefixes without running it again per letter.
+        val results = decoder.predictNext(128)
+        val count = minOf(12, results.size)
+        NextWords(Array(count) { results[it].word }, FloatArray(count) { results[it].score },
+            Array(results.size) { results[it].word })
     }
 
     private inline fun <T> withHistory(history: List<String>, query: () -> T): T {

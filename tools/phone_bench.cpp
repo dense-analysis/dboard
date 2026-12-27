@@ -136,9 +136,12 @@ struct Replay {
     std::map<std::string, Spread> spread;
     std::map<std::string, Profile> profiles;
     int adapt = 0, selections = 0, gained = 0, lost = 0;
+    bool prefixes = false;
+    int prefixGained = 0, prefixLost = 0;
     std::vector<double> ordinaryMs, adaptiveMs;
 
     void report() {
+        if (prefixes) std::cout << "prefixGained=" << prefixGained << " prefixLost=" << prefixLost << '\n';
         if (!adapt || adaptiveMs.empty()) return;
         int improved = 0, regressed = 0;
         for (const auto& [key, profile] : profiles) {
@@ -199,10 +202,15 @@ struct Replay {
                 continue;
             }
             if (centred) input.offsets.clear();
-            Words predictions;
+            Words predictions, completions;
 #ifdef DBOARD_PREDICTION_MODEL
             if (neural && !history.empty()) {
-                for (const auto& item : engine.predict_next(history, 12)) predictions.push_back(item.first);
+                const auto output = engine.predict_next(history, prefixes ? 128 : 12);
+                for (const auto& item : output) {
+                    if (predictions.size() == 12) break;
+                    predictions.push_back(item.first);
+                }
+                if (prefixes) completions = matching(output, input.typed);
             }
 #endif
             const auto prior = history.size() >= 2 ? history[history.size() - 2] : "";
@@ -214,6 +222,17 @@ struct Replay {
                 using Clock = std::chrono::steady_clock;
                 const auto start = Clock::now();
                 auto answer = language.suggest(input.typed, prior, last, input.offsets, personal, predictions);
+                if (!completions.empty()) {
+                    const auto correction = answer.correction;
+                    const bool before = input.typed == target || visibleChoice(answer, target);
+                    language.promoteCompletions(answer, input.typed, personal, completions);
+                    if (correction != answer.correction) throw std::logic_error("Completion changed correction");
+                    if (!profile || personal) {
+                        const bool after = input.typed == target || visibleChoice(answer, target);
+                        prefixGained += after && !before;
+                        prefixLost += before && !after;
+                    }
+                }
                 if (profile) {
                     const std::chrono::duration<double, std::milli> elapsed = Clock::now() - start;
                     (personal ? adaptiveMs : ordinaryMs).push_back(elapsed.count());
@@ -286,7 +305,8 @@ void read(std::istream& input, const std::string& set, Replay& replay) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "phone_bench DIRECTORY dev_word|test_word [--models=DIR] [--sequential] [--centred] [--details] [--adapt|--half]\n";
+        std::cerr << "phone_bench DIRECTORY dev_word|test_word [--models=DIR] [--prefixes]"
+                     " [--sequential] [--centred] [--details] [--adapt|--half]\n";
         return 2;
     }
     const std::string root = std::string(argv[1]) + "/", set = argv[2];
@@ -302,6 +322,7 @@ int main(int argc, char** argv) {
         else if (arg == "--details") replay.details = true;
         else if (arg == "--centred") replay.centred = true;
 #ifdef DBOARD_PREDICTION_MODEL
+        else if (arg == "--prefixes") replay.prefixes = true;
         else if (arg.rfind("--models=", 0) == 0) {
             if (!openPredictionModel(replay.engine, replay.language, arg.substr(9))) return 3;
             replay.neural = true;
@@ -309,6 +330,7 @@ int main(int argc, char** argv) {
 #endif
         else return 2;
     }
+    if (replay.prefixes && !replay.neural) return 2;
     std::ifstream file(root + "keyboards.json");
     auto layouts = Json::parse(file);
     for (const auto& layout : layouts) {

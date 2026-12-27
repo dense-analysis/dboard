@@ -15,6 +15,19 @@ std::string text(JNIEnv* env, jstring value) {
     return result;
 }
 
+std::vector<std::string> strings(JNIEnv* env, jobjectArray array) {
+    std::vector<std::string> result;
+    const auto count = array ? env->GetArrayLength(array) : 0;
+    result.reserve(count);
+    for (jsize i = 0; i < count; ++i) {
+        auto item = static_cast<jstring>(env->GetObjectArrayElement(array, i));
+        if (!item) throw std::invalid_argument("Missing word");
+        result.push_back(text(env, item));
+        env->DeleteLocalRef(item);
+    }
+    return result;
+}
+
 std::string asset(JNIEnv* env, jbyteArray value) {
     std::string data(env->GetArrayLength(value), '\0');
     env->GetByteArrayRegion(value, 0, data.size(), reinterpret_cast<jbyte*>(data.data()));
@@ -150,16 +163,10 @@ Java_org_dboard_language_Lexicon_priors(JNIEnv* env, jobject, jlong handle, jstr
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_dboard_language_Lexicon_rank(JNIEnv* env, jobject, jlong handle, jstring input,
                                       jstring prior, jstring last, jfloatArray taps, jboolean personal,
-                                      jobjectArray predictions, jfloatArray logits) {
+                                      jobjectArray predictions, jfloatArray logits, jobjectArray completions) {
     try {
-        std::vector<std::string> neural;
-        const auto count = predictions ? env->GetArrayLength(predictions) : 0;
-        for (int i = 0; i < count; ++i) {
-            auto item = static_cast<jstring>(env->GetObjectArrayElement(predictions, i));
-            if (!item) return nullptr;
-            neural.emplace_back(text(env, item));
-            env->DeleteLocalRef(item);
-        }
+        const auto neural = strings(env, predictions);
+        const auto count = static_cast<jsize>(neural.size());
         std::vector<float> offsets(env->GetArrayLength(taps));
         if (!offsets.empty()) env->GetFloatArrayRegion(taps, 0, offsets.size(), offsets.data());
         std::vector<float> scores;
@@ -167,8 +174,10 @@ Java_org_dboard_language_Lexicon_rank(JNIEnv* env, jobject, jlong handle, jstrin
             scores.resize(count);
             env->GetFloatArrayRegion(logits, 0, count, scores.data());
         }
-        auto result = model(handle).suggest(text(env, input), text(env, prior), text(env, last),
-                                            offsets, personal, neural, scores);
+        const auto typed = text(env, input);
+        auto& language = model(handle);
+        auto result = language.suggest(typed, text(env, prior), text(env, last), offsets, personal, neural, scores);
+        if (completions) language.promoteCompletions(result, typed, personal, strings(env, completions));
         auto array = env->NewObjectArray(result.choices.size() + 2, env->FindClass("java/lang/String"), nullptr);
         if (!array) return nullptr;
         int i = 0;

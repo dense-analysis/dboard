@@ -386,6 +386,44 @@ static std::vector<std::string> combine(const Hints& local, const Hints& neural)
     return result;
 }
 
+// Condition the cached predictions on the literal prefix. Only reorder
+// completion slots. Once two letters have been tapped, a non-prefix match
+// may be a spelling fix and must stay reachable in its original slot.
+void Language::promoteCompletions(Suggestions& result, const std::string& input, bool usePersonal,
+                                  const std::vector<std::string>& candidates) const {
+    if (input.empty() || input.size() > MaxLetters || result.excluded ||
+        !result.correction.empty() || candidates.empty()) return;
+    const auto typed = lower(input);
+    if (letters(typed).empty()) return;
+    auto extends = [&](const std::string& key) {
+        return key.size() > typed.size() && key.compare(0, typed.size(), typed) == 0;
+    };
+    auto replaceable = [&](const std::string& word) {
+        const auto key = lower(word);
+        return (typed.size() == 1 || extends(key)) && !(usePersonal && personal.match(key));
+    };
+    std::vector<std::string> next;
+    auto offer = [&](const std::string& word) {
+        if (std::find(next.begin(), next.end(), word) == next.end()) next.push_back(word);
+    };
+    for (const auto& candidate : candidates) {
+        const auto key = lower(candidate);
+        if (!extends(key) || dictionary.excluded(key) || (usePersonal && personal.match(key))) continue;
+        const auto form = dictionary.match(key);
+        if (form) offer(dictionary.text(form));
+        if (next.size() == 2) break;
+    }
+    if (next.empty()) return;
+    for (const auto& word : result.choices) if (replaceable(word)) offer(word);
+    auto candidate = next.begin();
+    for (auto& word : result.choices) {
+        if (candidate != next.end() && replaceable(word)) word = *candidate++;
+    }
+    while (candidate != next.end() && result.choices.size() < 5) {
+        result.choices.push_back(*candidate++);
+    }
+}
+
 Suggestions Language::suggest(const std::string& input, const std::string& prior,
                               const std::string& last, const std::vector<float>& offsets,
                               bool usePersonal, const std::vector<std::string>& neural,

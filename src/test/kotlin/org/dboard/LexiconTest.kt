@@ -16,6 +16,26 @@ class LexiconTest {
         GZIPOutputStream(this).use { it.write(text.toByteArray()) }
     }.toByteArray()
 
+    @Test fun laterNeuralWordsHelpPrefixesWithoutAffectingNextWordsOrSpellings() {
+        assumeTrue(File("build/host/libdboard_language.so").isFile)
+        val dictionary = gzip(" word=car,f=140\n word=cat,f=110\n word=cap,f=0\n")
+        val extra = arrayOf("camp", "cap", "CAT", "cat", "car", "card", "cart")
+        val neural = NextWords(arrayOf("car"), floatArrayOf(1f), extra)
+        assertNull(neural.matching(""))
+        assertNull(neural.matching("teh"))
+        assertEquals(extra.take(6), neural.matching("Ca")!!.toList())
+        Lexicon(dictionary, gzip("my\tcar\t4\n")).use { engine ->
+            fun rank(input: String, model: NextWords?) = engine.suggest(
+                input, listOf("my"), floatArrayOf(), false, model,
+            )
+            assertEquals("car", rank("ca", null).words.first())
+            assertEquals(listOf("cat", "car"), rank("ca", neural).words)
+            assertEquals(listOf("car"), rank("", neural).words)
+            assertEquals(rank("ca", null).replacement, rank("ca", neural).replacement)
+            assertTrue(rank("cap", neural).excluded)
+        }
+    }
+
     @Test fun logitsStayAlignedWhenJniFiltersDuplicatesAndExcludedWords() {
         assumeTrue(File("build/host/libdboard_language.so").isFile)
         val dictionary = gzip(" word=car,f=140\n word=cat,f=110\n word=cap,f=0\n")

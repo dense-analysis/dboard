@@ -86,14 +86,21 @@ runs inferences serially and drops stale results. Native language.cpp
 implements the combination tested by predict_bench and LexiconTest.
 The thread handling key presses never waits for model loading.
 
-LanguageWorker reuses the last context and up to 12 predictions in
-memory while you type the following word. Each matching spelling gets
-a bounded bonus that falls with neural rank. The dictionary limits
-and known-word protections still apply. A session change clears this
-cache. With the model absent or predictions off, the spelling ranker
-uses local counts. See the [recorded tap study][taps].
+LanguageWorker keeps up to 128 suggestions for the last context in
+memory. The first 12 still drive next-word suggestions and give
+matching spellings a bounded bonus that falls with neural rank.
+As you type, the worker finds up to six longer words in the same
+list that begin with your letters. It reuses the same model pass.
+
+The dictionary can promote two allowed completions. Personal names
+and automatic corrections keep their places. From two letters on,
+an alternative spelling that differs from your prefix keeps its
+slot too. Changing sessions clears the cache. Without the model
+or with predictions off, the spelling ranker uses local counts.
+See the [prefix comparison][prefix] and [recorded tap study][taps].
 
 [taps]: ../benchmarks.md#recorded-taps
+[prefix]: ../benchmarks.md#completing-a-prefix
 
 Tap a completion or prediction to accept it. The strip can then offer
 the following word. Tap that to append it with a space. Punctuation
