@@ -264,6 +264,26 @@ class VoiceTest {
         assertEquals(0, events.drafts + events.failures + events.complete)
     }
 
+    @Test fun aLostAudioRouteFinishesSpeechOnceButNeverCommitsSilence() {
+        requireNative()
+        for (spoken in listOf(true, false)) {
+            val events = Events()
+            val source = ReferenceAudio(if (spoken) 1 else 0)
+            val interrupted = object : AudioStream by source {
+                var frames = 0
+                override fun read(frame: ShortArray) = frames++ < 90 && source.read(frame)
+            }
+            val decoder = DelayedDecoder().apply { resume.countDown() }
+            Dictation({ decoder }, { interrupted }, { it() }).use { session ->
+                session.start(Pack.ULTRA, 0, 0, events, previews = false)
+                assertTrue(events.terminal.await(5, TimeUnit.SECONDS))
+                assertEquals(if (spoken) 1 else 0, events.complete)
+                assertEquals(if (spoken) 0 else 1, events.failures)
+                assertEquals(0, events.drafts)
+            }
+        }
+    }
+
     @Test fun captureOrLoadFailureCanRetry() {
         requireNative()
         val calls = AtomicInteger()

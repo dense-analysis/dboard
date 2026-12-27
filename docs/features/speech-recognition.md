@@ -28,6 +28,11 @@ controls, available memory and the receiving app still apply.
 
 ## Options
 
+If the phone refuses the first recording format, DBoard tries other
+microphone settings locally. If a microphone disconnects after speech
+is detected, DBoard finishes the audio already captured. Tap the
+microphone again to start a new recording.
+
 Under Voice input, Automatic prefers Parakeet Ultra. The downloads
 screen also offers Whisper small.en. Manual choices take priority.
 Previously installed Parakeet v3 and Whisper tiny.en or base.en work.

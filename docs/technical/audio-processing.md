@@ -12,8 +12,23 @@ thread. On Android 11 and later the request is privacy sensitive
 to prevent concurrent capture. A separate worker calls stop so a
 blocking read can exit. close also releases partially started input.
 If the voice preset is unavailable at startup, try MIC with the same
-permission and privacy settings. A recorder failure ends that attempt
-with a generic message.
+permission and privacy settings. If both reject 16 kHz, repeat at 48
+and 44.1 kHz. Both presets support the [privacy flag][privacy].
+A security exception ends the attempt. A lost audio route after
+speech starts finishes the captured segment once. Cancellation or
+an interruption before speech delivers no text.
+
+For higher rates, Capture.kt reads exactly 960 or 882 samples per
+20 ms. A 48-tap windowed sinc filter keeps 48 samples across frames
+and filters before conversion to 320 samples. The 48 kHz case uses
+one phase. At 44.1 kHz the phase repeats every 160 output samples.
+Close clears both buffers. Ordinary 16 kHz capture skips conversion.
+
+CaptureTest exercises both rates with continuous 1,037 Hz and 12 kHz
+signals, including the boundaries between frames. It checks startup
+failures, stop, release and permission denial. VoiceTest feeds a
+recording through a simulated disconnection. These tests do not
+measure routing or playback interference on physical devices.
 
 ## Endpoints and partials
 
@@ -49,3 +64,6 @@ See [speech inference](speech-inference.md) and [tests](../testing.md).
 VoiceTest exercises silence, long segments, failure and cancellation.
 
 [record]: https://developer.android.com/reference/android/media/AudioRecord
+
+[privacy]:
+  https://developer.android.com/reference/android/media/AudioRecord.Builder

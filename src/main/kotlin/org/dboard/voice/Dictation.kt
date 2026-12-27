@@ -128,7 +128,10 @@ internal class Dictation(
                         var packets = 0
                         while (live && !stopped) {
                             if (!microphone.read(frame)) {
-                                if (stopped || !live) break
+                                // A route change can end a recording mid-word.
+                                // Finalise audio already spoken, without reopening
+                                // a recorder behind the user's back.
+                                if (stopped || !live || parts.hasSpeech) break
                                 error("Audio input ended")
                             }
                             if (++packets % 4 == 0) {

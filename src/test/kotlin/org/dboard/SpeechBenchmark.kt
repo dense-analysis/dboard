@@ -229,6 +229,7 @@ class SpeechBenchmark {
             if (phrase.isNotBlank() && first < 0) first = (System.nanoTime() - start) / 1e6
             if (final) text.append(' ').append(phrase)
         }
+        val fast = !Pack.valueOf(selected).isWhisper
         val windows = Segments(0, windowSeconds)
         VoiceDetector().use { vad ->
             val frame = ShortArray(Segments.FRAME)
@@ -239,7 +240,7 @@ class SpeechBenchmark {
                         emit(it, true)
                         if (reset || windows.atPause) decoder.reset()
                     }
-                    if (previews && first < 0) windows.preview()?.let { emit(it, false) }
+                    if (previews && first < 0) windows.preview(fast)?.let { emit(it, false) }
                 }
             }
             windows.finish()?.let { emit(it, true) }
