@@ -20,6 +20,8 @@ class SwipeComparisonTest : KeyboardFixture() {
     private class Sample(val word: String, val before: String, val path: List<Point>)
     private val english = Regex("[A-Za-z]+(?:['-][A-Za-z]+)*")
     private var singleLetters = 0
+    private var lastWords = 0
+    private val delays = ArrayList<Long>()
 
     // Some keyboards draw their keys in a single accessibility node.
     // Opt in with Q, P and M centres from this device in screen pixels.
@@ -95,6 +97,7 @@ class SwipeComparisonTest : KeyboardFixture() {
         check(abs(m.exactCenterX() - q.exactCenterX() - 7.5f * width) < .5f * width)
         check(main { activity.hasWindowFocus() && activity.editor.hasFocus() })
         val down = SystemClock.uptimeMillis()
+        var latest = 0L
         for ((i, point) in sample.path.withIndex()) {
             val action = when (i) {
                 0 -> MotionEvent.ACTION_DOWN
@@ -106,8 +109,12 @@ class SwipeComparisonTest : KeyboardFixture() {
             if (delay > 0) SystemClock.sleep(delay)
             val x = q.exactCenterX() + (10 * point.x - .5f) * width
             val y = q.exactCenterY() + (3 * point.y - .5f) * height
+            // Injection itself can fall behind on an emulator. Keep the
+            // original timestamps and report the worst delay per stroke.
+            latest = maxOf(latest, SystemClock.uptimeMillis() - at)
             inject(MotionEvent.obtain(down, at, action, x, y, 0), synchronous = action == MotionEvent.ACTION_UP)
         }
+        delays.add(latest)
         // Allow revisions and trailing spaces. A timeout is a miss and
         // remains in the pair, including for a cold model.
         val deadline = SystemClock.uptimeMillis() + if (first) 40_000 else 8_000
@@ -125,7 +132,11 @@ class SwipeComparisonTest : KeyboardFixture() {
                 // under the lift point. Count this without logging text.
                 if (actual.startsWith(sample.before, ignoreCase = true) &&
                     actual.substring(sample.before.length).trim().length == 1) singleLetters++
-                return if (actual.trimEnd().equals(sample.before + sample.word, ignoreCase = true)) '1' else '0'
+                val result = actual.trimEnd()
+                // Detect a match obscured by an extra space or by a
+                // change to the prompt. Still score the whole field.
+                if (result.substringAfterLast(' ').equals(sample.word, ignoreCase = true)) lastWords++
+                return if (result.equals(sample.before + sample.word, ignoreCase = true)) '1' else '0'
             }
             SystemClock.sleep(80)
         } while (now < deadline)
@@ -151,8 +162,12 @@ class SwipeComparisonTest : KeyboardFixture() {
             }
         }
         assertTrue("No eligible gestures", scores.isNotEmpty())
+        delays.sort()
+        val median = (delays[delays.lastIndex / 2] + delays[delays.size / 2]) / 2.0
+        val p95 = delays[(delays.size * 95 - 1) / 100]
         val summary = "strokes=${scores.length} first=${scores.count { it == '1' }} " +
-            "timeout=${scores.count { it == '-' }} single=$singleLetters paired=$scores\n"
+            "timeout=${scores.count { it == '-' }} single=$singleLetters lastWord=$lastWords " +
+            "delayMs=$median p95Ms=$p95 paired=$scores\n"
         runner.sendStatus(0, Bundle().apply { putString("stream", summary) })
     }
 }
