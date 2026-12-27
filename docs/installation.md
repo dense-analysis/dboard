@@ -1,6 +1,26 @@
 # Install and enable DBoard
 
-## Install or update
+## Keep models when updating
+
+For the current development version, follow the [build guide](building.md).
+Install the update over the existing app with the same signing key and
+package ID. Debug keys can differ between machines. If Android rejects
+an update, keep the existing installation and check the signing key.
+Uninstalling or clearing storage deletes models, words and settings.
+
+If your installed version offers **Save offline copy**, save each pack
+before a reinstall or phone change. Keep the files in local device
+storage. They contain only models. See [saving and restoring][copy].
+
+The [offline APK][offline] can reuse installed packs or restore saved
+copies. Sign it with the original key before installing the update.
+It has no download controls. On either build wait for the storage
+check to finish before deciding a model is missing.
+
+[copy]: features/model-management.md#keep-an-offline-copy
+[offline]: building.md#apk-without-internet-permission
+
+## Earlier signed test release
 
 Use `build/compact/DBoard-0.1.3.apk` on Android 9 or later with
 an ARM64 or x86-64 CPU. This test release is signed with the same
@@ -29,8 +49,9 @@ This applies to upgrades from both 0.1.1 packages. See
 2. Return to DBoard and tap Choose keyboard. Select DBoard.
 3. Open a note to try English (UK) typing. If Android changes your
    default input method on update, reselect DBoard.
-4. In **DBoard → Local models**, download English swipe and your
-   preferred voice model. Parakeet Ultra is recommended. Each
+4. In **DBoard → Local models**, install English swipe and a voice
+   model. Use [offline copies][copy] or, with the standard APK,
+   download the packs. Parakeet Ultra is recommended. Each
    download needs confirmation. Allow notifications to track progress
    in other apps, or check Local models at any time. See [setup][packs].
 5. Tap the microphone to start dictation and grant microphone access

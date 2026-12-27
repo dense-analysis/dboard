@@ -5,9 +5,9 @@ American English. Type with local correction and predictions, edit with
 gestures, pick emoji and clean tracking parameters from copied links.
 Word learning and recent emoji are on by default and stay on your
 device. Turn them off in [Typing](docs/configuration.md). Clipboard
-history is opt-in.
-DBoard uses internet access only for model downloads you request.
-All recognition runs locally.
+history is opt-in. Recognition runs locally. The standard APK uses
+Internet access only for model downloads you request. The optional
+[offline build][offline] omits Internet permission.
 
 Swipe typing and dictation need [separate models][packs]. Swipe uses
 the FUTO Swipe Model, powered by FUTO Swipe technology. Dictation uses
@@ -36,3 +36,4 @@ clipboard by default. You can turn it off under Clipboard.
 [Licence](LICENSE) · [Notices](THIRD_PARTY_NOTICES.md)
 
 [packs]: docs/features/model-management.md
+[offline]: docs/building.md#apk-without-internet-permission
