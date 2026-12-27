@@ -17,6 +17,7 @@ class TypingTest {
         var reads = 0
         var accepts = true
         var readable = true
+        var withholdSelection = false
         var supportsComposition = true
         var composing = ""
         var commits = 0
@@ -26,7 +27,8 @@ class TypingTest {
             if (!readable) return null
             val start = minOf(left, right)
             val end = maxOf(left, right)
-            return Window(text.take(start), text.drop(end), text.substring(start, end).take(512), right)
+            return Window(text.take(start), text.drop(end),
+                if (withholdSelection) "" else text.substring(start, end).take(512), right, !withholdSelection)
         }
         override fun write(value: String): Boolean {
             if (!accepts) return false
@@ -39,6 +41,12 @@ class TypingTest {
             left -= composing.length
             composing = value
             return write(value)
+        }
+        override fun composingRegion(start: Int, end: Int): Boolean {
+            if (!supportsComposition || !accepts) return false
+            check(end == right && right == left)
+            composing = text.substring(start, end)
+            return true
         }
         override fun writeSpeech(value: String): Boolean {
             if (!accepts) return false
@@ -124,6 +132,76 @@ class TypingTest {
     private fun Typing.swipe(vararg results: String) {
         wordSwipe(gesture) { assertTrue(it) }
         source.gesture!!(results.toList())
+    }
+
+    @Test fun swipingAcrossATypoUsesTheCorrectedHistoryAndBackspacesThroughTheBoundary() {
+        val typing = open()
+        typing.typeAll("teh")
+        typing.wordSwipe(gesture) { assertTrue(it) }
+        assertEquals("Teh", editor.text)
+        assertEquals(listOf("the"), source.history)
+        source.gesture!!(listOf("cat", "car"))
+        assertEquals("The cat", editor.text)
+        assertEquals(listOf("car"), typing.choices)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        repeat(3) { typing.backspace() }
+        assertEquals("The ", editor.text)
+        typing.backspace()
+        assertEquals("Teh", editor.text)
+        typing.swipe("dog")
+        assertEquals("Teh dog", editor.text)
+        assertEquals(listOf("teh"), source.history)
+    }
+
+    @Test fun failedOrStaleSwipeLeavesThePrecedingTextAlone() {
+        val typing = open()
+        typing.typeAll("teh")
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        source.gesture!!(emptyList())
+        assertEquals("Teh", editor.text)
+        typing.wordSwipe(gesture) { assertFalse(it) }
+        editor.text = "Tea"
+        source.gesture!!(listOf("cat"))
+        assertEquals("Tea", editor.text)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun implicitBoundariesRespectCapitalisationAndCorrectionSettings() {
+        val typing = open(Field(capitals = Capitalisation.WORDS), Options(correct = false))
+        typing.typeAll("teh")
+        typing.swipe("cat")
+        assertEquals("Teh Cat", editor.text)
+        typing.typeAll("teh")
+        assertTrue(typing.beginSpeech().finish("dog"))
+        assertEquals("Teh Cat Teh Dog", editor.text)
+    }
+
+    @Test fun onlyCommittedSpeechCanApplyThePrecedingCorrection() {
+        val typing = open()
+        typing.typeAll("teh")
+        val cancelled = typing.beginSpeech()
+        assertTrue(cancelled.segment("cats", false))
+        assertEquals("Teh cats", editor.text)
+        cancelled.cancel()
+        assertEquals("Teh", editor.text)
+        val accepted = typing.beginSpeech()
+        assertTrue(accepted.segment("cat", true))
+        assertTrue(accepted.finish("cat"))
+        assertEquals("The cat", editor.text)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        typing.swipe("works")
+        assertEquals(listOf("the", "cat"), source.history)
+        assertEquals("The cat works", editor.text)
+    }
+
+    @Test fun aNewRecordingReanchorsAfterASilentEditWithoutLearningTheDisplacedWord() {
+        val typing = open()
+        typing.typeAll("teh")
+        editor.text = "Tea"
+        val speech = typing.beginSpeech()
+        assertTrue(speech.finish("for two"))
+        assertEquals("Tea for two", editor.text)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
     }
 
     @Test fun closingConfirmsOnlyTheLastExplicitPickStillVisibleInItsOwnEditor() {
@@ -759,6 +837,54 @@ class TypingTest {
             if (field.terminal || field.sensitive) assertEquals(0, editor.reads)
         }
         assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun selectedAddressCanBeReplacedEvenIfTheBrowserWithholdsSelectedText() {
+        val address = Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_URI, EditorInfo.IME_ACTION_GO, "nm")
+        editor.withholdSelection = true
+        editor.text = "https://old.example"
+        editor.select(0, editor.text.length)
+        val typing = open(address)
+        val speech = typing.beginSpeech()
+        assertFalse(speech.live)
+        assertTrue(speech.finish("search query"))
+        assertEquals("search query", editor.text)
+        assertEquals(-1, editor.action)
+        assertEquals(1, editor.commits)
+        editor.select(0, editor.text.length)
+        typing.selectionChanged(0, editor.text.length)
+        val another = typing.beginSpeech()
+        editor.select(0, 0)
+        typing.selectionChanged(0, 0)
+        assertFalse(another.finish("wrong place"))
+        assertEquals("search query", editor.text)
+    }
+
+    @Test fun editorDroppingCompositionStillReceivesTheFinalTranscriptOnce() {
+        val typing = open()
+        typing.typeAll("my ")
+        val speech = typing.beginSpeech()
+        assertTrue(speech.segment("ear", false))
+        editor.supportsComposition = false
+        assertTrue(speech.segment("air", false))
+        assertFalse(speech.live)
+        assertEquals("My ear", editor.text)
+        assertTrue(speech.finish("hair is wet"))
+        assertEquals("My hair is wet", editor.text)
+        assertEquals("", editor.composing)
+        assertFalse(speech.finish("late copy"))
+    }
+
+    @Test fun anUnsupportedSpanCannotReplaceChangedSurroundingText() {
+        val typing = open()
+        val speech = typing.beginSpeech()
+        assertTrue(speech.segment("ear", false))
+        editor.supportsComposition = false
+        assertTrue(speech.segment("air", false))
+        editor.text = "Old"
+        assertFalse(speech.finish("hair is wet"))
+        speech.cancel()
+        assertEquals("Old", editor.text)
     }
 
     @Test fun compositionRejectionFallsBackToOneCommitWithoutLosingThePreviousChoice() {

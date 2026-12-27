@@ -33,7 +33,9 @@ class AndroidEditor(
         }
         val before = getTextBeforeCursor(512, 0) ?: return@attempt null
         val after = getTextAfterCursor(128, 0) ?: return@attempt null
-        Window(before.toString(), after.toString(), getSelectedText(0)?.take(512)?.toString().orEmpty())
+        val selected = getSelectedText(0)
+        Window(before.toString(), after.toString(), selected?.take(512)?.toString().orEmpty(),
+            selectionKnown = selected != null)
     }
 
     override fun write(value: String) = attempt(false) {

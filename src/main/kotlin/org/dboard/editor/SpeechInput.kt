@@ -12,6 +12,7 @@ internal class SpeechInput(
     private val gap: String,
     private val capital: Boolean,
     private val current: () -> Boolean,
+    private val fix: SpellingChange? = null,
     private val done: (Boolean) -> Unit,
 ) {
     private val tail = if (field.words && doc.after.firstOrNull()?.isLetterOrDigit() == true) " " else ""
@@ -25,6 +26,9 @@ internal class SpeechInput(
         private set
 
     private fun valid() = !closed && current() && doc.version == anchor
+
+    private fun commit(value: String) =
+        doc.speech(value, preview, true, fix.takeIf { sent == 0 && live })
 
     private fun format(text: String): String {
         if (text.isEmpty()) return ""
@@ -45,10 +49,11 @@ internal class SpeechInput(
         val seal = final && part.length >= 256
         val value = format(part)
         if (!seal && preview == value) return true
-        if (!doc.speech(value, preview, seal)) {
-            // An unsupported first preview can fall back to a single commit.
-            // Never retry a partially applied or stale edit in a new location.
-            if (preview.isNotEmpty() || seal || !doc.matchesInput()) return false
+        val applied = if (seal) commit(value) else doc.speech(value, preview, false)
+        if (!applied) {
+            // Keep the existing preview until the final write if this
+            // editor cannot revise it. Never retry in a new location.
+            if (seal || !doc.matchesInput()) return false
             live = false
             confirmed.clear()
             return true
@@ -65,7 +70,7 @@ internal class SpeechInput(
     fun finish(transcript: String): Boolean {
         if (!valid() || transcript.isBlank() || transcript.length < sent) return false
         val value = format(transcript.drop(sent)) + tail
-        if ((value.isNotEmpty() || preview.isNotEmpty()) && !doc.speech(value, preview, true)) return false
+        if ((value.isNotEmpty() || preview.isNotEmpty()) && !commit(value)) return false
         closed = true
         done(true)
         return true

@@ -6,7 +6,7 @@ interface Editor {
     fun read(): Window?
     fun write(value: String): Boolean
     fun compose(value: String): Boolean = false
-    fun composingRegion(start: Int, end: Int): Boolean = true
+    fun composingRegion(start: Int, end: Int): Boolean = false
     fun writeSpeech(value: String): Boolean = write(value)
     fun finishComposition() {}
     fun replace(suffix: String, value: String, tail: String = ""): Boolean
@@ -15,7 +15,12 @@ interface Editor {
     fun select(start: Int, end: Int): Boolean
 }
 
-data class Window(val before: String, val after: String, val selected: String = "", val cursor: Int = -1)
+data class Window(
+    val before: String, val after: String, val selected: String = "", val cursor: Int = -1,
+    val selectionKnown: Boolean = true,
+)
+
+internal data class SpellingChange(val typed: String, val replacement: String)
 
 class Document(
     private val editor: Editor,
@@ -41,7 +46,7 @@ class Document(
     fun refresh() {
         window = if (!field.sensitive && !field.digits && !field.keyEvents && !field.terminal) editor.read() else null
         window?.let {
-            if (it.selected.isEmpty() && it.cursor >= 0) {
+            if (it.selectionKnown && it.selected.isEmpty() && it.cursor >= 0) {
                 left = it.cursor
                 right = it.cursor
             }
@@ -84,7 +89,11 @@ class Document(
         val current = editor.read() ?: return false
         if (current.cursor >= 0 && right >= 0 && current.cursor != right) return false
         if (selection && !allowSelection) return false
-        return old.selected.isNotEmpty() == selection && current.selected == old.selected &&
+        // Some address bars expose both sides of a selection but do
+        // not implement getSelectedText. Allow only explicit recognition,
+        // with both reads agreeing and no intervening selection callback.
+        val withheld = selection && allowSelection && !old.selectionKnown && !current.selectionKnown
+        return (withheld || old.selected.isNotEmpty() == selection) && current.selected == old.selected &&
             current.before.endsWith(old.before.takeLast(behind)) &&
             current.after.startsWith(old.after.take(ahead)) &&
             (old.before.length >= behind || old.before == current.before) &&
@@ -104,16 +113,37 @@ class Document(
         return true
     }
 
-    /** A composing span is owned by the editor. Never delete surrounding
-     * text to revise a guess, including when an editor rejects composition. */
-    internal fun speech(value: String, previous: String, final: Boolean): Boolean {
-        if (!before.endsWith(previous) || (hasContext &&
-                !matches(maxOf(96, previous.length), 24, allowSelection = previous.isEmpty()))) return false
+    /** Preview updates use Android composition. Any replacement of a
+     * previously displayed draft must still match the entire draft. */
+    internal fun speech(
+        value: String, previous: String, final: Boolean, fix: SpellingChange? = null,
+    ): Boolean {
+        val extended = if (final && fix != null) (fix.typed + previous).takeIf(before::endsWith) else null
+        val suffix = extended ?: previous
+        if (!before.endsWith(suffix) || (hasContext &&
+                !matches(maxOf(96, suffix.length), 24, allowSelection = previous.isEmpty()))) return false
+        // A dictated word can supply the missing space after a typo.
+        // Extend the span only for the first confirmed commit so cancelling
+        // an interim result leaves the preceding word exactly as typed.
+        if (extended != null && fix != null && !selection && right >= suffix.length &&
+            editor.composingRegion(right - suffix.length, right)) {
+            val corrected = fix.replacement + value
+            if (!editor.writeSpeech(corrected)) return false
+            applied(corrected, suffix, "")
+            return true
+        }
         // Some views finish the span between updates. Reclaim only the
         // verified text we just supplied, so that the next commit cannot
         // append a second copy when the composing mark has gone away.
         if (previous.isNotEmpty() && (right < previous.length ||
-                !editor.composingRegion(right - previous.length, right))) return false
+                !editor.composingRegion(right - previous.length, right))) {
+            if (!final) return false
+            // Some editors accept a first preview but refuse to mark it
+            // again. Finish that span and recheck the exact suffix before
+            // replacing it once, just as for a selected suggestion.
+            editor.finishComposition()
+            return put(value, previous)
+        }
         val written = if (final) editor.writeSpeech(value) else editor.compose(value)
         if (written) applied(value, previous, "")
         return written

@@ -55,9 +55,15 @@ at least 256 units, commit that prefix and advance a transcript offset.
 Stop commits only the remainder. Back discards the current span when
 it still matches. Previously committed prefixes are preserved.
 
-An unsupported first composition falls back to one final write. Search
-bars, URLs, private and key-only fields, Termux, selections and missing
-context use that path from the outset. No provisional transcript appears
+An unsupported first composition falls back to one final write. If the
+editor refuses to revise a later preview, stop sending partial results.
+On completion, finish the previous span and verify the entire suffix
+again before replacing it. Abort if the editor moved or changed the
+draft. A pending spelling fix can extend the first confirmed commit
+over a verified typed word. It never extends a provisional span.
+
+Search bars, URLs, private and key-only fields, Termux, selections
+and missing context use one final write from the outset. No draft appears
 on the keyboard. Movement, app switch and cancellation invalidate the
 destination. A receiving app can change the text between checking and
 committing. Android does not offer a conditional atomic commit.

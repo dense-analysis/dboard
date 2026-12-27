@@ -43,6 +43,14 @@ that a missing letter has a unique interpretation. See the synthetic
 Tap a suggestion to accept it. Space and common punctuation can apply
 a ready, high-confidence correction. Backspace immediately afterwards
 restores the typed text and remembers that rejection in this process.
+
+Swiping the next word can also provide the space. For “teh” followed
+by a swipe for “cat”, DBoard can predict after “the” and write “the
+cat” in one edit. A failed gesture leaves the typo alone. Backspace
+through the swipe and once more to undo the correction. In live
+dictation a ready fix waits for the first confirmed speech commit.
+Cancelling a draft before that point leaves the typo as typed.
+
 Place the cursor on a word to see alternatives. Choosing one replaces
 the whole word, including letters after the cursor. Hold a suggestion
 and drag it to the bin to [remove it](personalisation.md).

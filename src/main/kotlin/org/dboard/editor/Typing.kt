@@ -14,7 +14,10 @@ class Typing(
     private val nanos: () -> Long = System::nanoTime,
     private val changed: () -> Unit,
 ) {
-    private data class Undo(val inserted: String, val original: String, val reject: Boolean = false)
+    private data class Undo(
+        val inserted: String, val original: String, val reject: Boolean = false,
+        val following: Int = 0,
+    )
     private data class Accepted(
         val inserted: String, val space: String,
         val swipe: Boolean = false, val prediction: Boolean = false,
@@ -115,8 +118,12 @@ class Typing(
     val upper get() = shiftHeld || nextUpper
     private val nextUpper: Boolean get() {
         val before = if (gapAfterPunctuation || accepted != null) doc.before + " " else doc.before
-        val automatic = options.capitalise && (doc.hasContext || this.field.capitals == Capitalisation.ALL)
-        return locked || (forced ?: (automatic && before.needsCapital(this.field.capitals)))
+        return capitalAfter(before)
+    }
+
+    private fun capitalAfter(before: String): Boolean {
+        val automatic = options.capitalise && (doc.hasContext || field.capitals == Capitalisation.ALL)
+        return locked || (forced ?: (automatic && before.needsCapital(field.capitals)))
     }
 
     fun start() = resumeWord()
@@ -332,6 +339,14 @@ class Typing(
     private fun mayCorrect(word: String) =
         options.correct && !intentional && (!field.personal || (!vocabulary.protected(word) && !blocked(word)))
 
+    private fun readyFix(): String = answer?.replacement.orEmpty()
+        .takeUnless(::blocked).orEmpty().formatted(automatic)
+
+    private fun boundaryFix(gap: String): String {
+        if (gap.isEmpty() || typed.isEmpty() || reviewedTail != null || !mayCorrect(typed)) return ""
+        return readyFix().takeUnless { it == typed }.orEmpty()
+    }
+
     private fun observation(): Observation? {
         if (!learning) return null
         if (typed.isEmpty()) return unsettled
@@ -401,7 +416,7 @@ class Typing(
             time - spaceAt in 0..700 && doc.before.endsWith(" ") &&
             doc.before.getOrNull(doc.before.length - 2)?.isLetterOrDigit() == true
         val check = typed.isNotEmpty() && mayCorrect(typed)
-        val fix = if (check) answer?.replacement.orEmpty().takeUnless(::blocked).orEmpty().formatted(automatic) else ""
+        val fix = if (check) readyFix() else ""
         val deferred = if (check && answer == null && separator != "\n")
             PendingCorrection(version, typed, separator, automatic, nanos(), observation()) else null
         undo = null
@@ -474,7 +489,7 @@ class Typing(
         forced = null
         spaceAt = -1
         when {
-            reversal != null && (reversal.inserted.isNotEmpty() || doc.matches()) &&
+            reversal != null && reversal.following == 0 && (reversal.inserted.isNotEmpty() || doc.matches()) &&
                 doc.put(reversal.original, reversal.inserted) -> {
                 clearWord()
                 if (reversal.reject) {
@@ -503,6 +518,9 @@ class Typing(
                     if (typed.isNotEmpty()) request() else resumeWord(original)
                 } else resumeWord(original)
                 if (deleting != null) attempt = deleting.copy(remaining = deleting.remaining - 1, erasedAt = nanos())
+                if (reversal != null && reversal.following > 0) {
+                    undo = reversal.copy(following = reversal.following - 1)
+                }
             }
         }
         changed()
@@ -548,15 +566,19 @@ class Typing(
     fun wordSwipe(gesture: Gesture, held: Boolean = shiftHeld, complete: (Boolean) -> Unit) {
         if (!active || !field.recognition || !options.swipe) { complete(false); return }
         if (!doc.hasContext) doc.refresh()
-        val previousUse = pending?.observation ?: observation()
+        val gap = if (field.kind == Kind.LITERAL && accepted?.swipe == true) " " else nextSpace()
+        val fix = boundaryFix(gap)
+        val original = if (fix.isEmpty()) "" else typed
+        val preceding = if (fix.isEmpty()) doc.before else doc.before.dropLast(original.length) + fix
+        val previousUse = if (fix.isEmpty()) pending?.observation ?: observation() else null
         val separated = pending?.separator?.isBlank() == true
         pending = null
         val token = ++version
         val anchor = doc.version
         val suggest = field.words && doc.hasContext
-        val previous = if (suggest) contextOf(doc.before) else null
-        val history = doc.before.history()
-        val upperCase = nextUpper
+        val previous = if (suggest) contextOf(preceding) else null
+        val history = preceding.history()
+        val upperCase = capitalAfter(preceding + gap)
         val allCaps = held || locked
         val hint = previous?.let(preferences::swipeHint)
         val erased = attempt?.retry(nanos()).orEmpty()
@@ -573,13 +595,15 @@ class Typing(
             }
             val alternatives = ranked.map { it.formatted(upperCase, allCaps) }.distinct()
             val best = alternatives.firstOrNull()
-            val gap = if (field.kind == Kind.LITERAL && accepted?.swipe == true) " " else nextSpace()
-            if (best == null || !doc.put(gap + best)) {
+            // The implicit space is a word boundary. Commit the fix and
+            // swipe together only after the editor and gesture check out.
+            if (best == null || !doc.put(fix + gap + best, original)) {
                 complete(false)
                 return@swipe
             }
             if (suggest && (gap.isNotEmpty() || separated)) previousUse?.let(::learn)
             reset()
+            if (fix.isNotEmpty()) undo = Undo(fix + gap, original, true, following = best.length)
             if (suggest || (field.kind == Kind.LITERAL && doc.hasContext)) {
                 // The automatic winner supplies no evidence. Keep its identity
                 // so a subsequent choice can reverse a learned promotion.
@@ -613,13 +637,19 @@ class Typing(
     }
 
     internal fun beginSpeech(): SpeechInput {
-        val previous = pending?.observation ?: observation()
-        val separated = pending?.separator?.isBlank() == true
+        if (!doc.matchesInput()) {
+            reset()
+            doc.refresh()
+        }
         val gap = nextSpace()
+        val fix = boundaryFix(gap).takeIf { it.isNotEmpty() }?.let { SpellingChange(typed, it) }
+        val previous = if (fix == null) pending?.observation ?: observation() else null
+        val separated = pending?.separator?.isBlank() == true
         // Freeze late corrections while the editor owns a composing span.
         pending = null
         val token = ++version
-        return SpeechInput(doc, field, gap, upper, { active && version == token && field.recognition }) { inserted ->
+        val capital = shiftHeld || capitalAfter(doc.before + gap)
+        return SpeechInput(doc, field, gap, capital, { active && version == token && field.recognition }, fix) { inserted ->
             if (inserted) {
                 if (gap.isNotEmpty() || separated) previous?.let(::learn)
                 reset()

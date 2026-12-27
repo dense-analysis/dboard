@@ -98,8 +98,12 @@ Both inputs can replace the initial selection. The session, document
 version and reported cursor changes guard delayed results. When possible,
 DBoard rechecks the surrounding text and up to 512 UTF-16 units of the
 selection. A failed check discards the result and refreshes the window
-for the next attempt. Password and key-only fields never read the
-editor. They and other editors without readable context use direct
+for the next attempt. On older Android versions some address bars
+return text on both sides but omit the selected string. For explicit
+recognition, require matching surrounding text and the same reported
+selection in that case. A hidden selection cannot be compared by value.
+Password and key-only fields never read the editor. They and
+other editors without readable context use direct
 writes. DBoard cannot detect unreported changes in those fields.
 
 Dictation uses [live composing text](speech-inference.md) where possible.
@@ -109,6 +113,12 @@ requests a normal text editor. Send one Unicode transcript. Replace
 control characters and line separators with spaces in terminals and
 single-line fields. Only fall back to virtual keys on explicit rejection
 by a raw editor. DBoard never submits a command or a search on stop.
+
+TypingTest covers swiping through a pending typo, undoing the implied
+space, cancelled speech, a hidden address selection and composition
+lost during recording. All 85 cases passed with the 12 VoiceTest
+cases on Linux on 27 December. The browser and terminal checks use
+simulated editor contracts. Test with real applications as well.
 
 [terminal]:
 https://github.com/termux/termux-app/tree/master/terminal-view

@@ -138,6 +138,25 @@ class IntegrationTest {
             assertEquals("Keep typing now.", editable.toString())
             assertEquals(-1, BaseInputConnection.getComposingSpanStart(editable))
 
+            assertTrue(doc.put(" Teh"))
+            val correction = SpeechInput(doc, Field(), " ", false, { true }, SpellingChange("Teh", "The")) {}
+            assertTrue(correction.segment("cot", false))
+            assertEquals("Keep typing now. Teh cot", editable.toString())
+            assertTrue(correction.finish("cat"))
+            assertEquals("Keep typing now. The cat", editable.toString())
+            assertEquals(-1, BaseInputConnection.getComposingSpanStart(editable))
+
+            val limited = object : BaseInputConnection(View(app), true) {
+                override fun setComposingRegion(start: Int, end: Int) = false
+            }
+            val other = Document(AndroidEditor(limited) { true }, Field(), 0, 0)
+            val draft = SpeechInput(other, Field(), "", false, { true }) {}
+            assertTrue(draft.segment("their", false))
+            assertTrue(draft.segment("there", false))
+            assertFalse(draft.live)
+            assertTrue(draft.finish("they're here"))
+            assertEquals("they're here", limited.editable.toString())
+
             val writes = mutableListOf<String>()
             val terminal = object : BaseInputConnection(View(app), true) {
                 override fun sendKeyEvent(event: KeyEvent): Boolean = error("No synthetic key events")
