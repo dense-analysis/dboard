@@ -132,7 +132,11 @@ class LiveSpeechTest {
     @Test fun separateEditorReceivesSpeechExactlyOnce() {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveSpeech") == "true")
-        val data = recording()
+        // Whisper waits for 2.7 seconds before its first preview. Extend
+        // the 2.11 s fixture without repeating its initial 600 ms of quiet.
+        // Only this controlled decoder uses the extended clip.
+        val sample = recording()
+        val data = sample + sample.copyOfRange(30 * Segments.FRAME * Float.SIZE_BYTES, sample.size)
         for (mode in listOf("text", "search", "address", "raw", "ignore", "number")) {
             val (view, service) = open(mode)
             if (mode == "number") {
