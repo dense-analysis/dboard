@@ -5,6 +5,7 @@ import org.dboard.language.Gesture
 import org.dboard.language.Swipe
 import org.dboard.language.SwipeAim
 import org.dboard.language.SwipeCandidate
+import org.dboard.language.SwipeShape
 import org.dboard.language.Trace
 import org.junit.Assert.*
 import org.junit.Test
@@ -59,7 +60,7 @@ class GestureTest {
         assertEquals(head.map { it.word }.sorted(), ranked.map { it.word }.sorted())
     }
 
-    @Test fun routeLengthSeparatesIdenticalEndpointsOnlyWithContext() {
+    @Test fun aTurnCanSeparateIdenticalEndpointsEvenAtSentenceStart() {
         val path = Gesture(floatArrayOf(.4f, .1f, .45f), floatArrayOf(.833f, .5f, .167f),
             floatArrayOf(0f, 150f, 300f))
         val first = SwipeCandidate("cut", 2f, -1f, -1f)
@@ -67,9 +68,36 @@ class GestureTest {
         fun winner(word: SwipeCandidate, history: Boolean) =
             Swipe.refine(listOf(first, word), path, FloatArray(2), history).first().word
         assertEquals("cat", winner(other, true))
-        assertEquals("cut", winner(other, false))
-        assertEquals("cut", winner(other.copy(lmScore = -2f), true))
+        assertEquals("cat", winner(other, false))
+        assertEquals("cut", winner(other.copy(score = -.1f, ranking = -.1f), true))
         assertTrue(Swipe.refine(emptyList(), path, FloatArray(0), true).isEmpty())
+    }
+
+    @Test fun agreementBetweenTheTwoModelScoresStillProtectsANarrowLead() {
+        val path = Gesture(floatArrayOf(.45f, .85f), floatArrayOf(.167f, .167f), floatArrayOf(0f, 100f))
+        val first = SwipeCandidate("to", 2f, -1f, -1f)
+        fun winner(lm: Float): String {
+            val other = SwipeCandidate("too", 1.8f, -2f, lm)
+            return Swipe.refine(listOf(first, other), path, floatArrayOf(0f, .4f), true).first().word
+        }
+        assertEquals("too", winner(-.5f))
+        assertEquals("to", winner(-2f))
+    }
+
+    @Test fun curveComparisonIgnoresTranslationSpeedAndRepeatedSamples() {
+        val cx = floatArrayOf(.1f, .3f, .7f)
+        val cy = FloatArray(3) { .5f }
+        val path = Gesture(floatArrayOf(.2f, .2f, .24f, .4f), FloatArray(4) { .6f },
+            floatArrayOf(0f, 100f, 200f, 210f))
+        val shape = SwipeShape(path, 6)
+        fun score(word: String, history: Boolean = false) = shape.score(word, cx, cy, history)
+        assertEquals(1f, score("ab"), 1e-4f)
+        assertEquals(1f, score("Aa'b-b", true), 1e-4f)
+        assertTrue(score("ba") < score("ab"))
+        assertEquals(.8f, score("ac") - score("ac", true), 1e-4f)
+        assertTrue(score("aa").isFinite())
+        assertEquals(0f, score("---"), 0f)
+        assertEquals(1f, score("ab"), 1e-4f)
     }
 
     @Test fun nearbyEndpointsAndCountsBreakTiesButPreserveRawScoresAndStrongWinners() {

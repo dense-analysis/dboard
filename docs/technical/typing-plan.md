@@ -92,12 +92,12 @@ evidence for future guesses, especially at sentence starts.
    needed. Sentence starts supply no extra trie.
 4. Compare the first eight results when the first two are within
    two score units or fourth and fifth place are that close.
-   Measure start and lift errors in key pitches. With previous words,
-   also compare total travel with the route between key centres and
-   consult the stronger of two bundled phrase counts. Require a
-   quarter unit more evidence if both model components agree. At
-   sentence start, give common spellings a small boost and halve
-   the weight on endpoints. Limit the change relative to first
+   Measure start and lift errors in key pitches. Compare the shapes
+   of the recorded and ideal paths. With previous words, also compare
+   total travel and consult the stronger of two bundled phrase counts.
+   Require a quarter unit more evidence if both model components
+   agree. At sentence start, give common spellings a small boost
+   and halve the weight on endpoints. Limit the change relative to first
    place to two units. A fourth option can therefore change even if
    the leader was clear. Keep the original combined winner in the
    first four. Leave deeper results for personal ranking.
@@ -106,6 +106,26 @@ evidence for future guesses, especially at sentence starts.
    up to three alternatives. A promoted word leaves the original
    available in the strip. Preserve the original through edits,
    including a partially deleted apostrophe or hyphen.
+
+## Comparing paths
+
+SwipeShape samples the trace at 13 equally spaced points including
+the start and lift. Sample the line through each candidate's letter
+centres the same way. Count distance in key pitches. Ignore stationary
+segments so a pause or a doubled letter cannot cause division by zero.
+
+Subtract the mean displacement before comparing matching samples.
+This leaves the start and lift checks to handle absolute position.
+At the 11 interior samples, compare the direction between the adjacent
+points on each path. Add the average cosine of those angles and
+subtract the mean distance between centred samples. A sharp reversal
+with no net direction contributes zero to the cosine sum. With history
+also subtract 0.2 per pitch of length difference, up to 1.2 units.
+
+Sample the actual trace once. Reuse the candidate buffers across
+spellings. This takes one walk to measure each path and one to
+sample it. No training, path archive or second decoder call is needed.
+The overall two-unit limit still applies.
 
 ## Adjusting swipe height
 

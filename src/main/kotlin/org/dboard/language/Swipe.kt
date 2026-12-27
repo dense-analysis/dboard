@@ -3,7 +3,6 @@ package org.dboard.language
 
 import org.futo.ml.inference.SwipeDecoder
 import java.io.File
-import kotlin.math.abs
 import kotlin.math.hypot
 
 internal class Swipe(folder: File) : AutoCloseable {
@@ -119,26 +118,12 @@ internal class Swipe(folder: File) : AutoCloseable {
                 val i = key - 'a'
                 return length(path.x[point] - cx[i], path.y[point] - cy[i]).coerceAtMost(1.75f)
             }
-            // The contextual and standalone decoders have different
-            // length priors. Only the contextual one benefits from
-            // comparing total travel to the key-to-key route.
-            var travelled = 0f
-            if (hasHistory) for (i in 1..path.x.lastIndex) {
-                travelled += length(path.x[i] - path.x[i - 1], path.y[i] - path.y[i - 1])
-            }
+            val shape = SwipeShape(path, head.maxOf { it.word.length })
             fun evidence(index: Int): Float {
                 val word = head[index].word
                 val miss = distance(word.firstOrNull(), 0) + distance(word.lastOrNull(), path.x.lastIndex)
-                if (!hasHistory) return priors[index] - .5f * miss
-                var route = 0f
-                var previous = -1
-                for (c in word) {
-                    val key = c.lowercaseChar() - 'a'
-                    if (key !in cx.indices) continue
-                    if (previous >= 0) route += length(cx[key] - cx[previous], cy[key] - cy[previous])
-                    previous = key
-                }
-                return priors[index] - miss - .2f * abs(travelled - route).coerceAtMost(6f)
+                val endpoints = if (hasHistory) miss else .5f * miss
+                return priors[index] - endpoints + shape.score(word, cx, cy, hasHistory)
             }
             val best = head.first()
             val base = evidence(0)
