@@ -65,7 +65,8 @@ filesystem access or model inference. The strip updates separately.
 - DBoardApp loads preferences on a serial queue. Listeners see immutable
   Options snapshots on the main thread. Personal words and contextual
   counts belong to that thread. The native worker receives a list of
-  saved words. Personal ranking stays in Kotlin. The preferences queue
+  saved words. It also averages tap offsets for confirmed corrections
+  in memory. Kotlin ranks learned words. The preferences queue
   serialises immutable snapshots
   of [local learning](features/personalisation.md).
 - Model installation, verification and removal use a process-wide
@@ -76,6 +77,17 @@ filesystem access or model inference. The strip updates separately.
   files in private storage without holding the model lock. Only
   verified packs enter the publication step. The keyboard never
   initiates a transfer.
+
+## Offline model copies
+
+The settings activity requests a local document for one save or
+restore operation. The app worker streams a version tag, a pack name
+and the catalogue hashes and bytes in order. Every length and private
+destination comes from the built-in catalogue. No paths from the
+document are used. Restore uses a separate temporary directory and
+checks the entire pack before the usual atomic rename. A startup
+after an interruption discards the unfinished restore and retains
+resumable downloads. The user can select the same file again.
 
 ## Background downloads
 

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.models
 
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.format.Formatter
 import org.dboard.DBoardApp
+import java.io.IOException
 import java.util.concurrent.Executors
 
 data class Storage(val bytes: Long, val expected: Long, val installed: Boolean, val downloaded: Long)
@@ -18,6 +20,8 @@ private enum class Operation(val progress: String, val success: String) {
     DISCARD("Discarding", "Download discarded"),
     REMOVE("Removing", "Removed"),
     VERIFY("Checking", "Verified"),
+    SAVE("Saving", "Offline copy saved"),
+    RESTORE("Opening", "Model restored"),
 }
 
 /** Process-scoped work survives activity recreation. */
@@ -28,6 +32,9 @@ class ModelJobs(private val app: DBoardApp) {
     private val transfers = Executors.newSingleThreadExecutor()
     var running: Pack? = null
         private set
+    var copying = false
+        private set
+    val busy get() = running != null || copying
     var verification: Verification? = null
         private set
     var message = ""
@@ -83,19 +90,45 @@ class ModelJobs(private val app: DBoardApp) {
         }
     }
 
+    fun saveCopy(pack: Pack, uri: Uri) = run(pack, Operation.SAVE) {
+        val progress = copyProgress("Saving")
+        val out = app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
+        out.use { app.models.saveCopy(pack, it) { bytes -> progress(pack, bytes) } }
+    }
+
+    fun restoreCopy(uri: Uri) = run(null, Operation.RESTORE) {
+        val input = app.contentResolver.openInputStream(uri) ?: throw IOException()
+        val pack = input.use { app.models.restoreCopy(it, copyProgress("Restoring")) }
+        main.post { running = pack }
+    }
+
+    private fun copyProgress(label: String): (Pack, Long) -> Unit {
+        var previous = -1
+        return { pack, bytes ->
+            val value = (bytes * 100 / app.models.catalog.size(pack)).toInt()
+            if (value != previous) {
+                previous = value
+                val step = if (value == 100) "Finishing" else label
+                report(value, "$step · ${pack.title} · $value%")
+            }
+        }
+    }
+
     fun discard(pack: Pack) = run(pack, Operation.DISCARD) { app.models.discard(pack) }
     fun remove(pack: Pack) = run(pack, Operation.REMOVE) { app.models.remove(pack) }
     fun verify(pack: Pack) = run(pack, Operation.VERIFY) { app.models.open(pack) {} }
 
-    private fun run(pack: Pack, operation: Operation, work: () -> Unit) {
-        if (running != null) return
+    private fun run(pack: Pack?, operation: Operation, work: () -> Unit) {
+        if (busy) return
+        copying = operation == Operation.SAVE || operation == Operation.RESTORE
         val download = operation == Operation.DOWNLOAD
         val verify = operation == Operation.VERIFY
-        verification = if (verify) Verification(pack, VerificationState.CHECKING) else null
+        verification = if (verify) Verification(checkNotNull(pack), VerificationState.CHECKING) else null
         running = pack
         canPause = download
         cancelled = false
-        message = "${operation.progress} ${pack.title}…"
+        val title = pack?.title ?: "offline copy"
+        message = "${operation.progress} $title…"
         changed()
         val task = Runnable {
             val failure = try {
@@ -105,15 +138,16 @@ class ModelJobs(private val app: DBoardApp) {
                 "Not enough storage. Free space and try again."
             } catch (_: BadModel) {
                 when {
-                    !verify -> "Verification failed for ${pack.title}. The file was rejected. Try again."
-                    pack !in Pack.featured -> "${pack.title} has missing or damaged files. Choose another model."
-                    else -> "${pack.title} has missing or damaged files. Download it again."
+                    operation == Operation.RESTORE -> "This copy is damaged or does not match this version of DBoard."
+                    !verify -> "Verification failed for $title. The file was rejected. Try again."
+                    pack !in Pack.featured -> "$title has missing or damaged files. Choose another model."
+                    else -> "$title has missing or damaged files. Download it again."
                 }
             } catch (_: OutOfMemoryError) {
                 "Not enough memory. Close other apps and try again."
             } catch (error: Exception) {
                 when {
-                    cancelled -> "Download paused · ${pack.title}. Resume when ready."
+                    cancelled -> "Download paused · $title. Resume when ready."
                     download -> HuggingFace.failure(error)
                     else -> "File operation failed. Check the file and free space, then try again."
                 }
@@ -121,9 +155,9 @@ class ModelJobs(private val app: DBoardApp) {
             app.inspectModels {
                 if (verify) {
                     val state = if (failure == null) VerificationState.VERIFIED else VerificationState.FAILED
-                    verification = Verification(pack, state)
+                    verification = Verification(checkNotNull(pack), state)
                 }
-                finish(failure ?: "${operation.success} · ${pack.title}")
+                finish(failure ?: "${operation.success} · ${running?.title ?: title}")
             }
         }
         if (!download) return transfers.execute(task)
@@ -154,6 +188,7 @@ class ModelJobs(private val app: DBoardApp) {
     private fun finish(result: String) {
         downloadId = null
         running = null
+        copying = false
         canPause = false
         percent = null
         message = result

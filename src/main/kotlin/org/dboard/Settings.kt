@@ -23,6 +23,8 @@ import org.dboard.settings.*
 import android.provider.Settings as SystemSettings
 
 private const val NOTIFICATION_REQUEST = 41
+private const val RESTORE_MODEL = 42
+private const val SAVE_MODEL = 43
 
 class Settings : Activity() {
     private val app get() = application as DBoardApp
@@ -32,6 +34,7 @@ class Settings : Activity() {
     private var page = "home"
     private var model: Pack? = null
     private var awaitingPermission: Pack? = null
+    private var saving: Pack? = null
     private var notice: String? = null
     private var listOffset = 0
     private var noticeOffset = 0
@@ -48,11 +51,13 @@ class Settings : Activity() {
                 Toast.makeText(this, app.jobs.message, Toast.LENGTH_LONG).show()
             }
         } else if (page == "models") {
-            if (app.jobs.running != null) {
+            if (app.jobs.busy) {
                 model = null
                 notice = null
             }
-            if (working != app.jobs.running || !app.jobs.canPause) render(0) else updateProgress()
+            if (working != app.jobs.running || meter == null || !(app.jobs.canPause || app.jobs.copying)) {
+                render(0)
+            } else updateProgress()
         }
     }
     private val observer: () -> Unit = { if (app.ready) render() }
@@ -61,6 +66,7 @@ class Settings : Activity() {
         super.onCreate(state)
         page = state?.getString("page") ?: intent.getStringExtra("section") ?: "home"
         model = Pack.entries.find { it.name == state?.getString("model") }
+        saving = Pack.entries.find { it.name == state?.getString("saving") }
         awaitingPermission = Pack.featured.find { it.name == state?.getString("notificationFor") }
         notice = state?.getString("notice")
         listOffset = state?.getInt("listOffset") ?: 0
@@ -101,6 +107,7 @@ class Settings : Activity() {
         state.putString("page", page)
         state.putString("model", model?.name)
         state.putString("notificationFor", awaitingPermission?.name)
+        state.putString("saving", saving?.name)
         state.putString("notice", notice)
         state.putInt("listOffset", listOffset)
         state.putInt("noticeOffset", noticeOffset)
@@ -305,6 +312,13 @@ class Settings : Activity() {
 
     private fun models() = with(ui) {
         working = app.jobs.running
+        if (app.jobs.copying) {
+            progress = note(app.jobs.message)
+            meter = progressBar()
+            updateProgress()
+            note("Keep DBoard open until the copy finishes.")
+            return@with
+        }
         if (app.storageError && working == null) {
             note(storageStatus())
             primary("Check again") { app.inspectModels() }
@@ -344,6 +358,8 @@ class Settings : Activity() {
         if (legacy.isNotEmpty()) section("Previously installed")
         legacy.forEach(::modelCard)
         if (total > 0) note("Storage used · ${size(total)}")
+        section("Offline copies")
+        button("Restore offline copy", "Choose a saved DBoard model on this device") { pickCopy(null) }
     }
 
     private fun updateProgress() {
@@ -412,6 +428,12 @@ class Settings : Activity() {
             }
             if (!pack.isSpeech) button("Swipe typing settings") { navigate("typing") }
             verifyButton(verification) { app.jobs.verify(pack) }
+            if (storage.installed && !checking) {
+                button("Save offline copy", "Save only this model to a local file · ${size(storage.expected)}") {
+                    pickCopy(pack)
+                }
+                note("Choose device storage. The file remains there if you uninstall DBoard.")
+            }
         }
         val needsDownload = !storage.installed && !checking
         if (needsDownload && pack in Pack.featured) {
@@ -440,8 +462,37 @@ class Settings : Activity() {
         }
     }
 
+    private fun pickCopy(pack: Pack?) {
+        if (app.jobs.busy) return
+        saving = pack
+        val action = if (pack == null) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT
+        val request = Intent(action).addCategory(Intent.CATEGORY_OPENABLE).apply {
+            type = if (pack == null) "*/*" else "application/octet-stream"
+            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+            if (pack != null) putExtra(Intent.EXTRA_TITLE, "DBoard-${pack.name}.dboard")
+        }
+        try {
+            startActivityForResult(request, if (pack == null) RESTORE_MODEL else SAVE_MODEL)
+        } catch (_: android.content.ActivityNotFoundException) {
+            saving = null
+            Toast.makeText(this, "No local file picker available", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Uses the framework document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != SAVE_MODEL && requestCode != RESTORE_MODEL) return
+        val pack = saving
+        saving = null
+        if (resultCode != RESULT_OK || page != "models" || isFinishing || isDestroyed) return
+        val uri = data?.data?.takeIf { it.scheme == "content" } ?: return
+        if (requestCode == RESTORE_MODEL) app.jobs.restoreCopy(uri)
+        else if (pack != null && model == pack) app.jobs.saveCopy(pack, uri)
+    }
+
     private fun startDownload(pack: Pack) {
-        if (awaitingPermission != null || app.jobs.running != null) return
+        if (awaitingPermission != null || app.jobs.busy) return
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
             !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {

@@ -47,6 +47,30 @@ A tick and **Verified** mean every file passed. An X and a popup
 explain a failed check. Stay on the page to retry or download a repair.
 Verification works offline and never starts a download.
 
+### Keep an offline copy
+
+An ordinary update keeps installed models. Before a reinstall, a
+change of signing key or a phone move, you can also keep each model in
+a file on the phone.
+
+1. In **Local models**, open the installed pack. Tap **Save offline
+   copy**. Choose local device storage in the Android file picker.
+2. Keep DBoard open until **Offline copy saved** appears. Each file
+   needs about as much space as the installed model. Repeat for
+   any other model you want to keep.
+3. In the new installation, choose **Local models → Restore offline
+   copy**. Select the saved `.dboard` file. DBoard identifies the
+   model and checks the contents before installing it.
+4. After **Model restored**, open the pack to verify it or choose
+   it for voice input. A model you saved stays in the location
+   you chose until you delete that file yourself.
+
+An offline copy contains the selected model only. It cannot recover
+your words, settings or clipboard. The receiving app must support
+the same model files. A damaged or incomplete copy cannot replace
+a working pack. If interrupted, choose the saved file again. Delete
+unfinished copies in the file manager before making a new one.
+
 ### Recovery
 
 Install updates over the existing DBoard with the same package ID and
@@ -79,8 +103,8 @@ cannot verify the HTTPS connection, check the clock and try another
 network. Retry with the same button. An invalid file is rejected and
 must be fetched again. If the provider removes the pinned version, an
 updated catalogue and APK are needed. No alternate mirror is selected.
-See [privacy](../privacy.md) for request details. When changing phones,
-install the packs again on the new device.
+See [privacy](../privacy.md) for request details. On a new phone,
+restore a local copy or download the pack again.
 
 ## How verification works
 
@@ -120,8 +144,13 @@ transfer cannot delay opening swipe.
 
 ## Upgrade checks
 
-All 14 ModelStoreTest cases passed on the host. Tests replace a catalogue,
+All 18 ModelStoreTest cases passed on the host. Tests replace a catalogue,
 recover over a same-size corrupt target, interrupt publication, reuse a
-verified component and preserve a paused transfer. The debug build and
-APK audit passed. These tests do not simulate a device wiping private
-storage or changing the signing identity.
+verified component and preserve a paused transfer. Other cases restore
+into empty storage, omit unrelated files, interrupt copying, simulate
+low space and reject altered or truncated copies. The debug build and
+APK audit passed. Android 11 instrumentation saved and restored both
+FUTO and Parakeet Ultra through a local MediaStore document. It
+intercepted the picker result, checked the request flags and opened
+the verified pack after each restore. These tests do not simulate
+a device wiping private storage or changing the signing identity.

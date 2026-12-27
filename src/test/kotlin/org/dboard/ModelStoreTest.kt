@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -33,6 +34,81 @@ class ModelStoreTest {
         assertEquals(good, store.open(Pack.SWIPE) { it.resolve("c").readText() })
         store.remove(Pack.SWIPE)
         assertFalse(store.installed(Pack.SWIPE))
+    }
+
+    private fun ModelStore.savedCopy(pack: Pack = Pack.SWIPE): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        saveCopy(pack, bytes)
+        return bytes.toByteArray()
+    }
+
+    @Test fun localCopyRestoresAcrossFreshStorageAndContainsOnlyTheSelectedPack() {
+        val original = ModelStore(root, catalog)
+        original.download(Pack.SWIPE, source)
+        val copy = original.savedCopy()
+        original.download(Pack.SMALL, source)
+        root.resolve("SWIPE/secret.txt").writeText("unrelated data")
+        root.resolve("user-preferences").writeText("private words")
+        assertArrayEquals(copy, original.savedCopy())
+        val destination = ModelStore(tmp.newFolder("new-app"), catalog)
+        val progress = mutableListOf<Long>()
+        assertEquals(Pack.SWIPE, destination.restoreCopy(copy.inputStream()) { pack, done ->
+            assertEquals(Pack.SWIPE, pack)
+            progress += done
+        })
+        assertEquals(listOf(0L, 9L, 18L), progress)
+        assertEquals(18L, destination.usage(Pack.SWIPE))
+        destination.open(Pack.SWIPE) { folder ->
+            assertEquals(good, folder.resolve("a/b").readText())
+            assertEquals(good, folder.resolve("c").readText())
+            assertFalse(folder.resolve("secret.txt").exists())
+        }
+        assertFalse(destination.installed(Pack.SMALL))
+    }
+
+    @Test fun localCopiesRejectExtraCorruptTruncatedAndIncompatibleDataWithoutReplacingFiles() {
+        val store = ModelStore(root, catalog)
+        store.download(Pack.SWIPE, source)
+        val copy = store.savedCopy()
+        val corrupt = copy.clone().apply { this[lastIndex] = 0 }
+        val wrongHash = copy.clone().apply { this[lastIndex - 15] = 0 }
+        val wrongPack = copy.clone().apply { this[copy.decodeToString().indexOf("SWIPE")] = 'x'.code.toByte() }
+        val previous = root.resolve("SWIPE/marker").apply { writeText("keep") }
+        val partial = root.resolve(".download-SWIPE/c").apply { parentFile!!.mkdirs(); writeText("val") }
+        for (invalid in listOf(byteArrayOf(), corrupt, wrongHash, wrongPack, copy.copyOf(2),
+            copy.copyOf(copy.lastIndex), copy + byteArrayOf(42))) {
+            assertThrows(IOException::class.java) { store.restoreCopy(invalid.inputStream()) }
+            assertTrue(previous.isFile)
+            assertEquals("val", partial.readText())
+            assertFalse(root.resolve(".restore-SWIPE").exists())
+            store.open(Pack.SWIPE) {}
+        }
+        assertThrows(NoSpace::class.java) { ModelStore(root, catalog) { 9 }.restoreCopy(copy.inputStream()) }
+        assertTrue(previous.isFile)
+        assertEquals("val", partial.readText())
+    }
+
+    @Test fun interruptedCopyCannotResurrectAnUnverifiedModelOrDamageTheSource() {
+        val store = ModelStore(root, catalog)
+        store.download(Pack.SWIPE, source)
+        val copy = store.savedCopy()
+        assertThrows(IOException::class.java) {
+            store.restoreCopy(copy.inputStream()) { _, count -> if (count > 0L) throw IOException() }
+        }
+        assertArrayEquals(copy, store.savedCopy())
+        store.remove(Pack.SWIPE)
+        val incomplete = root.resolve(".restore-SWIPE/a/b").apply {
+            parentFile!!.mkdirs()
+            writeText(good)
+        }
+        val resumed = ModelStore(root, catalog)
+        assertFalse(incomplete.exists())
+        assertFalse(resumed.installed(Pack.SWIPE))
+        resumed.restoreCopy(copy.inputStream())
+        root.resolve("SWIPE/c").writeText("incorrect")
+        assertThrows(BadModel::class.java) { resumed.savedCopy() }
+        resumed.restoreCopy(copy.inputStream())
+        assertArrayEquals(copy, resumed.savedCopy())
     }
 
     @Test fun staleFilesCannotBePublishedWithAResume() {
@@ -141,6 +217,21 @@ class ModelStoreTest {
             assertFalse(dir.exists())
             restored.remove(Pack.SMALL)
         }
+    }
+
+    @Test fun completeDownloadCanRepairACorruptInstallationOfTheSameSize() {
+        val store = ModelStore(root, catalog)
+        store.download(Pack.SWIPE, source)
+        val saved = root.resolve(".download-SWIPE")
+        val active = root.resolve("SWIPE")
+        active.copyRecursively(saved)
+        active.resolve("c").writeText("incorrect")
+        ModelStore(root, catalog).open(Pack.SWIPE) { assertEquals(good, it.resolve("c").readText()) }
+        assertFalse(saved.exists())
+        active.copyRecursively(saved)
+        saved.resolve("c").writeText("incorrect")
+        ModelStore(root, catalog).open(Pack.SWIPE) { assertEquals(good, it.resolve("c").readText()) }
+        assertFalse(saved.exists())
     }
 
     @Test fun repairFetchesOnlyTheChangedComponentAndHonoursRemoval() {

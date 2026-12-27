@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.models
 
+import java.io.DataInputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
+import java.io.OutputStream
 import java.security.MessageDigest
 
 enum class Pack(val title: String) {
@@ -110,6 +112,9 @@ class ModelStore(
         for (pack in catalog.packs) {
             try {
                 recover(pack)
+                // Offline copies are all-or-nothing. A killed import can
+                // always be retried from the original user-selected file.
+                restoring(pack).deleteRecursively()
             } catch (_: IOException) {
                 // Leave both copies for the next launch. One unreadable pack
                 // must not hide the other models from the IME.
@@ -117,6 +122,7 @@ class ModelStore(
         }
     }
 
+    private fun restoring(pack: Pack) = File(root, ".restore-${pack.name}")
     private fun partial(pack: Pack) = File(root, ".download-${pack.name}")
     private fun backup(pack: Pack) = File(root, ".old-${pack.name}")
     private fun folder(pack: Pack) = File(root, pack.name)
@@ -154,7 +160,7 @@ class ModelStore(
         val old = backup(pack)
         val legacy = staging(pack)
         val saved = partial(pack)
-        if (!old.exists() && !legacy.exists() && (complete(pack, target) || !complete(pack, saved))) return
+        if (!old.exists() && !legacy.exists() && !complete(pack, saved)) return
         if (!valid(pack, target)) {
             val replacement = listOf(old, legacy, saved).firstOrNull { valid(pack, it) } ?: return
             if (target.exists() && !target.deleteRecursively()) throw IOException("Cannot recover model")
@@ -162,6 +168,8 @@ class ModelStore(
         }
         old.deleteRecursively()
         legacy.deleteRecursively()
+        // Only a verified active pack makes a finished transfer redundant.
+        if (complete(pack, saved)) saved.deleteRecursively()
     }
 
     private fun move(from: File, to: File) {
@@ -203,6 +211,27 @@ class ModelStore(
             if (!dir.deleteRecursively()) throw IOException("Cannot remove model")
         }
         slots.getValue(pack).damaged = false
+    }
+
+    internal fun saveCopy(pack: Pack, out: OutputStream, progress: (Long) -> Unit = {}) {
+        open(pack) { dir -> ModelCopy.write(pack, catalog[pack], dir, out, progress) }
+    }
+
+    internal fun restoreCopy(input: InputStream, progress: (Pack, Long) -> Unit = { _, _ -> }): Pack {
+        val stream = DataInputStream(input)
+        val pack = ModelCopy.identify(stream, catalog)
+        val tmp = restoring(pack)
+        if (!tmp.deleteRecursively()) throw IOException("Cannot prepare model storage")
+        if (available() < catalog.size(pack) + 16L * 1024 * 1024) throw NoSpace()
+        try {
+            progress(pack, 0)
+            ModelCopy.read(stream, catalog[pack], tmp) { progress(pack, it) }
+            verify(pack, tmp)
+            synchronized(slots.getValue(pack)) { activate(pack, tmp) }
+            return pack
+        } finally {
+            tmp.deleteRecursively()
+        }
     }
 
     // Only ModelJobs writes the private partial folder. Existing models can

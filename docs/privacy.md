@@ -72,10 +72,25 @@ hides the notification. See [Android permissions][network] and
 | History | Memory, up to 24 text entries | Clipboard → Clear history |
 | Image thumbnail | In memory, up to 2 minutes | Dismiss or leave the field |
 | Model files | Private, excluded from backup | Local models → Remove model |
+| Saved model copies | File chosen by you | Delete with file manager |
 | Partial files | Private until resumed or discarded | Discard download |
 | Average tap offset | Open dictionary in memory | Disable learning |
 | Audio | Active capture and bounded work queue | Stop or cancel |
 | Speech drafts | Current job and compatible editor | Cancel or leave editor |
+
+Saving or restoring an [offline model copy][copy] opens the Android
+[document picker][picker] with the [local-only flag][local]. Choose
+a folder on the phone. The storage provider you choose controls that
+file, including any sync you have configured. DBoard exports only
+the catalogue files for the selected model, its ID and checksums.
+Copies outside DBoard remain after clearing storage or uninstalling.
+The keyboard never reads a copy from the picker during inference.
+
+[copy]: features/model-management.md#keep-an-offline-copy
+[picker]:
+  https://developer.android.com/training/data-storage/shared/documents-files
+[local]:
+https://developer.android.com/reference/android/content/Intent#EXTRA_LOCAL_ONLY
 
 Word learning starts **on** and clipboard history starts **off**.
 Turn off **Learn from typing** to stop using and updating personal

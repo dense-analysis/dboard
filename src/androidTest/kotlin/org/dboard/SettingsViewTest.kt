@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.ContentValues
 import android.content.Intent
+import android.os.Build
+import android.provider.MediaStore
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -108,6 +113,58 @@ class SettingsViewTest {
                 root.tap("Back")
                 assertNotNull(root.find("Local models"))
             }
+        }
+    }
+
+    /** On a disposable profile, round-trip a real model through the app's
+     * own pending MediaStore item. Intercept only the document picker. */
+    @Test fun modelCopyRoundTrip() {
+        val name = InstrumentationRegistry.getArguments().getString("copyPack")
+        assumeTrue(name != null && Build.VERSION.SDK_INT >= 29)
+        val pack = Pack.valueOf(checkNotNull(name))
+        assumeTrue(pack in Pack.featured)
+        val resolver = app.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "DBoard-test-${SystemClock.uptimeMillis()}.dboard")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        val requests = mutableListOf<String>()
+        val picker = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                val action = intent.action ?: return null
+                if (action != Intent.ACTION_OPEN_DOCUMENT && action != Intent.ACTION_CREATE_DOCUMENT) return null
+                assertTrue(intent.hasCategory(Intent.CATEGORY_OPENABLE))
+                assertTrue(intent.getBooleanExtra(Intent.EXTRA_LOCAL_ONLY, false))
+                requests.add(action)
+                return Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri))
+            }
+        }
+        fun waitFor(expected: String) {
+            val until = SystemClock.elapsedRealtime() + 240_000
+            while (SystemClock.elapsedRealtime() < until) {
+                if (ui { !app.jobs.busy && app.jobs.message.startsWith(expected) }) return
+                SystemClock.sleep(100)
+            }
+            fail(ui { app.jobs.message })
+        }
+        runner.addMonitor(picker)
+        try {
+            withPage("models", pack.title) { root ->
+                ui {
+                    root.tap(pack.title)
+                    root.tap("Save offline copy")
+                }
+                waitFor("Offline copy saved")
+                ui { root.tap("Restore offline copy") }
+                waitFor("Model restored")
+                assertEquals(listOf(Intent.ACTION_CREATE_DOCUMENT, Intent.ACTION_OPEN_DOCUMENT), requests)
+                app.models.open(pack) {}
+                assertTrue(ui { pack in app.installed })
+            }
+        } finally {
+            runner.removeMonitor(picker)
+            resolver.delete(uri, null, null)
         }
     }
 
