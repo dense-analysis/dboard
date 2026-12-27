@@ -93,8 +93,9 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   can time out when taps follow. See [measurements](benchmarks.md)
   and [alpha checks](testing.md).
 - **Implemented** — [Local dictation](features/speech-recognition.md).
-  Tap the microphone in any text field. Stop to insert or cancel to
-  discard. Numeric keypads omit both recognition controls.
+  Tap the microphone in any text field. Dictation appears in place in
+  ordinary editors. Search and terminal fields receive a finished result.
+  Numeric keypads omit both recognition controls.
   Requires RECORD_AUDIO and one speech pack.
 - **Implemented** — [Speech engines](features/speech-recognition.md).
   Automatic mode prefers Parakeet Ultra. Whisper small.en is the

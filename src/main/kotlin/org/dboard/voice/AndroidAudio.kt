@@ -47,14 +47,22 @@ internal fun dictation(app: DBoardApp): Dictation {
         },
         stream = {
             check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            Microphone()
+            try {
+                Microphone(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            } catch (_: IllegalStateException) {
+                // Some devices cannot start the voice processing preset.
+                // Both sources require the same user-granted permission.
+                Microphone(MediaRecorder.AudioSource.MIC)
+            } catch (_: UnsupportedOperationException) {
+                Microphone(MediaRecorder.AudioSource.MIC)
+            }
         },
         dispatch = { ui.post(it) },
     )
 }
 
 @SuppressLint("MissingPermission")
-private class Microphone : AudioStream {
+private class Microphone(source: Int) : AudioStream {
     private val recorder: AudioRecord
     private var released = false
 
@@ -65,7 +73,7 @@ private class Microphone : AudioStream {
         val min = AudioRecord.getMinBufferSize(16000, channel, encoding)
         check(min > 0)
         val builder = AudioRecord.Builder()
-            .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            .setAudioSource(source)
             .setAudioFormat(AudioFormat.Builder().setEncoding(encoding).setSampleRate(16000).setChannelMask(channel).build())
             .setBufferSizeInBytes(maxOf(min * 2, 16_000))
         if (Build.VERSION.SDK_INT >= 30) builder.setPrivacySensitive(true)

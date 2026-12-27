@@ -2,6 +2,8 @@
 package org.dboard.voice
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.*
 import android.widget.*
@@ -20,13 +22,31 @@ internal class VoicePanel(
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private val draft = TextView(context).apply {
-        setTextColor(colours.ink)
-        textSize = 18f
+    private val status = TextView(context).apply {
+        setTextColor(colours.muted)
+        isSingleLine = true
+        setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
         gravity = Gravity.CENTER
-        setPadding(dp(15), dp(6), dp(15), dp(6))
     }
-    private val scroll = ScrollView(context).apply { addView(draft, -1, -2) }
+    private val levels = FloatArray(35)
+    private val wave = object : View(context) {
+        private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            strokeCap = Paint.Cap.ROUND
+            color = colours.accent
+        }
+        override fun onDraw(canvas: Canvas) {
+            val step = minOf(dp(7).toFloat(), width.toFloat() / levels.size)
+            pen.strokeWidth = step * .5f
+            val mid = height * .5f
+            val scale = minOf(mid * .85f, dp(32).toFloat())
+            for (i in levels.indices) {
+                val x = width * .5f + (i - levels.size / 2) * step
+                val extent = 1f + levels[i] * scale
+                pen.alpha = 65 + (190 * i / levels.lastIndex)
+                canvas.drawLine(x, mid - extent, x, mid + extent, pen)
+            }
+        }
+    }
     private val finish = SymbolButton(context, Icon.STOP, "Stop and insert", colours, true, 27, stop)
 
     init {
@@ -39,7 +59,8 @@ internal class VoicePanel(
         header.addView(Space(context), dp(48), -1)
         addView(header, -1, dp(44))
         title.setText(R.string.starting_microphone)
-        addView(scroll, LayoutParams(-1, 0, 1f))
+        addView(wave, LayoutParams(-1, 0, 1f))
+        addView(status, -1, dp(24))
         val size = if (resources.configuration.screenHeightDp < 430) 48 else 62
         addView(finish, LayoutParams(dp(size), dp(size)).apply { setMargins(0, dp(6), 0, dp(6)) })
         addView(TextView(context).apply {
@@ -64,12 +85,12 @@ internal class VoicePanel(
 
     fun meter(volume: Float) {
         if (!finish.isEnabled) return
-        val scale = 1f + volume.coerceIn(0f, 1f) * .24f
-        finish.animate().scaleX(scale).scaleY(scale).setDuration(75).start()
+        levels.copyInto(levels, 0, 1)
+        levels[levels.lastIndex] = kotlin.math.sqrt(volume.coerceIn(0f, 1f))
+        wave.invalidate()
     }
 
-    fun update(text: String) {
-        draft.text = text
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    fun mode(live: Boolean) {
+        status.text = if (live) "Dictating into the field" else "Text will appear when you stop"
     }
 }

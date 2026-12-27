@@ -11,7 +11,9 @@ mono 16-bit PCM at 16 kHz and blocking reads on an audio-priority
 thread. On Android 11 and later the request is privacy sensitive
 to prevent concurrent capture. A separate worker calls stop so a
 blocking read can exit. close also releases partially started input.
-A recorder failure ends that attempt with a generic message.
+If the voice preset is unavailable at startup, try MIC with the same
+permission and privacy settings. A recorder failure ends that attempt
+with a generic message.
 
 ## Endpoints and partials
 
@@ -30,8 +32,12 @@ the retained audio and caused a negative allocation. VoiceTest
 reproduced the failure with 570 speech frames followed by a fading
 pause. It checks the fix and all 1–34 frame hesitations at the limit.
 
-Only the current window can be previewed, after 135 additional frames
-and only if the decoder has caught up. A busy worker skips previews.
+Only the current window can be previewed. Parakeet first tries after
+41 frames (820 ms of buffered audio), then backs off as the window
+grows. Whisper waits for 135 additional frames. These are eligibility
+times. Loading and inference add latency. A busy worker skips previews.
+A rejected provisional decode disables further previews for this
+recording. Editors using a single final commit skip preview inference.
 Final segments are never intentionally dropped to catch up. More than
 16 outstanding segments cancels the session with a visible error.
 Once submitted, a window is immutable until the inference worker

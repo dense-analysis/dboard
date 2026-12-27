@@ -17,23 +17,30 @@ data class Field(
     val decimal: Boolean = false,
     val multiline: Boolean = false,
     val keyEvents: Boolean = false,
+    val terminal: Boolean = false,
 ) {
     val words get() = kind == Kind.TEXT && !sensitive
     val personal get() = words && !privateMode
     val digits get() = kind == Kind.NUMBER || kind == Kind.DATE || kind == Kind.PHONE
     val recognition get() = !digits
+    // Search and address bars often replace selections or restart input
+    // as each character arrives. Give them a single finished query.
+    val liveSpeech get() = personal && !keyEvents && !terminal && action != EditorInfo.IME_ACTION_SEARCH
     val canMove get() = !sensitive && !keyEvents
     val clipboard get() = !privateMode && !sensitive
 
     companion object {
-        fun of(type: Int, flags: Int, privateOptions: String? = null): Field {
+        fun of(type: Int, flags: Int, privateOptions: String? = null, packageName: String? = null): Field {
             val category = type and TYPE_MASK_CLASS
             val variant = type and TYPE_MASK_VARIATION
+            val terminal = packageName == "com.termux" || packageName?.startsWith("com.termux.") == true
             val kind = when (category) {
                 TYPE_CLASS_NUMBER -> Kind.NUMBER
                 TYPE_CLASS_DATETIME -> Kind.DATE
                 TYPE_CLASS_PHONE -> Kind.PHONE
-                TYPE_CLASS_TEXT -> textKind(type, variant)
+                TYPE_CLASS_TEXT -> textKind(type, variant).let {
+                    if (terminal && it == Kind.TEXT) Kind.LITERAL else it
+                }
                 else -> Kind.LITERAL
             }
             val password = kind == Kind.PASSWORD ||
@@ -54,7 +61,7 @@ data class Field(
                 signed = kind == Kind.NUMBER && type and TYPE_NUMBER_FLAG_SIGNED != 0,
                 decimal = kind == Kind.NUMBER && type and TYPE_NUMBER_FLAG_DECIMAL != 0,
                 multiline = category == TYPE_CLASS_TEXT && type and TYPE_TEXT_FLAG_MULTI_LINE != 0,
-                keyEvents = type == TYPE_NULL)
+                keyEvents = type == TYPE_NULL, terminal = terminal)
         }
 
         private fun textKind(type: Int, variant: Int): Kind = when (variant) {

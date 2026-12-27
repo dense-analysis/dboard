@@ -68,7 +68,7 @@ class DictationTest {
             override fun listening() = Unit
             override fun level(volume: Float) = Unit
             override fun transcribing() = Unit
-            override fun draft(text: String) { drafts++ }
+            override fun draft(text: String, final: Boolean) { drafts++ }
             override fun complete(text: String) {
                 val words = text.lowercase().split(Regex("[^a-z]+")).toSet()
                 matches = words.intersect(setOf("alexander", "did", "not", "sit", "down")).size

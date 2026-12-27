@@ -46,6 +46,8 @@ class Board : InputMethodService(), BoardActions {
     private val observe: () -> Unit = { preferencesChanged() }
     private var configuration: Options? = null
     private var speechPack: Pack? = null
+    private var speechInput: SpeechInput? = null
+    private var microphoneRequested = false
     private var keyboard: Keyboard? = null
     private var typing: Typing? = null
     private var field = Field()
@@ -121,8 +123,8 @@ class Board : InputMethodService(), BoardActions {
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        stopSession()
-        field = Field.of(info.inputType, info.imeOptions, info.privateImeOptions)
+        stopSession(detached = true)
+        field = Field.of(info.inputType, info.imeOptions, info.privateImeOptions, info.packageName)
         start = info.initialSelStart
         end = info.initialSelEnd
         clips.configure(field.privateMode)
@@ -143,7 +145,7 @@ class Board : InputMethodService(), BoardActions {
     private fun begin(info: EditorInfo) {
         stopSession()
         main.removeCallbacks(release)
-        field = Field.of(info.inputType, info.imeOptions, info.privateImeOptions)
+        field = Field.of(info.inputType, info.imeOptions, info.privateImeOptions, info.packageName)
         configuration = app.options.takeIf { app.ready }
         val view = keyboard ?: return
         view.configure(field, app.options)
@@ -215,12 +217,17 @@ class Board : InputMethodService(), BoardActions {
             voice.release()
         }
         if (typing == null) return
+        val requested = microphoneRequested
         if (configuration != app.options) {
             currentInputEditorInfo?.let { begin(it) }
         } else prepareLanguage()
+        if (requested) microphone()
     }
 
-    private fun stopSession() {
+    private fun stopSession(detached: Boolean = false) {
+        microphoneRequested = false
+        if (!detached) speechInput?.cancel()
+        speechInput = null
         generation++
         panelVersion++
         clips.stopImages()
@@ -263,6 +270,7 @@ class Board : InputMethodService(), BoardActions {
         start = newSelStart
         end = newSelEnd
         if (typing?.selectionChanged(newSelStart, newSelEnd) == true) {
+            microphoneRequested = false
             keyboard?.clearNotice()
             order.clear()
             language.cancelSwipe()
@@ -305,6 +313,7 @@ class Board : InputMethodService(), BoardActions {
     }
 
     override fun key(key: Key, x: Float, y: Float, time: Long) {
+        microphoneRequested = false
         val view = keyboard ?: return
         val held = typing?.shiftHeld == true
         clips.dismissImage()
@@ -348,12 +357,14 @@ class Board : InputMethodService(), BoardActions {
     }
 
     override fun gesture(path: Gesture) {
+        microphoneRequested = false
         val view = keyboard ?: return
         val held = typing?.shiftHeld == true
         view.clearNotice()
         clips.dismissImage()
         if (Pack.SWIPE !in app.installed) {
-            view.message("Set up swipe typing") { open("models") }
+            if (app.storage.isEmpty()) view.message("Checking local models…") { open("models") }
+            else view.message("Set up swipe typing") { open("models") }
             return
         }
         order.swipe(loading = { language.openingSwipe }, start = { done ->
@@ -391,8 +402,11 @@ class Board : InputMethodService(), BoardActions {
 
     private fun closePanel() {
         panelVersion++
+        microphoneRequested = false
         clips.dismiss()
         voice.cancel()
+        speechInput?.cancel()
+        speechInput = null
         keyboard?.closePanel()
     }
 
@@ -454,43 +468,54 @@ class Board : InputMethodService(), BoardActions {
     override fun microphone() {
         val view = keyboard ?: return
         val session = typing ?: return
-        if (!session.field.recognition) return
-        if (!app.ready) {
-            view.message("Keyboard starting… Tap the microphone again")
+        if (!session.field.recognition || view.showingPanel) return
+        microphoneRequested = !app.ready || (app.storage.isEmpty() && !app.storageError)
+        if (microphoneRequested) {
+            view.message("Checking local models…")
             return
         }
         val pack = app.options.engine(app.installed)
         if (pack == null) {
-            view.message("Install a voice model") { open("models") }
+            view.message(if (app.storageError) "Check local models" else "Install a voice model") { open("models") }
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(this, MicrophonePermission::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        order.clear()
-        session.cancelPending()
-        val anchor = session.doc.version
+        // Do not throw away a swipe that is still ahead of this tap.
+        order.tap {
+            if (typing === session && keyboard === view && !view.showingPanel) record(view, session, pack)
+        }
+    }
+
+    private fun record(view: Keyboard, session: Typing, pack: Pack) {
+        clips.dismissImage()
+        val input = session.beginSpeech()
+        speechInput = input
         val panel = VoicePanel(this, view.colours, pack.title, ::closePanel, voice::stop)
+        panel.mode(input.live)
         view.show(panel)
         speechPack = pack
         voice.start(pack, app.options.silenceSeconds, app.options.keepSeconds, object : VoiceEvents {
             override fun listening() = panel.listen()
             override fun transcribing() = panel.working()
             override fun level(volume: Float) = panel.meter(volume)
-            override fun draft(text: String) {
-                if (!session.field.sensitive) panel.update(text)
+            override fun draft(text: String, final: Boolean) {
+                if (!input.segment(text, final)) problem("Text changed. Dictation stopped.")
+                else if (!input.live) panel.mode(false)
             }
             override fun complete(text: String) {
+                if (typing !== session || speechInput !== input) return
+                if (!input.finish(text)) return problem("Couldn’t insert here. Try again.")
+                speechInput = null
                 view.closePanel()
-                if (typing === session && !session.dictation(text, anchor)) {
-                    view.message("Text changed. Dictation discarded.")
-                }
             }
             override fun problem(message: String) {
-                view.closePanel()
+                if (speechInput !== input) return
+                closePanel()
                 view.message(message)
             }
-        })
+        }, previews = input.live)
     }
 }

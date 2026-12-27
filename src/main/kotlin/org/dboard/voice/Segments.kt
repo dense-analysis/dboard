@@ -48,8 +48,12 @@ internal class Segments(private val silenceSeconds: Int, windowSeconds: Int = 12
     }
 
     /** Only the current unfinished segment can be previewed. */
-    fun preview(): FloatArray? {
-        if (!speaking || size > maximum || size - previewed < 135) return null
+    fun preview(fast: Boolean = false): FloatArray? {
+        // Parakeet re-encodes this unfinished window. Start promptly, then
+        // space requests further apart as the window grows. The caller also
+        // requires an idle inference thread before copying samples.
+        val interval = if (fast) (35 + size / 6).coerceAtMost(110) else 135
+        if (!speaking || size > maximum || size - previewed < interval) return null
         previewed = size
         return floats(size)
     }

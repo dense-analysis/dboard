@@ -17,6 +17,9 @@ class TypingTest {
         var reads = 0
         var accepts = true
         var readable = true
+        var supportsComposition = true
+        var composing = ""
+        var commits = 0
         var action = -1
         override fun read(): Window? {
             reads++
@@ -31,6 +34,20 @@ class TypingTest {
             text = text.replaceRange(start, maxOf(left, right), value)
             return select(start + value.length, start + value.length)
         }
+        override fun compose(value: String): Boolean {
+            if (!supportsComposition || !accepts) return false
+            left -= composing.length
+            composing = value
+            return write(value)
+        }
+        override fun writeSpeech(value: String): Boolean {
+            if (!accepts) return false
+            left -= composing.length
+            composing = ""
+            commits++
+            return write(value)
+        }
+        override fun finishComposition() { composing = "" }
         override fun replace(suffix: String, value: String, tail: String): Boolean {
             if (!accepts) return false
             check(left == right && text.take(left).endsWith(suffix))
@@ -572,6 +589,137 @@ class TypingTest {
             val typing = open(field)
             assertTrue(typing.dictation("hello", typing.doc.version))
         }
+    }
+
+    @Test fun liveSpeechRevisesOnlyItsOwnSpanThenReturnsToTypingAndSwiping() {
+        val typing = open()
+        typing.swipe("my", "me")
+        val speech = typing.beginSpeech()
+        assertTrue(speech.live)
+        assertTrue(speech.segment("cot", false))
+        assertEquals("My cot", editor.text)
+        assertFalse(typing.selectionChanged(6, 6))
+        assertTrue(speech.segment("cat", true))
+        assertTrue(speech.segment(" sleeps", false))
+        assertEquals("My cat sleeps", editor.text)
+        assertTrue(speech.segment(" works", true))
+        assertTrue(speech.finish("cat works"))
+        assertFalse(speech.finish("cat works"))
+        assertEquals("My cat works", editor.text)
+        assertEquals("", editor.composing)
+        assertEquals(1, editor.commits)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        assertEquals("one", typing.suggestionAt(1))
+        typing.typeAll("teh ")
+        typing.swipe("dog", "dogs")
+        assertEquals("My cat works the dog", editor.text)
+        assertEquals(listOf("my", "cat", "works", "the"), source.history)
+    }
+
+    @Test fun cancellationRestoresTheOriginalTextAndNeverEditsAnExternalChange() {
+        val typing = open()
+        typing.typeAll("hello ")
+        val profile = vocabulary.preferences.snapshot().encode()
+        val cancelled = typing.beginSpeech()
+        assertTrue(cancelled.segment("test", false))
+        cancelled.cancel()
+        assertEquals("Hello ", editor.text)
+        assertFalse(cancelled.finish("stale"))
+        val second = typing.beginSpeech()
+        assertTrue(second.segment("test", false))
+        editor.text = "Hello user"
+        assertFalse(second.segment("late", false))
+        assertFalse(second.finish("stale"))
+        second.cancel()
+        assertEquals("Hello user", editor.text)
+        assertEquals("", editor.composing)
+        assertEquals(profile, vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun selectionAndSessionChangesInvalidateEveryDraft() {
+        val typing = open()
+        val speech = typing.beginSpeech()
+        assertTrue(speech.segment("some text", false))
+        editor.select(0, 0)
+        assertTrue(typing.selectionChanged(0, 0))
+        assertFalse(speech.segment("late", true))
+        speech.cancel()
+        assertEquals("Some text", editor.text)
+        editor.select(0, 4)
+        typing.selectionChanged(0, 4)
+        val selection = typing.beginSpeech()
+        assertFalse(selection.live)
+        assertTrue(selection.segment("draft", false))
+        assertEquals("Some text", editor.text)
+        assertTrue(selection.finish("new"))
+        assertEquals("New text", editor.text)
+        val late = typing.beginSpeech()
+        typing.close()
+        assertFalse(late.finish("late"))
+        assertEquals("New text", editor.text)
+    }
+
+    @Test fun longSpeechUsesEachFinalWindowOnceAndPreservesItsPunctuation() {
+        val typing = open()
+        val speech = typing.beginSpeech()
+        val part = "word ".repeat(53).trimEnd()
+        val whole = listOf(part, " $part", " $part", ",", " end.")
+        for (segment in whole) {
+            assertTrue(speech.segment(" interim", false))
+            assertTrue(speech.segment(segment, true))
+        }
+        val text = whole.joinToString("")
+        assertTrue(speech.finish(text))
+        assertEquals(text.formatted(true), editor.text)
+        assertEquals(4, editor.commits)
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+        typing.typeAll("ok")
+        assertTrue(editor.text.endsWith(", end. Ok"))
+    }
+
+    @Test fun literalAndPrivateEditorsGetOneFinishedCommitEvenWhenTheyAskForNoMic() {
+        for (field in listOf(
+            Field.of(TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_SEARCH, "nm", "com.google.android.youtube"),
+            Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_URI, EditorInfo.IME_ACTION_GO, "noMicrophoneKey"),
+            Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_AUTO_COMPLETE, 0, "nm"),
+            Field.of(TYPE_NULL, 0, "nm", "com.termux"),
+            Field.of(TYPE_CLASS_TEXT, 0, "nm", "com.termux"),
+            Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD, 0, "nm"),
+            Field.of(TYPE_CLASS_TEXT, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING),
+        )) {
+            editor.text = ""
+            editor.select(0, 0)
+            editor.commits = 0
+            editor.reads = 0
+            val speech = open(field).beginSpeech()
+            assertTrue(field.recognition)
+            assertFalse(speech.live)
+            assertTrue(speech.segment("provisional", false))
+            assertTrue(speech.segment("confirmed", true))
+            assertEquals("", editor.text)
+            assertTrue(speech.finish("Query\nwith Unicode café 🦉"))
+            assertEquals("Query with Unicode café 🦉", editor.text)
+            assertEquals(1, editor.commits)
+            if (field.terminal || field.sensitive) assertEquals(0, editor.reads)
+        }
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun compositionRejectionFallsBackToOneCommitWithoutLosingThePreviousChoice() {
+        editor.supportsComposition = false
+        val typing = open()
+        typing.typeAll("my ")
+        typing.swipe("car", "cat")
+        typing.choose("cat")
+        val speech = typing.beginSpeech()
+        assertTrue(speech.segment("has", false))
+        assertFalse(speech.live)
+        assertEquals("My cat", editor.text)
+        assertTrue(speech.finish("has whiskers"))
+        assertEquals("My cat has whiskers", editor.text)
+        val preferences = vocabulary.preferences
+        assertEquals(listOf("cat"), preferences.rank(preferences.context("my "), emptyList()))
+        assertTrue(preferences.rank(preferences.context("cat "), emptyList()).isEmpty())
     }
 
     @Test fun recognitionWithoutSuggestionsDoesNotUseOrTeachPrivateWords() {

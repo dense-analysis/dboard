@@ -43,13 +43,27 @@ Preview text does not advance saved state. A pause resets all engines.
 Since 0.1.1, a continuous cut also resets Parakeet v3. The same model
 state failed on several disjoint windows in the [cut trials][cuts].
 Ultra and Whisper still carry context over these cuts. The transcript
-survives a decoder reset. The keyboard retains the final transcript
-in memory and displays a recent tail plus provisional text. Stop drains
-final windows. The UI commits once through Typing.dictation after
-checking session, cursor revision and surrounding text. Movement,
-selection, app switch and cancellation invalidate the destination.
-A non-cooperating editor can still change text between checking and
+survives a decoder reset. Stop drains all final windows.
+
+SpeechInput receives the current window and its leading space, if any.
+A final window advances the confirmed prefix. Revisions replace the
+unfinished window via Android's [composing span][compose]. Before an
+edit, verify the session, cursor, text around it and the exact previous
+draft. Restore the verified composing region if its mark was lost.
+Limit previews to 480 UTF-16 units. At a final window boundary with
+at least 256 units, commit that prefix and advance a transcript offset.
+Stop commits only the remainder. Back discards the current span when
+it still matches. Previously committed prefixes are preserved.
+
+An unsupported first composition falls back to one final write. Search
+bars, URLs, private and key-only fields, Termux, selections and missing
+context use that path from the outset. No provisional transcript appears
+on the keyboard. Movement, app switch and cancellation invalidate the
+destination. A receiving app can change the text between checking and
 committing. Android does not offer a conditional atomic commit.
+
+[compose]:
+https://developer.android.com/reference/android/view/inputmethod/InputConnection
 
 A completed model can remain warm for the [chosen interval][prefs].
 Cancellation, memory pressure, settings changes and teardown can free

@@ -45,6 +45,22 @@ class AndroidEditor(
         else sendKeyEvent(KeyEvent(SystemClock.uptimeMillis(), value, virtual, KeyEvent.FLAG_SOFT_KEYBOARD))
     }
 
+    override fun compose(value: String) = attempt(false) { setComposingText(value, 1) }
+
+    override fun composingRegion(start: Int, end: Int) = attempt(false) { setComposingRegion(start, end) }
+
+    override fun finishComposition() = attempt(Unit) {
+        finishComposingText()
+        Unit
+    }
+
+    // Termux accepts commitText even in TYPE_NULL mode. A single commit
+    // preserves Unicode and avoids ACTION_MULTIPLE for long transcripts.
+    // Only retry through keys on an explicit rejection by a raw editor.
+    override fun writeSpeech(value: String) = attempt(false) {
+        commitText(value, 1) || (keyEvents && value.isNotEmpty() && write(value))
+    }
+
     override fun replace(suffix: String, value: String, tail: String) = attempt(false) {
         beginBatchEdit()
         try {

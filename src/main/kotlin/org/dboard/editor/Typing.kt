@@ -588,15 +588,28 @@ class Typing(
         return inserted
     }
 
+    internal fun beginSpeech(): SpeechInput {
+        val previous = pending?.observation ?: observation()
+        val separated = pending?.separator?.isBlank() == true
+        val gap = nextSpace()
+        // Freeze late corrections while the editor owns a composing span.
+        pending = null
+        val token = ++version
+        return SpeechInput(doc, field, gap, upper, { active && version == token && field.recognition }) { inserted ->
+            if (inserted) {
+                if (gap.isNotEmpty() || separated) previous?.let(::learn)
+                reset()
+                // Dictated text provides context, never a vote for itself.
+                if (field.words && doc.hasContext) accepted = Accepted("", "")
+                predict()
+            }
+            changed()
+        }
+    }
+
     fun dictation(text: String, anchor: Long): Boolean {
         if (text.isBlank() || !canInsertRecognition(anchor)) return false
-        val gap = nextSpace()
-        val tail = if (field.words && doc.after.firstOrNull()?.isLetterOrDigit() == true) " " else ""
-        reset()
-        val result = doc.put(gap + text.trim().formatted(upper) + tail)
-        predict()
-        changed()
-        return result
+        return beginSpeech().finish(text.trim())
     }
 
     fun move(steps: Int, select: Boolean) {

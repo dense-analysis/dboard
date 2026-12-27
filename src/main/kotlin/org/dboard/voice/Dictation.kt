@@ -18,7 +18,7 @@ internal interface AudioStream : AutoCloseable {
 internal interface VoiceEvents {
     fun listening()
     fun level(volume: Float)
-    fun draft(text: String)
+    fun draft(text: String, final: Boolean)
     fun transcribing()
     fun complete(text: String)
     fun problem(message: String)
@@ -45,9 +45,9 @@ internal class Dictation(
 
     val active get() = current != null
 
-    fun start(pack: Pack, silence: Int, keepSeconds: Int, events: VoiceEvents) {
+    fun start(pack: Pack, silence: Int, keepSeconds: Int, events: VoiceEvents, previews: Boolean = true) {
         cancel()
-        val job = Recording(pack, silence, keepSeconds, events)
+        val job = Recording(pack, silence, keepSeconds, events, previews)
         current = job
         inference.execute { job.prepare() }
         capture.execute { job.listen() }
@@ -96,10 +96,12 @@ internal class Dictation(
 
     private inner class Recording(
         val pack: Pack, val silence: Int, val keepSeconds: Int, val events: VoiceEvents,
+        val previews: Boolean,
     ) {
         @Volatile var stopped = false
         @Volatile private var input: AudioStream? = null
         @Volatile private var engine: Decoder? = null
+        @Volatile private var tryPreview = previews
         private val pending = AtomicInteger()
         private val failed = AtomicBoolean()
         private val confirmed = StringBuilder()
@@ -136,8 +138,8 @@ internal class Dictation(
                             val segment = parts.append(frame, vad.speech(frame))
                             if (segment != null) enqueue(segment, true, parts.atPause || pack.resetOnCut)
                             if (parts.shouldStop) break
-                            if (engine != null && pending.get() == 0) {
-                                parts.preview()?.let { enqueue(it, false, false) }
+                            if (tryPreview && engine != null && pending.get() == 0) {
+                                parts.preview(fast = !pack.isWhisper)?.let { enqueue(it, false, false) }
                             }
                         }
                     }
@@ -178,13 +180,22 @@ internal class Dictation(
                     protect("Transcription failed. Try again.") {
                         if (!final && (stopped || pending.get() > 1)) return@protect
                         val decoder = checkNotNull(engine)
-                        val text = decoder.decode(audio, final).trim()
+                        val text = try {
+                            decoder.decode(audio, final).trim()
+                        } catch (error: Exception) {
+                            if (final) throw error
+                            // Speculative decoding never advances engine state.
+                            // Keep recording if a short window was rejected.
+                            tryPreview = false
+                            return@protect
+                        }
                         if (reset && live) decoder.reset()
-                        val gap = if (confirmed.isEmpty() || text.firstOrNull() in punctuation) "" else " "
-                        if (final && text.isNotEmpty()) confirmed.append(gap).append(text)
-                        val suffix = confirmed.takeLast(384).toString()
-                        val draft = if (final) suffix else suffix + gap + text
-                        emit { draft(draft) }
+                        val gap = if (confirmed.isEmpty() || text.isEmpty() || text.first() in punctuation) "" else " "
+                        val part = gap + text
+                        if (final) confirmed.append(part)
+                        // Send only the new window. No truncated transcript
+                        // is ever treated as the start of a new recording.
+                        if (previews) emit { draft(part, final) }
                     }
                 } finally {
                     audio.fill(0f)

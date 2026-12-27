@@ -38,7 +38,11 @@ hides the notification. See [Android permissions][network] and
 
 - The active Android editor receives keys, selection changes, text and
   requested editor actions. Its app controls what it does with the text.
-  This also applies to a pasted clip and the final dictation result.
+  This includes pasted clips and dictated text. In ordinary fields the
+  app sees provisional speech as it changes, even if you later cancel.
+  Private fields, passwords, search and terminal inputs receive only
+  the final result. No recording goes to the editor. DBoard does not
+  send audio, transcripts or learned preferences to a network service.
 - While a compatible editor is open, DBoard can ask the clipboard
   provider for the current image. That provider controls access to
   its file and can observe the read. Only tapping **Paste image**

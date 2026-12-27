@@ -102,6 +102,17 @@ for the next attempt. Password and key-only fields never read the
 editor. They and other editors without readable context use direct
 writes. DBoard cannot detect unreported changes in those fields.
 
+Dictation uses [live composing text](speech-inference.md) where possible.
+[Termux][terminal] accepts commitText even in TYPE_NULL mode and clears
+its buffer on commit. Treat its terminal as write-only even when it
+requests a normal text editor. Send one Unicode transcript. Replace
+control characters and line separators with spaces in terminals and
+single-line fields. Only fall back to virtual keys on explicit rejection
+by a raw editor. DBoard never submits a command or a search on stop.
+
+[terminal]:
+https://github.com/termux/termux-app/tree/master/terminal-view
+
 [around]:
 https://developer.android.com/reference/android/view/inputmethod/SurroundingText
 [type]: https://developer.android.com/reference/android/text/InputType

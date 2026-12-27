@@ -114,6 +114,49 @@ class IntegrationTest {
         }
     }
 
+    @Test fun realComposingSpansAndTerminalCommits() {
+        instrumentation.runOnMainSync {
+            val connection = BaseInputConnection(View(app), true)
+            val editor = AndroidEditor(connection) { true }
+            val doc = Document(editor, Field(), 0, 0)
+            assertTrue(doc.put("Keep"))
+            fun recording() = SpeechInput(doc, Field(), " ", false, { true }) {}
+            val speech = recording()
+            assertTrue(speech.segment("tea", false))
+            val editable = checkNotNull(connection.editable)
+            assertEquals("Keep tea", editable.toString())
+            assertEquals(4, BaseInputConnection.getComposingSpanStart(editable))
+            connection.finishComposingText()
+            assertTrue(speech.segment("typing", true))
+            assertTrue(speech.segment(" now", false))
+            assertTrue(speech.finish("typing now."))
+            assertEquals("Keep typing now.", editable.toString())
+            assertEquals(-1, BaseInputConnection.getComposingSpanStart(editable))
+            val cancel = recording()
+            assertTrue(cancel.segment("extra", false))
+            cancel.cancel()
+            assertEquals("Keep typing now.", editable.toString())
+            assertEquals(-1, BaseInputConnection.getComposingSpanStart(editable))
+
+            val writes = mutableListOf<String>()
+            val terminal = object : BaseInputConnection(View(app), true) {
+                override fun sendKeyEvent(event: KeyEvent): Boolean = error("No synthetic key events")
+                override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                    writes.add(text.toString())
+                    editable?.clear()
+                    return true
+                }
+            }
+            val raw = AndroidEditor(terminal, true) { true }
+            val field = Field.of(InputType.TYPE_NULL, 0, "nm", "com.termux")
+            val terminalInput = SpeechInput(Document(raw, field, -1, -1), field, "", false, { true }) {}
+            val text = "A long line with punctuation, café and Unicode 🦉"
+            assertTrue(terminalInput.segment("do not send", false))
+            assertTrue(terminalInput.finish(text))
+            assertEquals(listOf(text), writes)
+        }
+    }
+
     @Test fun storageAndInstalledNativeLibraries() {
         assertTrue(app.models.catalog.size(Pack.SWIPE) > 0)
         VoiceDetector().use { assertFalse(it.speech(ShortArray(320))) }

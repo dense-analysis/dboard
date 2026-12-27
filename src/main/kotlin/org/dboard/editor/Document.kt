@@ -5,6 +5,10 @@ package org.dboard.editor
 interface Editor {
     fun read(): Window?
     fun write(value: String): Boolean
+    fun compose(value: String): Boolean = false
+    fun composingRegion(start: Int, end: Int): Boolean = true
+    fun writeSpeech(value: String): Boolean = write(value)
+    fun finishComposition() {}
     fun replace(suffix: String, value: String, tail: String = ""): Boolean
     fun backspace(): Boolean
     fun enter(action: Int): Boolean
@@ -35,7 +39,7 @@ class Document(
     init { refresh() }
 
     fun refresh() {
-        window = if (!field.sensitive && !field.digits && !field.keyEvents) editor.read() else null
+        window = if (!field.sensitive && !field.digits && !field.keyEvents && !field.terminal) editor.read() else null
         window?.let {
             if (it.selected.isEmpty() && it.cursor >= 0) {
                 left = it.cursor
@@ -96,13 +100,34 @@ class Document(
             refresh()
             return false
         }
+        applied(value, remove, tail)
+        return true
+    }
+
+    /** A composing span is owned by the editor. Never delete surrounding
+     * text to revise a guess, including when an editor rejects composition. */
+    internal fun speech(value: String, previous: String, final: Boolean): Boolean {
+        if (!before.endsWith(previous) || (hasContext &&
+                !matches(maxOf(96, previous.length), 24, allowSelection = previous.isEmpty()))) return false
+        // Some views finish the span between updates. Reclaim only the
+        // verified text we just supplied, so that the next commit cannot
+        // append a second copy when the composing mark has gone away.
+        if (previous.isNotEmpty() && (right < previous.length ||
+                !editor.composingRegion(right - previous.length, right))) return false
+        val written = if (final) editor.writeSpeech(value) else editor.compose(value)
+        if (written) applied(value, previous, "")
+        return written
+    }
+
+    internal fun finishComposition() = editor.finishComposition()
+
+    private fun applied(value: String, remove: String, tail: String) {
         val position = minOf(left, right)
         window = window?.let {
             Window((it.before.dropLast(remove.length) + value).takeLast(512), it.after.drop(tail.length))
         }
         selected = ""
         moved(if (position < 0) -1 else (position + value.length - remove.length).coerceAtLeast(0))
-        return true
     }
 
     fun erase(): Boolean {

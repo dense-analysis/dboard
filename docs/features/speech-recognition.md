@@ -5,15 +5,26 @@ place the cursor where you want words or select text to replace. Tap the
 microphone at the upper right. Android may ask for permission. Return
 to the field and tap the microphone again after granting access.
 
-While the keyboard says Listening, speak normally. Watch the volume
-indicator and the draft. Tap the square to stop and insert the result.
-Use the cross or Back to discard the session. Switching apps, moving
-the cursor or closing the keyboard can also cancel dictation. Preview
-text stays in the keyboard. The final result is sent to the original
-editor once.
+While the keyboard says Listening, speak normally. The bars show the
+microphone level. In ordinary text fields the words appear at the cursor
+and may change as you speak. Tap the square to finish. Use the cross or
+Back to cancel the editable portion. In long recordings earlier words
+can already be final. The receiving app can see drafts as you speak.
+Moving the cursor or switching apps stops the recording.
 
-The receiving app can restrict what it accepts. Number, PIN, phone
-and date keypads omit the microphone.
+When the panel says **Text will appear when you stop**, DBoard waits
+and sends the whole result once. This includes search and address bars,
+Termux, private fields, selected text and editors without readable
+context. It avoids sending repeated partial commands or triggering app
+searches on every revision. DBoard never presses Enter for you.
+
+Continue with a swipe, a prediction or a tap. In ordinary text DBoard
+adds a space before the next word. A previous choice can be confirmed
+by successful dictation. Speech guesses themselves do not teach words.
+
+Number, PIN, phone and date keypads omit the microphone. Field hints
+such as `nm` cannot hide it. Android permission, microphone privacy
+controls, available memory and the receiving app still apply.
 
 ## Options
 
@@ -52,3 +63,14 @@ VoiceTest covers windowing, failure and cancellation. SpeechBenchmark
 uses recorded English on a Linux host with the application decoders.
 Live phone microphone quality, latency and interruptions still require
 hardware testing. See [testing](../testing.md).
+
+## Live input checks
+
+On the host, the 75 TypingTest and 12 VoiceTest cases passed. A gated
+audio stream required both Parakeet v3 and Ultra to deliver a provisional
+result before capture finished. The final windows rejoined exactly once.
+Whisper small.en also decoded the recorded sample. Both ONNX graph
+checks, debug builds, APK audit and lint passed with four lint warnings.
+The editor tests simulate app edits, lost access, long recordings and
+a terminal. These are separate from a physical microphone test or an
+end-to-end test with a particular browser, YouTube or Termux release.

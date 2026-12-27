@@ -20,7 +20,7 @@ flowchart TD
     IME --> Voice[Dictation]
     Audio[AudioRecord and WebRTC VAD] --> Voice
     Voice --> Engines[Parakeet or Whisper]
-    Voice -->|One final commit| Session
+    Voice -->|Drafts and final text| Session
     Settings --> App[DBoardApp]
     Settings -->|Download or Resume| Transfer[DownloadService]
     Transfer -->|Foreground| Job[ModelJobs]
