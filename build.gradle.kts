@@ -13,7 +13,7 @@ plugins {
     kotlin("android") version "2.1.20"
 }
 
-val expectedPermissions = listOf(
+val downloadPermissions = listOf(
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
     "android.permission.INTERNET",
@@ -62,6 +62,20 @@ android {
         release {
             isMinifyEnabled = false
         }
+        create("offline") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+        }
+    }
+    for (type in listOf("debug", "release")) {
+        sourceSets.getByName(type) {
+            manifest.srcFile("src/downloads/AndroidManifest.xml")
+            java.srcDir("src/downloads/kotlin")
+            res.srcDir("src/downloads/res")
+        }
+    }
+    for (source in listOf("testDebug", "testRelease")) {
+        sourceSets.getByName(source).java.srcDir("src/testDownloads/kotlin")
     }
     testOptions.unitTests.all {
         it.maxHeapSize = "4g"
@@ -124,7 +138,7 @@ fun checkAssets(archive: ZipFile, inventory: File, gpl: File, apache: File) {
     check(seen == expected.keys) { "Missing APK assets: ${expected.keys - seen}" }
 }
 
-fun checkManifest(file: File, release: Boolean) {
+fun checkManifest(file: File, release: Boolean, expectedPermissions: List<String>) {
     val xml = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
         setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -144,13 +158,16 @@ fun checkManifest(file: File, release: Boolean) {
         check(app.android("networkSecurityConfig").isEmpty()) { "Release must use system certificate trust" }
     }
     val services = elements("service")
-    check(services.size == 2)
+    val online = "android.permission.INTERNET" in expectedPermissions
+    check(services.size == if (online) 2 else 1)
     val ime = services.single { it.android("name") == "org.dboard.Board" }
     check(ime.android("exported") == "true")
     check(ime.android("permission") == "android.permission.BIND_INPUT_METHOD")
-    val downloads = services.single { it.android("name") == "org.dboard.models.DownloadService" }
-    check(downloads.android("exported") == "false" && downloads.android("foregroundServiceType") == "dataSync")
-    check(downloads.getElementsByTagName("intent-filter").length == 0)
+    if (online) {
+        val downloads = services.single { it.android("name") == "org.dboard.models.DownloadService" }
+        check(downloads.android("exported") == "false" && downloads.android("foregroundServiceType") == "dataSync")
+        check(downloads.getElementsByTagName("intent-filter").length == 0)
+    }
     check(listOf("provider", "receiver", "activity-alias").all { elements(it).isEmpty() })
     check(elements("activity").associate { it.android("name") to it.android("exported") } == mapOf(
         "org.dboard.Settings" to "true", "org.dboard.voice.MicrophonePermission" to "false"
@@ -171,6 +188,9 @@ fun checkLoadAlignment(data: ByteArray, path: String) {
 
 androidComponents.onVariants { variant ->
     val name = variant.name.replaceFirstChar { it.uppercase() }
+    val expectedPermissions = if (variant.buildType == "offline") {
+        listOf("android.permission.RECORD_AUDIO")
+    } else downloadPermissions
     val merged = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
     val runtime = configurations.named("${variant.name}RuntimeClasspath")
     val checksums = file("gradle/runtime.sha256")
@@ -180,7 +200,7 @@ androidComponents.onVariants { variant ->
         inputs.file(checksums)
         inputs.files(runtime)
         doLast {
-            checkManifest(merged.get().asFile, name == "Release")
+            checkManifest(merged.get().asFile, name != "Debug", expectedPermissions)
             val expected = checksums.readLines().map { it.trim() }.sorted()
             val found = runtime.get().files.map { "${it.sha256()}  ${it.name}" }.sorted()
             check(expected == found) { "Review changed runtime dependencies and licences. Found $found" }
@@ -219,6 +239,17 @@ androidComponents.onVariants { variant ->
                 }
                 ZipFile(apk).use { archive ->
                     val entries = archive.entries().asSequence().map { it.name }.toSet()
+                    if (name == "Offline") {
+                        // The offline APK should omit the downloader even if
+                        // someone accidentally moves it into shared sources.
+                        for (path in entries.filter { it.endsWith(".dex") }) {
+                            val code = archive.getInputStream(archive.getEntry(path)).use {
+                                it.readBytes().toString(Charsets.ISO_8859_1)
+                            }
+                            check("Lorg/dboard/models/HuggingFace;" !in code &&
+                                "Lorg/dboard/models/DownloadService;" !in code) { "Downloader in offline APK" }
+                        }
+                    }
                     check(entries.none { it.endsWith(".pte") || it.endsWith(".onnx") || it.endsWith(".bin") })
                     val expected = setOf("libdboard_audio.so", "libdboard_language.so", "libswipe_jni.so",
                         "libc++_shared.so", "libonnxruntime.so", "libonnxruntime4j_jni.so")

@@ -15,7 +15,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import org.dboard.keyboard.*
 import org.dboard.language.Vocabulary
-import org.dboard.models.DownloadService
+import org.dboard.models.modelDownloads
 import org.dboard.models.Pack
 import org.dboard.models.Storage
 import org.dboard.models.VerificationState
@@ -203,7 +203,8 @@ class Settings : Activity() {
             ime.showInputMethodPicker()
         }
         section("Recognition")
-        button("Local models", "Download swipe typing and offline dictation") { navigate("models") }
+        button("Local models", if (app.downloadsAllowed) "Download swipe typing and offline dictation"
+            else "Manage swipe and voice models on this device") { navigate("models") }
         button("Voice input", voiceStatus("No speech model installed")) { navigate("voice") }
         section("Preferences")
         button("Keyboard", "Layout, height, theme and haptics") { navigate("appearance") }
@@ -335,7 +336,7 @@ class Settings : Activity() {
             if (app.jobs.canPause) {
                 meter = progressBar()
                 updateProgress()
-                val enabled = DownloadService.notificationsEnabled(this@Settings)
+                val enabled = modelDownloads?.notificationsEnabled(this@Settings) == true
                 note(if (enabled) "You can switch apps. Check progress or pause from the notification."
                     else "You can switch apps. Notifications are off, so return here to check progress.")
                 primary("Pause download") { app.jobs.pause() }
@@ -347,7 +348,8 @@ class Settings : Activity() {
             return@with
         }
         val total = app.storage.values.sumOf { it.bytes + it.downloaded }
-        note("Download once from Hugging Face. Swipe and voice recognition run on this device.")
+        note(if (app.downloadsAllowed) "Download once from Hugging Face. Swipe and voice recognition run on this device."
+            else "DBoard has no Internet permission. Restore a saved model from this device.")
         section("Swipe typing")
         modelCard(Pack.SWIPE)
         note("Powered by FUTO Swipe technology")
@@ -375,8 +377,9 @@ class Settings : Activity() {
             storage.installed && pack == options.engine(app.installed) -> "Active for voice"
             storage.installed && !pack.isSpeech -> if (options.swipe) "Swipe enabled" else "Swipe off"
             storage.installed -> "Installed"
-            storage.downloaded > 0 -> "Resume · ${size(storage.downloaded)} saved"
+            storage.downloaded > 0 && app.downloadsAllowed -> "Resume · ${size(storage.downloaded)} saved"
             storage.bytes > 0 -> "Needs repair"
+            !app.downloadsAllowed -> "Restore from file"
             pack == Pack.ULTRA -> "Recommended"
             pack == Pack.SMALL -> "Slower on CPU"
             else -> "Swipe typing"
@@ -411,7 +414,7 @@ class Settings : Activity() {
         }
         modelIntro(if (pack.isSpeech) R.drawable.model_voice else R.drawable.model_swipe, pack.title, summary)
         details(
-            (if (storage.installed) "On device" else "Download size") to size(storage.expected),
+            (if (storage.installed) "On device" else "Model size") to size(storage.expected),
             "Source" to "Hugging Face",
             "Model" to creator,
             "Licence" to terms,
@@ -436,7 +439,10 @@ class Settings : Activity() {
             }
         }
         val needsDownload = !storage.installed && !checking
-        if (needsDownload && pack in Pack.featured) {
+        if (needsDownload && !app.downloadsAllowed) {
+            note("Choose a DBoard model copy on this device. The file determines which model is restored.")
+            primary("Restore offline copy") { pickCopy(null) }
+        } else if (needsDownload && pack in Pack.featured) {
             val resume = storage.downloaded > 0
             if (resume) note("${size(storage.downloaded)} saved on this device.")
             if (storage.bytes > 0) note("Some files need repair. DBoard reuses verified files on this device.")
@@ -448,8 +454,11 @@ class Settings : Activity() {
             note("This older model is damaged. Choose another model in Local models.")
         }
         if (storage.bytes > 0) {
-            val warning = if (pack in Pack.featured) "You can download it again later."
-                else "This older model is no longer available to download in DBoard."
+            val warning = when {
+                !app.downloadsAllowed -> "You will need an offline copy to restore it."
+                pack in Pack.featured -> "You can download it again later."
+                else -> "This older model is no longer available to download in DBoard."
+            }
             confirmButton("Remove model", warning = "Remove ${pack.title}? $warning", actionLabel = "Remove",
                 enabled = working == null) {
                 app.jobs.remove(pack)
@@ -558,8 +567,9 @@ class Settings : Activity() {
             "You may modify and redistribute DBoard under GNU GPL version 3 only. " +
             "DBoard comes without warranty.")
         button("GNU General Public License v3") { showNotice("GPL-3.0.txt") }
-        note("Internet access is used only for downloads you request. " +
-            "Only dictation needs microphone access. No telemetry or backups.")
+        val network = if (app.downloadsAllowed) "Internet access is used only for downloads you request."
+            else "This build has no Internet permission."
+        note("$network Only dictation needs microphone access. No telemetry or backups.")
         section("Acknowledgements")
         note("Powered by FUTO Swipe technology. Swipe and speech model weights are independently licensed.")
         note("English data from Android Open Source Project, CSpell, Tatoeba CC0 and FUTO training prompts. " +

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.models
 
+import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +12,14 @@ import java.io.IOException
 import java.util.concurrent.Executors
 
 data class Storage(val bytes: Long, val expected: Long, val installed: Boolean, val downloaded: Long)
+
+/** A build that supports downloads supplies these four operations. */
+internal interface Downloads {
+    val source: ModelSource
+    fun failure(error: Exception): String
+    fun notificationsEnabled(context: Context): Boolean
+    fun start(context: Context, id: Long): Boolean
+}
 
 enum class VerificationState { CHECKING, VERIFIED, FAILED }
 data class Verification(val pack: Pack, val state: VerificationState)
@@ -71,13 +80,14 @@ class ModelJobs(private val app: DBoardApp) {
     }
 
     fun download(pack: Pack) {
-        if (pack !in Pack.featured) return
-        run(pack, Operation.DOWNLOAD) {
+        if (!app.downloadsAllowed || pack !in Pack.featured) return
+        val transfer = modelDownloads ?: return
+        run(pack, Operation.DOWNLOAD, transfer) {
             val total = app.models.catalog.size(pack)
             val size = Formatter.formatShortFileSize(app, total)
             var last = -1
             var checking = false
-            app.models.download(pack, HuggingFace, { cancelled }) { saved, verifying ->
+            app.models.download(pack, transfer.source, { cancelled }) { saved, verifying ->
                 val progress = (saved * 100 / total).toInt()
                 if (last != progress || checking != verifying) {
                     last = progress
@@ -118,14 +128,13 @@ class ModelJobs(private val app: DBoardApp) {
     fun remove(pack: Pack) = run(pack, Operation.REMOVE) { app.models.remove(pack) }
     fun verify(pack: Pack) = run(pack, Operation.VERIFY) { app.models.open(pack) {} }
 
-    private fun run(pack: Pack?, operation: Operation, work: () -> Unit) {
+    private fun run(pack: Pack?, operation: Operation, download: Downloads? = null, work: () -> Unit) {
         if (busy) return
         copying = operation == Operation.SAVE || operation == Operation.RESTORE
-        val download = operation == Operation.DOWNLOAD
         val verify = operation == Operation.VERIFY
         verification = if (verify) Verification(checkNotNull(pack), VerificationState.CHECKING) else null
         running = pack
-        canPause = download
+        canPause = download != null
         cancelled = false
         val title = pack?.title ?: "offline copy"
         message = "${operation.progress} $title…"
@@ -140,6 +149,7 @@ class ModelJobs(private val app: DBoardApp) {
                 when {
                     operation == Operation.RESTORE -> "This copy is damaged or does not match this version of DBoard."
                     !verify -> "Verification failed for $title. The file was rejected. Try again."
+                    !app.downloadsAllowed -> "$title has missing or damaged files. Restore a local copy."
                     pack !in Pack.featured -> "$title has missing or damaged files. Choose another model."
                     else -> "$title has missing or damaged files. Download it again."
                 }
@@ -148,7 +158,7 @@ class ModelJobs(private val app: DBoardApp) {
             } catch (error: Exception) {
                 when {
                     cancelled -> "Download paused · $title. Resume when ready."
-                    download -> HuggingFace.failure(error)
+                    download != null -> download.failure(error)
                     else -> "File operation failed. Check the file and free space, then try again."
                 }
             }
@@ -160,7 +170,7 @@ class ModelJobs(private val app: DBoardApp) {
                 finish(failure ?: "${operation.success} · ${running?.title ?: title}")
             }
         }
-        if (!download) return transfers.execute(task)
+        if (download == null) return transfers.execute(task)
 
         // Reserve the job on the main thread before starting the service.
         // Network work only begins after Android accepts foreground status.
@@ -168,7 +178,7 @@ class ModelJobs(private val app: DBoardApp) {
         val id = SystemClock.elapsedRealtimeNanos()
         downloadId = id
         try {
-            if (app.startForegroundService(DownloadService.request(app, id)) == null) foregroundUnavailable()
+            if (!download.start(app, id)) foregroundUnavailable()
         } catch (_: RuntimeException) {
             foregroundUnavailable()
         }

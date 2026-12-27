@@ -86,6 +86,10 @@ explains the limits.
 
 ## Local models
 
+On the [offline APK](building.md#apk-without-internet-permission)
+choose **Restore offline copy** to add a model. Downloads and
+notification settings below apply to the standard APK.
+
 There are no installed models by default. Choose English swipe,
 Parakeet Ultra or Whisper small.en. Open model details to review the
 licence and size, then tap Download. You can switch apps.

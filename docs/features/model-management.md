@@ -2,6 +2,11 @@
 
 ## Download in DBoard
 
+The optional [offline build](../building.md#apk-without-internet-permission)
+omits Internet permission. With that APK, use installed models or
+[restore a saved copy](#keep-an-offline-copy). The steps below apply
+to the standard APK.
+
 Open **DBoard → Local models** and choose the packs you want. No
 account, computer, browser or file picker is needed. Ordinary typing
 works without any of them.

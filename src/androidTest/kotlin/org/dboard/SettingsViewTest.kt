@@ -168,6 +168,23 @@ class SettingsViewTest {
         }
     }
 
+    @Test fun offlineBuildOffersLocalModelSetupAndRejectsDownloadRequests() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("offline") == "true")
+        withSettings("models", "English swipe") {
+            assertFalse(app.downloadsAllowed)
+            assertNotNull(find("Restore offline copy"))
+            assertNotNull(find("DBoard has no Internet permission. Restore a saved model from this device."))
+            app.jobs.download(Pack.SWIPE)
+            assertFalse(app.jobs.busy)
+            val missing = Pack.featured.firstOrNull { it !in app.installed }
+            if (missing != null) {
+                tap(missing.title)
+                assertNotNull(find("Restore offline copy"))
+                assertNull(find("This download may use mobile data. DBoard checks every file before installation."))
+            }
+        }
+    }
+
     @Test fun modelPageAndTermsNeverStartADownload() = withSettings("models", "English swipe") {
         assertNull(app.jobs.running)
         tap("Parakeet Ultra")

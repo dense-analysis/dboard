@@ -91,6 +91,15 @@ resumable downloads. The user can select the same file again.
 
 ## Background downloads
 
+The shared model store knows how to process a byte stream. The
+HTTP source, notification service and their manifest declarations
+are in `src/downloads`. The [offline build][local] supplies no
+download provider. Settings then offers local files and ModelJobs
+rejects transfer requests. Every build uses the same private storage,
+catalogue, verification and editor code.
+
+[local]: building.md#apk-without-internet-permission
+
 Settings reserves one ModelJobs transfer after an explicit tap.
 Only the non-exported DownloadService can release that transfer to
 its worker after Android accepts a foreground dataSync notification.

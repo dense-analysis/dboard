@@ -31,14 +31,39 @@ Debug and release include the same in-app downloader. Both builds
 check for exactly INTERNET, RECORD_AUDIO, POST_NOTIFICATIONS,
 FOREGROUND_SERVICE and FOREGROUND_SERVICE_DATA_SYNC. The manifest gate
 requires a private dataSync service and a permission-protected IME.
-Release builds require standard Android certificate trust. There is
-no build flag for model setup. See [privacy](privacy.md) and
-[testing](testing.md) before installing.
+Release builds require standard Android certificate trust. See
+[privacy](privacy.md) and [testing](testing.md) before installing.
+
+### APK without Internet permission
+
+    ./gradlew :assembleOffline
+
+This optional release build requests only RECORD_AUDIO. The manifest
+omits the model download service. Only debug and release include the
+HTTP client, service and permissions from `src/downloads`. Gradle
+checks the merged manifest, final APK permissions and absence of
+the two downloader classes in offline DEX files. Find the unsigned
+APK in `build/outputs/apk/offline/`. Keep your original signing key
+and package ID for an in-place update.
+
+Use models already installed in DBoard or [restore local copies][copy].
+There is no Download or Resume action in this build. A paused transfer
+can be resumed with the normal release. Gradle's own `--offline`
+switch controls dependency resolution on the build host.
+
+On 27 December 2026 the standard debug and release APKs declared
+all five expected permissions. The offline APK declared RECORD_AUDIO
+alone. An initial attempt removed only the manifest declarations.
+Lint identified the remaining foreground service calls. Separating
+the downloader sources resolved those errors. The offline host suite
+passed 206 tests with 14 optional checks skipped.
+
+[copy]: features/model-management.md#keep-an-offline-copy
 
 ## Release inputs
 
 Gradle checks [runtime artifacts](../gradle/runtime.sha256) and every
-[packaged asset](../gradle/assets.sha256) in debug and release. It also
+[packaged asset](../gradle/assets.sha256) in all three builds. It also
 compares the GPL and Apache licence files with the repository copies.
 Check new inputs against the [component register][reg] and update the
 notices first. On Linux regenerate the asset list only after review.

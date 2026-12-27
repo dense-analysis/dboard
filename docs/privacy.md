@@ -6,8 +6,15 @@ use [separate files](features/model-management.md).
 
 ## Network access
 
-DBoard requests [INTERNET][network] for model downloads. Android grants
-it to the whole application, including the keyboard process. The code
+The [offline APK](building.md#apk-without-internet-permission)
+requests only microphone permission and has no download service.
+Install it in place with the same signing key or transfer saved model
+copies using the local picker. The editor receiving your text and
+the document provider keep their own permissions.
+
+The usual APK requests [INTERNET][network] for model downloads.
+Android grants it to the whole application, including the keyboard
+process. The code
 limits requests to model setup. This also applies when updating from a
 version that previously lacked this permission. Recognition works
 without a connection once the chosen models are installed.

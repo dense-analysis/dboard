@@ -49,7 +49,8 @@ class IntegrationTest {
 
     @Test fun packagedPermissions() {
         val pkg = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS)
-        val expected = setOf(
+        val offline = InstrumentationRegistry.getArguments().getString("offline") == "true"
+        val expected = if (offline) setOf(android.Manifest.permission.RECORD_AUDIO) else setOf(
             android.Manifest.permission.FOREGROUND_SERVICE,
             android.Manifest.permission.FOREGROUND_SERVICE_DATA_SYNC,
             android.Manifest.permission.INTERNET,
@@ -57,6 +58,7 @@ class IntegrationTest {
             android.Manifest.permission.RECORD_AUDIO,
         )
         assertEquals(expected, pkg.requestedPermissions.orEmpty().toSet())
+        assertEquals(!offline, app.downloadsAllowed)
         assertEquals(0, app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP)
     }
 

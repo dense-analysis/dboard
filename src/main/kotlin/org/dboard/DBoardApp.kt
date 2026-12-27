@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import org.dboard.clipboard.History
@@ -13,6 +15,7 @@ import org.dboard.models.ModelJobs
 import org.dboard.models.Storage
 import org.dboard.models.ModelStore
 import org.dboard.models.Pack
+import org.dboard.models.modelDownloads
 import org.dboard.settings.Options
 import java.util.concurrent.Executors
 
@@ -29,6 +32,9 @@ class DBoardApp : Application() {
     private val listeners = mutableSetOf<() -> Unit>()
     private val disk by lazy { getSharedPreferences("board", MODE_PRIVATE) }
     val models by lazy { ModelStore(noBackupFilesDir.resolve("models"), Catalog(assets.open("catalog.tsv"))) }
+    val downloadsAllowed by lazy {
+        modelDownloads != null && checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
+    }
     val modelWorker = Executors.newSingleThreadExecutor()
     val jobs = ModelJobs(this)
     var storage = emptyMap<Pack, Storage>()
