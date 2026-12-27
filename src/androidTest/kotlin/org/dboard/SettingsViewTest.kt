@@ -65,6 +65,7 @@ class SettingsViewTest {
             while (ui { activity.window.decorView.find(ready) == null } && SystemClock.elapsedRealtime() < deadline) {
                 SystemClock.sleep(50)
             }
+            runner.waitForIdleSync()
             check(ui { activity.window.decorView })
         } finally {
             ui { activity.finish() }
@@ -190,24 +191,26 @@ class SettingsViewTest {
         }
     }
 
-    @Test fun modelPageAndTermsNeverStartADownload() = withSettings("models", "English swipe") {
-        assertNull(app.jobs.running)
-        tap("Parakeet Ultra")
-        assertNotNull(find("Hugging Face"))
-        assertNotNull(find("CC BY 4.0"))
-        assertNotNull(find("Moondream · Olicorne"))
-        tap("Read model terms")
-        assertNotNull(find("Speech models"))
-        tap("Back")
-        tap("Back")
-        tap("English swipe")
-        tap("Read model terms")
-        assertNotNull(find("Licence"))
-        tap("Back")
-        assertNotNull(find("Read model terms"))
-        tap("Back")
-        assertNotNull(find("Parakeet Ultra"))
-        assertNull(app.jobs.running)
+    @Test fun modelPageAndTermsNeverStartADownload() = withPage("models", "English swipe") { root ->
+        // Give Android a chance to deliver focus and draw each screen.
+        // Eight synchronous page changes in one callback can cause an ANR.
+        fun visit(link: String, vararg labels: String) {
+            ui { root.tap(link) }
+            runner.waitForIdleSync()
+            ui {
+                assertNull(app.jobs.running)
+                for (label in labels) assertNotNull(label, root.find(label))
+            }
+        }
+        ui { assertNull(app.jobs.running) }
+        visit("Parakeet Ultra", "Hugging Face", "CC BY 4.0", "Moondream · Olicorne")
+        visit("Read model terms", "Speech models")
+        visit("Back", "Read model terms")
+        visit("Back", "English swipe")
+        visit("English swipe", "Read model terms")
+        visit("Read model terms", "Licence")
+        visit("Back", "Read model terms")
+        visit("Back", "Parakeet Ultra")
     }
 
     @Test fun aboutLinksDirectlyToTheLicence() = withSettings("about", "GNU General Public License v3") {
