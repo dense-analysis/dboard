@@ -525,4 +525,14 @@ class SwipeReplayTest {
         assertTrue(first >= 24)
         assertTrue(visible >= 28)
     }
+
+    @Test fun languageWeightFollowsTheCurrentGestureNotThePreviousMode() = withSource { source ->
+        val gesture = path("report", 3)
+        for (history in listOf(emptyList(), listOf("the"), emptyList(), listOf("see", "the"))) {
+            val results = source.engine.recognize(source.words, false, gesture, history)
+            assertTrue(results.isNotEmpty())
+            if (history.isEmpty()) assertTrue(results.all { it.lmWeight == 0f })
+            else assertTrue(results.all { it.lmWeight.isFinite() && it.lmWeight > 0f })
+        }
+    }
 }

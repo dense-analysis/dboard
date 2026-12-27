@@ -62,8 +62,8 @@ class SwipePreferencesTest {
     @Test fun aSingleConfirmedPickNeedsSupportingMotionInTheSpecificPhrase() {
         val phrase = "please build the"
         val here = memory.context(phrase)!!
-        val first = SwipeCandidate("passage", 5f, -4f, -1f)
-        val word = SwipeCandidate("package", 4.5f, -2f, -5f)
+        val first = SwipeCandidate("passage", 5f, -4f, -1f, lmWeight = .7f)
+        val word = SwipeCandidate("package", 4.5f, -2f, -5f, lmWeight = .7f)
         val candidates = listOf(first, word)
         memory.record(here, "package", Signal.CHOSEN)
         val restored = WordPreferences.load(memory.snapshot().encode())
@@ -73,19 +73,44 @@ class SwipePreferencesTest {
         assertEquals("passage", restored.rankSwipe(restored.context("build the"), candidates).first())
         assertEquals("passage", restored.rankSwipe(here,
             listOf(first, word.copy(ctcScore = -5f))).first())
-        val stronger = listOf(first, SwipeCandidate("package", 3f, -2f, -5f))
+        val stronger = listOf(first, SwipeCandidate("package", 3f, -2f, -5f, lmWeight = .7f))
         assertEquals("passage", restored.rankSwipe(here, stronger).first())
-        val uncommon = listOf(first, SwipeCandidate("package", -1f, -4.5f, -9f))
+        val uncommon = listOf(first, SwipeCandidate("package", -1f, -4.5f, -9f, lmWeight = .7f))
         assertEquals("passage", restored.rankSwipe(here, uncommon).first())
         restored.record(here, "package", Signal.CHOSEN)
         assertEquals("package", restored.rankSwipe(here, stronger).first())
         assertEquals("package", restored.rankSwipe(here, uncommon).first())
+        for (alpha in listOf(.05f, 0f, -1f, Float.NaN, Float.POSITIVE_INFINITY)) {
+            val inactive = uncommon.map { it.copy(lmWeight = alpha) }
+            assertEquals("passage", restored.rankSwipe(here, inactive).first())
+        }
+        assertEquals("passage", restored.rankSwipe(here,
+            listOf(first, uncommon.last().copy(lmWeight = .1f))).first())
         assertEquals("passage", restored.rankSwipe(here,
             listOf(first, uncommon.last().copy(ctcScore = -6f))).first())
         assertEquals("passage", restored.rankSwipe(here,
             listOf(first, uncommon.last().copy(lmScore = -2f))).first())
         restored.hide("package")
         assertEquals(listOf("passage"), restored.rankSwipe(here, stronger))
+    }
+
+    @Test fun aSinglePredecessorNeedsTwoMeasuredCorrectionsAndOnlyOffsetsTheActivePenalty() {
+        val context = memory.context("my")
+        val best = SwipeCandidate("card", 7f, -1f, -1f, lmWeight = .5f)
+        val choice = SwipeCandidate("cart", .25f, -4f, -3f, lmWeight = .5f)
+        fun rank(alternative: SwipeCandidate = choice) =
+            memory.rankSwipe(context, listOf(best, alternative)).first()
+        memory.record(context, "cart", Signal.CORRECTED, "card", gap = 4.5f)
+        assertEquals("card", rank())
+        memory.record(context, "cart", Signal.CORRECTED, "card", gap = 1f)
+        assertEquals("cart", rank())
+        assertEquals("card", rank(choice.copy(lmScore = -2f)))
+        assertEquals("card", rank(choice.copy(ctcScore = -24f)))
+        assertEquals("card", rank(choice.copy(lmWeight = 0f)))
+        assertEquals("card", rank(choice.copy(score = -.5f, ranking = -.5f, lmScore = -12f)))
+        assertEquals("card", rank(choice.copy(ctcScore = Float.NEGATIVE_INFINITY)))
+        memory.record(context, "cart", Signal.CORRECTED, "card", gap = 1f)
+        assertEquals("card", rank())
     }
 
     @Test fun usageAloneNeverChangesTheAutomaticWinner() {

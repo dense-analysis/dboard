@@ -1,6 +1,6 @@
 # Swipe, tap and learning decisions
 
-26 December 2026. See [measurements](typing-evidence.md) for the
+27 December 2026. See [measurements](typing-evidence.md) for the
 experiments and [learning](../features/personalisation.md) for the
 controls. This records the behaviour we want, the changes in this
 patch and questions for later phone tests.
@@ -141,19 +141,27 @@ says little about a distant fourth option.
 After two or three words, a confirmed pick with a better motion
 score can win within 0.75 units. Two picks raise this to 2.5. If
 the motion scores differ by at most one against the preferred word,
-also consider the general language penalty. Offset at most 70% of
-the raw language gap, capped at 5.5 extra units above 1.25. The pinned
-model multiplies this component by 0.7016. A preference cannot
+also consider the general language penalty. Offset at most the model's
+actual contribution, capped at 5.5 extra units above 1.25. Read the
+weight after recognition, since FUTO changes scoring profiles inside
+the call. The pinned model uses 0.7016 with history and no context
+score at sentence start. A preference cannot
 insert a word absent from this gesture's results.
 
 For repeated explicit corrections of the same winner, use the gap
-seen at selection, rounded up with one unit of slack. A new, closer
-selection can reduce this allowance by one unit at a time. Keep at
+seen at selection, rounded up with one unit of slack. Keep the larger
+of the first two observations. From the third, a closer selection can
+reduce this allowance by one unit at a time. Keep at
 least the first allowance and cap it at 10 or 18 for one or two
 previous words. Without an observed gap, as after retyping a missing
 word, allow four more units per repeat. A different winner can use
 this count only with two matching previous words. Cap correction
 counts at three. Sentence starts always keep their own smaller limit.
+
+With only one preceding word, two corrections of the same winner
+can offset at most 1.25 units of the model's language penalty. Require
+a measured gap and a raw motion deficit within twice the allowance.
+Keep the total at or below 10.
 
 Generic tie breaking cannot increase the gap a correction must clear.
 With two matching words, check why a correction lost. A rare name
@@ -194,7 +202,8 @@ word cancels a promotion without creating the opposite rule.
   protected. Skip fuzzy matching of personal names. The literal and
   the actual fix remain visible. A repeated explicit spelling choice
   can redirect an existing fix to another candidate after the same
-  typo and context. Count this separately from swipe corrections.
+  typo and context. Keep separate rejected identifiers and counts
+  for spelling and swiping so the two can coexist after a restart.
 - Predictions and completions share this history. They can fill a
   blank strip. Otherwise move one plausible word into reach. Require
   repeated use in that context before introducing an absent word into

@@ -45,8 +45,11 @@ internal class Swipe(folder: File) : AutoCloseable {
             val ordered = if (preferred != null && raw != null && raw !in results.take(4)) {
                 results.take(3) + raw + results.drop(3)
             } else results
+            // The native decoder switches scoring profiles inside
+            // recognize(). Read the active coefficient after that switch.
+            val alpha = if (history.isEmpty()) 0f else decoder.scoring.alpha
             val candidates = ordered.distinctBy { it.word }.map {
-                SwipeCandidate(it.word, it.score, it.ctcScore, it.lmScore)
+                SwipeCandidate(it.word, it.score, it.ctcScore, it.lmScore, lmWeight = alpha)
             }
             // Do no extra JNI work on clear strokes. Only reconsider the
             // ordinary four results. Deep hints require personal evidence.

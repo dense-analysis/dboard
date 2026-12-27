@@ -197,10 +197,11 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                     // stroke. A different rejected winner has its own margin.
                     val measured = gap?.takeIf { it.isFinite() && it >= 0f }
                         ?.let { kotlin.math.ceil(it + 1f).toInt().coerceAtMost(MAX_ALLOWANCE) }
-                    // Similar motions vary. Let a high margin decay as
-                    // subsequent selections show progressively closer ties.
+                    // Keep the range of the first pair of observations.
+                    // A third and later closer tie can reduce the allowance.
                     val last = if (same) previous?.allowance ?: 0 else 0
-                    val allowance = if (measured == null) last else maxOf(last - 1, measured)
+                    val decay = if (repeats >= 2) 1 else 0
+                    val allowance = if (measured == null) last else maxOf(last - decay, measured)
                     Correction(winner, minOf(3, repeats + 1), allowance)
                 }
             }
@@ -343,15 +344,15 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         // same phrase. Only an actual correction can carry more weight.
         val motion = candidate.ctcScore - best.ctcScore
         val agrees = motion.isFinite() && motion > 0f
-        val language = best.lmScore - candidate.lmScore
+        val language = best.languagePenalty(candidate)
         val promote = when {
             correction != null -> gap <= correction.budget(context, winner, best, candidate)
             exact.any { it.id == winner && it.score >= preferred.score } -> false
             // Two deliberate picks are specific evidence about what
             // follows this phrase. For a near-identical motion, allow
-            // them to offset at most the pinned model's LM contribution.
+            // them to offset at most the active model's LM contribution.
             picked && selections >= 2 && motion.isFinite() && motion >= -1f -> {
-                val offset = if (language.isFinite()) (.7f * language).coerceIn(0f, 5.5f) else 0f
+                val offset = minOf(5.5f, language)
                 gap <= maxOf(if (agrees) 2.5f else 1.25f, 1.25f + offset)
             }
             repeated && preferred.correction == null && preferred.score >= 4 ->
@@ -363,13 +364,25 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         return (head + words).distinct().take(4)
     }
 
+    private fun SwipeCandidate.languagePenalty(other: SwipeCandidate): Float {
+        if (!lmWeight.isFinite() || lmWeight <= 0f || other.lmWeight != lmWeight) return 0f
+        val difference = lmWeight * (lmScore - other.lmScore)
+        return if (difference.isFinite()) maxOf(0f, difference) else 0f
+    }
+
     private fun Correction.budget(
         context: Context, winner: Long, best: SwipeCandidate, candidate: SwipeCandidate,
     ): Float {
         val base = limit(context, winner)
         val languageGap = best.lmScore - candidate.lmScore
         val motionGap = best.ctcScore - candidate.ctcScore
-        if (context.prior == 0L || !languageGap.isFinite() || !motionGap.isFinite()) return base
+        if (!languageGap.isFinite() || !motionGap.isFinite() || context.last == 0L) return base
+        if (context.prior == 0L) {
+            // A single preceding word is a weak clue. Only discount
+            // the actual language penalty for a repeated, measured pair.
+            if (rejected != winner || count < 2 || allowance == 0 || motionGap > 2 * base) return base
+            return minOf(10f, base + minOf(1.25f, best.languagePenalty(candidate)))
+        }
         // An uncommon name can fit the gesture yet lose heavily on
         // general language statistics. Discount only that disagreement
         // for the same mistake. For a different one, require the raw

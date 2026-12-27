@@ -8,6 +8,7 @@ data class SwipeCandidate(
     val word: String, val score: Float,
     val ctcScore: Float = Float.NaN, val lmScore: Float = Float.NaN,
     val ranking: Float = score,
+    val lmWeight: Float = 0f,
 )
 
 data class Gesture(val x: FloatArray, val y: FloatArray, val time: FloatArray) {
