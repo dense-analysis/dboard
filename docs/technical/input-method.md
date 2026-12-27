@@ -116,9 +116,12 @@ by a raw editor. DBoard never submits a command or a search on stop.
 
 TypingTest covers swiping through a pending typo, undoing the implied
 space, cancelled speech, a hidden address selection and composition
-lost during recording. All 85 cases passed with the 12 VoiceTest
-cases on Linux on 27 December. The browser and terminal checks use
-simulated editor contracts. Test with real applications as well.
+lost during recording. All 97 cases passed with the 15 VoiceTest
+cases on Linux on 27 December. See the [remote editor checks][remote]
+for Android results in Termux, DuckDuckGo, the WebView test browser
+and YouTube's offline search.
+
+[remote]: ../testing.md#remote-speech-input-27-december-2026
 
 [terminal]:
 https://github.com/termux/termux-app/tree/master/terminal-view
@@ -145,8 +148,17 @@ Android for dark icons on light backgrounds and the reverse in Dark.
 The IME never changes the editor app's window. Android 10 and later
 allow disabling the automatic navigation contrast overlay. On Android
 15 and later, a background clipped to the bottom navigation inset
-also covers [edge-to-edge windows][edge] with a transparent bar. The
-settings activity draws its own background behind the insets.
+also covers [edge-to-edge windows][edge] with a transparent bar.
+
+An edge-to-edge IME can put its bottom row under the gesture handle.
+After layout, subtract any gap below the keyboard in the input window
+from the [bottom navigation inset][inset]. Reserve the remainder below
+both the keys and the active panel. This keeps the model name and Stop
+button above the bar, even when Android fits only part of the inset.
+Changing panels keeps the same height. On earlier releases the IME
+parent handles the gap. The settings activity draws its own background
+behind the insets.
 Check manufacturer overrides, rotation and gesture mode on a phone.
 
 [edge]: https://developer.android.com/reference/android/view/Window
+[inset]: https://developer.android.com/reference/android/view/WindowInsets.Type

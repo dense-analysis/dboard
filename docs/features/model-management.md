@@ -169,5 +169,14 @@ reject a component altered during repair. The debug build and
 APK audit passed. Android 11 instrumentation saved and restored both
 FUTO and Parakeet Ultra through a local MediaStore document. It
 intercepted the picker result, checked the request flags and opened
-the verified pack after each restore. These tests do not simulate
-a device wiping private storage or changing the signing identity.
+the verified pack after each restore.
+
+The same Android 11 image denied a hard link during development.
+The final repair test used private app storage, a two-file example
+and a simulated free-space limit of 16 MiB plus nine bytes. DBoard
+fetched just the nine missing bytes. The original component kept
+the same inode after publication. Separate [upgrade tests][upgrade]
+checked every byte of the real packs across APK changes. These tests
+do not simulate wiping private storage or changing the signing key.
+
+[upgrade]: ../testing.md#preserving-choices-and-models-27-december-2026

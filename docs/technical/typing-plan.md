@@ -43,7 +43,11 @@ and learning locally. Our check is to practise a 12-word sentence
 three times, then get it right twice in a row with fresh variations
 of the strokes. Include everyday speech, software terms and names.
 Track first choices and words available in the strip separately.
-We have no head-to-head phone measurements against Gboard.
+The [emulator comparison][paired] used the Gboard versions included
+in two Google APIs images and a small public sample. We have no
+head-to-head measurements against current Gboard on phones.
+
+[paired]: ../testing.md#public-sample-for-android-27-december-2026
 
 ### Erasing a swipe and trying again
 

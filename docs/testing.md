@@ -1,5 +1,113 @@
 # Testing
 
+## Integrated keyboard checks, 27 December 2026
+
+The debug, release and offline APKs built and passed their permission,
+dependency, asset and native alignment checks. Android lint reported
+zero errors with three warnings each for debug and release, four for
+offline and two for the fixture. An initial run encountered a stale
+file handle in the generated CMake directory on a shared mount.
+The rerun with `--no-watch-fs` passed.
+
+The app warnings covered a dependency version and the free-space
+check. Model installation counts usable space without asking Android
+to evict caches. Offline lint also flagged the launcher icon. The
+fixture warnings covered its icon and data extraction rules.
+
+The native language test passed. Without model arguments, debug and
+release each passed 227 JVM tests and skipped 16. Offline passed 223
+and skipped 15. It omits the five downloader tests. Each skipped test
+requires a separate dataset, installed model or explicit download.
+
+After moving the downloader tests, one incremental debug build
+omitted ModelHttpTest. A clean build included all five of its tests.
+If that happens after switching revisions, rebuild the test classes.
+
+    ./gradlew -Pkotlin.incremental=false \
+        :compileDebugUnitTestKotlin --rerun :testDebugUnitTest
+    ./gradlew :check :fixture:check
+
+The second command passed and the debug and release totals matched.
+
+A clean debug run with local models and the public test files passed
+242 of 243 JVM tests. Only the live download test was skipped. This
+included both Parakeet graph checks, the recorded speech tests and
+all 11 swipe replay tests. The public test replay reproduced 44,935
+correct first choices on 48,517 strokes and 192 of 207 practised
+sentences correct twice. See the [paired results][pairs].
+
+For a short speech check, run SpeechBenchmark with `-Pengine=ULTRA`
+and `-Plimit=10` on the [recorded samples](benchmarks.md). Across
+three groups of ten clips, the decoder made 22 word errors in 648
+reference words. The same clips with added noise gave 25 errors.
+The longer joined recording had 17 errors in 427 words. These are
+Linux host checks on fixed inputs. They do not estimate phone latency.
+
+[pairs]: technical/typing-evidence.md
+
+On Android 11 in aeroplane mode, all 15 keyboard view tests passed.
+The settings suite passed its seven ordinary checks. Model copies,
+the offline APK and learning across updates were separate opt-in runs.
+The model terms test initially made eight page changes in one callback
+and Android timed out twice. Waiting for each layout and checking for
+unwanted downloads at each step resolved the timeout.
+
+An app in another process exercised private, numeric and password
+fields, search swipes, a recorded stroke, correction undo and the next
+word. All four checks passed. A one-minute session with the real model
+completed 13 swipes, including a forced reopen and memory trim. It
+also replaced a letter every fifth word. This exercised recovery under
+software CPU emulation. The timings do not describe a phone.
+
+Run KeyboardViewTest on a profile with buttons and one with gesture
+navigation. Check the bottom row of keys and then open voice input.
+The keys and the model name should stay above the navigation controls.
+On the Android 15 Google APIs image the handle originally obscured
+the label. Reserving only the uncovered inset moved both views up by
+24 dp on the 720 × 1440 display. On Android 11 the keys still ended
+at the top of the three-button bar. The automated layout test also
+covers a parent that has already fitted part of the inset.
+
+## Preserving choices and models, 27 December 2026
+
+Use a disposable profile with an empty DBoard dictionary and no
+previous learning. Install the debug app and its matching test APK.
+Run the first phase, then install the replacement APK over the app
+with the same signing key. Run the second phase in a new process.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    t=org.dboard.SettingsViewTest#learningAcrossRestarts
+    adb shell am instrument -w -e class "$t" -e learning seed \
+        org.dboard.test/$runner
+    adb install -r replacement.apk
+    adb shell am instrument -w -e class "$t" -e learning verify \
+        org.dboard.test/$runner
+
+Both phases passed on Android 11 in aeroplane mode, replacing a
+debug build with the offline APK signed for this test. The second
+build requested only microphone permission. The first phase chose
+“home” twice after “walk back to” and “work” twice after “drive
+back to”, closing the editor immediately. The next process used the
+same competing swipe results in each field. The confirmed word won
+in its own phrase. Private fields chose “town” in both cases. This
+isolates personal ranking from changes to the gesture decoder.
+
+Separate in-place replacements of the standard and offline APKs
+preserved all 12 files of English swipe and Parakeet Ultra. Compare
+the SHA-256 of every file before and after the update. The offline
+build has no download service. The test used copies signed with
+the same debug key. Uninstallation and changes of signing key fall
+outside these checks. See [model recovery][repair].
+
+On the Google APIs Android 11 image, install the starting branch and
+select US English. Replace it with the final offline APK in place.
+Three public calibration swipes returned all three words. Replace
+that APK with the final standard debug build and check the original
+files again. The language setting and all eight hashes of the FUTO
+pack matched. The test used the same local signing key throughout.
+
+[repair]: features/model-management.md#recovery
+
 ## Compare Android keyboards on the same gestures
 
 Use a disposable profile without personal data. Install both keyboards
@@ -43,19 +151,33 @@ on one 720 × 1440 emulator we used the following extra arguments.
 
     -e compareKeys 39,986,680,986,572,1188
 
-Measure again for each keyboard and device. The test still checks
-the selected package, visible keyboard bounds, key spacing and
-editor focus before injecting. Watch a short trial to confirm that
-the layout stays in place and glide typing is active.
+Measure again for each keyboard and device. The test checks the
+selected package, visible keyboard bounds, key spacing and editor
+focus before injecting. It waits for two matching layouts before
+the first gesture and retries misaligned readings before starting
+each clock. Watch a short trial to confirm that the layout stays
+in place and glide typing is active.
 
 Only the preceding reference words enter the editor before each
 stroke. The fixture scales positions from key centres and replays
 the original timing. It checks the full field after a half-second
 without changes. Case and trailing spaces do not count. The report
 gives a paired sequence of hits (`1`), wrong results (`0`) and
-timeouts (`-`). Treat a timeout as a miss. Compare corresponding
-positions, counting gains and losses separately. No editor text is
-printed. A successful test means the replay ran, independent of score.
+timeouts (`-`). Treat a timeout as a miss. The `single` count flags
+results that added just one character to the prompt. If all a
+keyboard does is type individual keys, check its language pack and
+glide settings before comparing it with another keyboard. Compare
+corresponding positions, counting gains and losses separately. No
+editor text is printed. A successful test means the replay ran,
+independent of score.
+
+The `lastWord` count compares only the final space-delimited word.
+If that count exceeds `first`, check whether the keyboard inserted
+extra spaces or modified the earlier text. For each stroke, measure
+the largest delay between the requested event time and the start of
+the injection call. The report gives the median (`delayMs`) and 95th
+percentile (`p95Ms`) of those delays in milliseconds. This measures
+the test driver. It cannot detect every event the keyboard missed.
 
 These measurements include event delivery and the editor. They omit
 corrections, following a mistake and personalised practice. Check for
@@ -65,6 +187,132 @@ drawing conclusions about everyday use.
 
 [export]:
   technical/typing-evidence.md#compare-the-two-rankings-on-the-same-stroke
+
+### Public sample for Android, 27 December 2026
+
+Export Run 5 English with `--words` as above. Keep 256 evenly spaced
+rows in file order, chosen before comparing the keyboards. For a file
+of 28,268 lines, take the midpoint of each of 256 equal intervals.
+The following command uses one-based line numbers.
+
+    awk 'NR == 1 + int((2*i+1)*28268/512) { print; i++ }' \
+        .ignored/words.tsv > .ignored/android.tsv
+
+The SHA-256 of the resulting TSV was
+`4789e53a1d620c8583412dafa53554103944669c95f930ce8e2814f5de5ab587`.
+Use that file as public-swipes.tsv on the test device. The fixture
+skips single letters, paths outside the keyboard and short movements
+before it applies the count limit.
+
+The Android 11 Google APIs emulator ran in aeroplane mode at 720 ×
+1440. Both keyboards used full-width US English QWERTY. The 32
+eligible gestures came from rows 1–12, 14–16, 18–24, 26–33 and
+35–36 in the 256-row sample. The test used the measured centres
+above for Gboard 9.4.11.312687073 and accessibility for DBoard.
+Earlier calibration attempts encountered missing key labels and
+an input timeout. The first 16-stroke Gboard pilot overlapped
+language model startup and scored four with two timeouts. Both
+keyboards produced whole words before the 32-stroke runs.
+
+Repeat in reverse order after warming up with three other public
+strokes each. The two runs use the same 32 gestures.
+
+| Run | Keyboard | First | Timeouts | One character |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Gboard | 8 | 2 | 0 |
+| 1 | DBoard | 23 | 1 | 0 |
+| 2 | DBoard | 23 | 1 | 0 |
+| 2 | Gboard | 13 | 0 | 1 |
+
+In the first run both got eight right, DBoard alone got 15 and
+both missed nine. In the repeat both got 13 right, DBoard alone
+got ten and both missed nine. DBoard matched its first run at all
+32 positions including the timeout. Gboard lost two hits and gained
+seven. Neither keyboard had extra matches under the last-word rule
+in the repeat.
+
+On the repeat the median and 95th percentile delays in the driver
+were 21 and 103 ms for DBoard and 70.5 and 221 ms for Gboard. The
+difference could affect the gestures each keyboard saw. The first
+run predates delay measurement. Both the version of Gboard and
+the software emulator limit this comparison.
+
+Reinstalling DBoard from the starting branch on that same device
+also returned 23 correct first choices with one timeout. Both DBoard
+versions got 22 gestures right in common. Each got one right that
+the other missed. The older build's median delay was 27.5 ms and
+the 95th percentile was 116 ms.
+
+For comparison, using the same 32 paths and the US dictionary
+directly through JNI, the starting branch got 24 first choices
+right and the new code got 23. Both offered 25 in the first four.
+The full test and Run 5 English results in [the evidence][pairs]
+show why such a small selection cannot settle the accuracy question.
+
+### Repeating the comparison on Android 15
+
+The 720 × 1440 Google APIs image included Gboard 14.2.09.629370537.
+Use aeroplane mode and US English again. Measure the keyboard in the
+actual test editor. Gboard's keys moved up 22 physical pixels when
+the editor requested private input. After that change the same six
+coordinates as on Android 11 applied. The three calibration gestures
+used before the comparison do not count in the results below.
+
+Split the same 32 eligible gestures into two groups. Use the full
+256-row file and a count of 16 for A. For B skip the first 18 rows
+of the file and use the next 16 eligible gestures. Run DBoard first
+for A and Gboard first for B. Each row below gives the number right
+and the median and 95th percentile of the driver delay.
+
+| Group | Keyboard | First | Timeouts | Median ms | p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A | DBoard | 11 | 0 | 38.5 | 228 |
+| A | Gboard | 10 | 0 | 28.5 | 64 |
+| B | Gboard | 12 | 0 | 17 | 134 |
+| B | DBoard | 12 | 1 | 15 | 250 |
+
+DBoard got 23 of 32 right and Gboard got 22. Both got the same
+22 right and both missed nine. DBoard matched its Android 11 results
+at all 32 positions including the timeout. Gboard returned one
+single character in B. Neither keyboard gained any matches under
+the last-word rule. The Android 11 and 15 trials share the same paths.
+Pooling them would count the same examples twice. One extra hit with
+these driver delays cannot establish a lead on phones.
+
+The first attempt to run DBoard on B stopped at the geometry check
+before any touch. The test read Q and P at different heights after
+switching keyboards. Restarting the test with the same file allowed
+all 16 gestures to run. We then changed the fixture to wait for two
+matching measurements and retry misaligned readings.
+
+Two builds from separate checkouts produced byte-identical DEX
+files for the revised test APK. On an Android 11 profile DBoard
+returned all three calibration words. That profile had a median
+driver delay of 712 ms. Calibration checks the fixture only.
+
+For a separate check of that change, export the public test split
+as words. Use one path from the middle of each eighth of its
+49,970 rows. Take the next eligible gesture when necessary. These
+are the one-based row numbers, in order.
+
+    3124 9370 15616 21862 28109 34355 40601 46847
+
+The SHA-256 for the eight rows including the last newline was
+`c16cbabe35458b4a39f9064b825fa57c842c6b2cfab66714cb73b1796bf00447`.
+
+The direct US English replay at those positions gave seven correct
+first choices on the starting branch and eight after the change.
+Both ranked all eight words in the first four. This small check
+uses a different split from A and B.
+
+On Android 15 with the revised fixture, run DBoard first and
+Gboard second. Both completed the test. Use the same dictionary
+and key measurements as for the Run 5 comparison.
+
+| Keyboard | First of 8 | Timeouts | Median ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| DBoard | 8 | 0 | 13.5 | 111 |
+| Gboard | 8 | 0 | 46.0 | 254 |
 
 ## Remote speech input, 27 December 2026
 
@@ -96,6 +344,17 @@ The fixture also has an editor that acknowledges composing text
 without inserting it. The check waits for the status to switch to
 insertion on Stop, then looks for a single finished transcript.
 
+To continue in the same editor, install English swipe and turn on
+swipe typing and next-word suggestions. Add `-e mixedEntry true` to
+the command before the test package. Use a clean test profile.
+The test types the rest of “starts.” after the first tap, replays a
+recorded swipe for “The” through the installed model, selects a
+visible alternative and accepts a following prediction. It checks
+the full field after every step, including the final full stop.
+On Android 11 the extended run passed. It replaced “The” with
+“Three” and offered “years” as a prediction. The test reads the
+actual buttons so the two choices can change across dictionaries.
+
 To exercise a real decoder across the same connection, install the
 matching Parakeet pack. Use the recorded test clip in place of the
 recorder. The test holds capture open until a real draft appears
@@ -107,6 +366,13 @@ in the other app, presses Stop, then checks the final transcript.
 The timeout allows for software CPU emulation. Use PARAKEET for v3.
 Both tests require the same isolated profile and microphone permission.
 They are skipped by default.
+
+The Ultra run passed on Android 11 in aeroplane mode. The separate
+editor showed “Alexander” while the recording was still open. After
+Stop, the test observed the final decoded text once and checked it
+against the recording. It took 53 minutes in software CPU emulation.
+The clip replaced microphone input. Recognition and the remote input
+connection were real. This measures correctness only.
 
 ### Check the Android recorder separately
 
@@ -122,8 +388,28 @@ permission setup. Only the following explicit opt-in opens AudioRecord.
 The test presses Dictate, reads at least three frames through Android,
 presses Stop and waits for recorder release. It repeats the sequence
 to check reuse. It overwrites samples before speech detection. No
-transcript should appear. This checks opening, reading and releasing
-the emulated recorder. Test audio quality on physical hardware.
+transcript should appear. Both cycles passed on Android 11. This
+checks opening, reading and releasing the emulated recorder. Test
+audio quality on physical hardware.
+
+### Preparing the Android 15 emulator
+
+The Google APIs image repeatedly timed out during boot under software
+emulation. Slowing the virtual clock let System UI finish starting.
+After an abrupt emulator shutdown, two files copied directly with ADB
+showed zero bytes. The first test stopped at microphone setup because
+the voice pack was incomplete. This setup bypassed DBoard's verified
+installer. DBoard syncs every complete file during downloads and
+imports. For the retry we copied English swipe and Whisper tiny.en to
+a separate directory, ran `sync` and checked all nine SHA-256 values
+against the catalogue before switching directories.
+
+With Whisper tiny.en selected the controlled decoder test timed out
+waiting for interim words. The 2.11 s clip ended before the 2.7 s
+preview interval. Repeat the spoken part in the controlled test.
+The real Parakeet checks still use the original recording. On Android
+15 the revised controlled test passed all six editor modes. The
+navigation inset check also passed.
 
 ### Other receiving apps
 
@@ -132,12 +418,67 @@ instrumentation check exercised [Termux 0.118.3][tm] and the Android
 11 image's Chromium WebView Browser Tester 83.0.4103.120. Termux
 requested TYPE_NULL. Its prompt stayed empty during recording, then
 received `short film` once without Enter. In the browser the query
-replaced the address once, without navigating. Both checks used
-aeroplane mode. The browser was the WebView test shell. YouTube
-and Chrome were unavailable. The search fixture exercises the input
-flags and selection behaviour independently of a particular app.
+replaced the address once, without navigating.
+
+We repeated the Termux check with the installed Parakeet Ultra
+decoder. Capture used the public recording. After Stop the prompt
+showed “Alexander did not sit down,” once with the cursor just after
+the comma. The command was never submitted.
+
+On the Google APIs images, YouTube 15.18.39 on Android 11 and
+19.17.42 on Android 15 opened **Search downloads** from the
+magnifying glass. Both requested
+`TYPE_TEXT_VARIATION_FILTER` and the Search action. DBoard showed
+the microphone. With the controlled decoder the text stayed unchanged
+until Stop, then `short film` appeared exactly once in the same field.
+No search was submitted. All checks ran in aeroplane mode. The
+fixture covers selected queries and microphone suppression hints
+independently of any one app.
+
+In [DuckDuckGo 5.308.0][ddg] on Android 11, the introductory search
+field requested plain text and Search. It received “Short film”.
+The actual browser address bar requested URI input, Go and no
+personalised learning. We opened a local loopback address, selected it
+and dictated into the address bar. The controlled transcript replaced
+the selection with “short film” once. It left the browser in edit
+mode.
+
+With Parakeet Ultra and the same recording used in Termux, the
+address stayed selected during recognition. After Stop the browser
+reported exactly “Alexander did not sit down,” across the text
+before the cursor, selection and text after the cursor combined.
+The browser stayed in edit mode. The image's Chrome build stopped
+at its terms screen. Chrome and online searches remain unverified.
 
 [tm]: https://github.com/termux/termux-app/releases/tag/v0.118.3
+[ddg]: https://github.com/duckduckgo/Android/releases/tag/5.308.0
+
+### Repeat on a phone
+
+Use a disposable profile, ordinary test phrases and an empty shell
+prompt. Install both packs, grant microphone access and use aeroplane
+mode. Start with a cold keyboard. Repeat after opening another app.
+
+1. Type `Teh` in a new note with autocorrection enabled. Dictate a few
+   words without pausing. Check for a draft before Stop. Cancel a short
+   draft and check that the original three letters are still there.
+   Repeat and finish. Check the correction, spaces and final words.
+2. Swipe another word, choose an alternative and tap a prediction.
+   Add a full stop. Move the cursor during a new recording. Check that
+   the last draft cannot arrive at the new cursor or in the next app.
+3. In Termux dictate “short film” and stop. Check the prompt for one
+   insertion and no Enter. Erase the text without running it.
+4. Replace a selected address and a YouTube query. Check for a single
+   replacement on Stop. Leave each field without submitting. Record
+   which search view the app offered while offline.
+5. Check a numeric keypad, then return to the note. The microphone
+   should disappear and reappear. Try two recordings in succession.
+   Check cancellation, recorder release and ordinary taps after each.
+
+Record the app and OS versions, selected pack, input type, time to
+the first draft and time from Stop to the final words. Distinguish
+an unavailable recorder from speech errors and rejected editor writes.
+Keep audio, typed contents and private screenshots out of reports.
 
 ## Swipe and tap learning, 26 December 2026
 
@@ -581,7 +922,9 @@ and [dark](images/keyboard-dark.png). Samples from the navigation
 background and suggestion strip matched in both modes (#F0F2F5 and
 #282E32). Android animated the icon colour separately. Check the
 settled frame after switching modes.
-Gesture navigation, Android 15 and OEM variants remain unverified.
+This colour comparison did not cover gesture navigation, Android 15
+or manufacturer variants. See the
+[later layout check](#integrated-keyboard-checks-27-december-2026).
 
 ## Licence review on 22 December 2026
 

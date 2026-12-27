@@ -76,6 +76,13 @@ words. No target goes into the history for its own stroke. This replay
 can use the correct previous words even when the decoder missed them.
 Use the sentence replay to see how mistakes affect later words.
 
+Add `-PcompareSwipeHistory=true` to run the current decoder a second
+time on each stroke that has preceding words. Remove just those
+words in the second pass. Compare both the first choice and the
+first four results. A gain means a correct answer with history
+that the same build missed without it. A loss is the reverse.
+The replay reports totals without printing the words or paths.
+
 ### Does learning transfer to another recorded stroke?
 
 Use the same exported words, replacing `-PswipeStrokes` with
@@ -88,16 +95,19 @@ Do not use its target to select a hint.
 
 | Split | Next target | Pairs | Empty correct | Gained | Lost |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Dev | Same | 737 | 730 | 3 | 0 |
-| Dev | Different | 6,979 | 6,426 | 0 | 1 |
-| Test | Same | 587 | 585 | 2 | 0 |
-| Test | Different | 6,064 | 5,615 | 0 | 0 |
+| Dev | Same | 737 | 729 | 5 | 0 |
+| Dev | Different | 6,979 | 6,429 | 0 | 1 |
+| Test | Same | 587 | 584 | 2 | 0 |
+| Test | Different | 6,064 | 5,620 | 0 | 0 |
+| Run 5 English | Same | 478 | 455 | 5 | 0 |
+| Run 5 English | Different | 2,940 | 2,621 | 0 | 1 |
 
-The displaced correct answer stayed visible. The test counts pairs
-of different recordings, including strokes from different people.
-It simulates two confirmations from one earlier example. Most repeats
-already worked without learning. These results give little information
-about unusual words or the gains a particular person will see.
+Of 1,802 pairs with the same target, the empty profile already got
+1,768 right. Two simulated confirmations fixed 12 of the 34 misses.
+When the target changed, learning displaced two correct answers in
+15,983 pairs. Both stayed visible. This test includes strokes from
+different people. It gives little information about unusual words
+or the gains a particular person will see.
 
 ## Revising the ranking and learning from picks, 27 December
 
@@ -109,18 +119,168 @@ can differ slightly from the older native-only results.
 
 | File | Swipes | Raw first | Fixed | Displaced | New first | In four |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Dev | 52,648 | 48,641 | 191 | 83 | 48,749 | 50,535 |
-| Test | 48,517 | 44,818 | 180 | 80 | 44,918 | 46,648 |
+| Dev | 52,648 | 48,641 | 257 | 110 | 48,788 | 50,588 |
+| Test | 48,517 | 44,818 | 231 | 114 | 44,935 | 46,706 |
+| Run 2 | 24,757 | 22,042 | 149 | 83 | 22,108 | 23,359 |
+| Run 3 | 36,387 | 28,469 | 277 | 107 | 28,639 | 30,750 |
+| Run 4 | 47,216 | 36,157 | 789 | 147 | 36,799 | 43,092 |
+| Run 5 EN | 26,518 | 23,448 | 137 | 60 | 23,525 | 24,594 |
 
-With only endpoint and phrase adjustments the gains were 79 and 75
-on balance. Checking distance travelled with history, strengthening
-the frequency prior without history and requiring more evidence when
-both model components agree raised them to 108 and 100. Simply adding
-raw motion or language scores to the final score could hurt. Both
-splits have informed development. Neither is a blind evaluation.
+Across the six files, the new ranking fixed 1,840 mistakes and
+displaced 621 correct answers. It improved first choices from
+203,575 to 204,794 of 236,043 strokes (86.24% to 86.76%). More
+than half the net gain came from Run 4. These totals give every
+stroke equal weight. They include the development data.
+
+With only endpoint and phrase adjustments the net gains on dev and
+test were 79 and 75. Checking distance travelled with history,
+strengthening the frequency prior without history and requiring more
+evidence when both model components agree raised them to 108 and 100.
+Looking up to eight places deep raised them to 110 and 101.
+Comparing turns and relative positions raised them to 147 and 117.
+Simply adding raw motion or language scores to the final score
+could hurt.
+
+To isolate the cost of the path comparison, time just Swipe.refine
+on the host JVM. Rotate through 48 paths of 64 points with eight
+candidate spellings. After 20,000 calls, measure the next 30,000.
+Alternate versions on the same CPU for five runs each. The median
+of the run medians was 2.48 µs before and 5.22 µs after. This omits
+the neural model, dictionary and editor. Measure end-to-end latency
+and battery use on a phone before drawing conclusions about either.
+
+As a second check, replay test and Run 5 against the Android adapter
+from commit `68a336b`. Compare individual stroke positions, including
+the actual four returned by each build. First-choice gains and losses
+matched the table. On test, visible targets rose from 46,648 to 46,706,
+gaining 80 and losing 22. On Run 5 English they rose from 24,558 to
+24,594, gaining 51 and losing 15. Reconstructing the former four
+from the wider list and the motion winner gave the same net change,
+with one extra gain and loss on test. Prefer the direct comparison.
+
+Group that direct comparison by the session ordinals from
+[`--profiles`](#swipe-height). Compare the number of correct words
+in each session before and after the change, without practice.
+The file order and gesture eligibility matched in both builds.
+
+| File | Measure | Better | Tied | Worse |
+| --- | --- | ---: | ---: | ---: |
+| Test | First | 133 | 488 | 59 |
+| Test | In four | 61 | 606 | 13 |
+| Run 5 EN | First | 84 | 319 | 39 |
+| Run 5 EN | In four | 36 | 396 | 10 |
+
+Most sessions tied. An equal total can include both gains and losses.
+A session may contain several sentences, and one person may contribute
+more than one session. The counts do not measure individual users.
+
+The biggest net gain in one session was four first choices on test
+and twelve on Run 5 English. Removing that session still left a net
+gain of 113 and 65 respectively. The largest net losses were two
+and three first choices.
+
+To check sensitivity to the mix of sessions, draw as many sessions
+as the file contains, uniformly with replacement. Keep all strokes
+and both rankings together within a session. Divide the total net
+gain by the total number of eligible gestures in that draw. Repeat
+20,000 times. The middle 95% of the changes in first-choice accuracy
+ran from +0.16 to +0.32 percentage points on test and +0.17 to +0.40
+on Run 5 English. This measures variation within these recordings.
+It cannot account for development on the data, repeated participants
+or the difference between the replay and a phone.
+
+### A separate English sample
+
+Dev, test and Runs 2 to 4 informed development. We first scored
+Run 5 after choosing the eight-result ranking. We then tested the
+path comparison on the other five splits before returning to Run 5.
+From the same [public revision][data] take
+`swipe-5/swipe5.jsonl`. Keep rows with language `en`, layout
+`qwerty` and dual_finger equal to zero, in file order. That leaves
+28,268 of 59,247 rows. The replay accepts 26,518 as gestures.
+On this sample the net gain rose from 64 to 77 first choices with
+the path comparison. First choices went from 88.42% to 88.71%.
+We cannot exclude overlap with FUTO's own training material.
+
+### Switching the dictionary
+
+The table uses British English. Repeat the direct branch comparison
+with US English and the same strokes, spelling and model weights.
+
+| File | First before | Fixed | Displaced | First after | In four after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Test | 44,830 | 231 | 111 | 44,950 | 46,716 |
+| Run 5 EN | 23,459 | 139 | 67 | 23,531 | 24,587 |
+
+In the first four, test gained 83 and lost 22 from 46,655. Run 5
+gained 48 and lost 15 from 24,554. These are alternate dictionary
+settings for the same 48,517 and 26,518 gestures. Counting both
+locales in the overall total would count those recordings twice.
+The [Android replay][android] uses the US dictionary on a much
+smaller subset and includes the editor and touch event delivery.
+
+[android]: ../testing.md#public-sample-for-android-27-december-2026
+
+### How much does the preceding text help?
+
+Separate two questions. First, compare the old and new rankings,
+giving both the same history. In British English, the net first-choice
+gain on test was 47 on the 12,325 swipes without context and 70 on the
+36,192 with context. Run 5 English gained 14 on the 3,901 swipes
+without context and 63 on the other 22,617.
+
+Second, compare the current decoder with and without history. Removing
+the context changes both the model's active scoring profile and the
+phrase counts used to rank close calls. Neither pass has personal data.
+The comparison measures their combined effect. It cannot say how
+much of a gain came from the neural model alone.
+
+Use the [paired comparison](#compare-the-two-rankings-on-the-same-stroke)
+with British English. Include the unchanged sentence starts in the
+totals. For an independent check, blank the second column of each
+TSV, rerun the adapter and compare the positions in file order.
+
+| Set | Measure | Without | Gains | Losses | With |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Test | First | 44,402 | 802 | 269 | 44,935 |
+| Test | In four | 46,604 | 132 | 30 | 46,706 |
+| Run 5 EN | First | 23,093 | 565 | 133 | 23,525 |
+| Run 5 EN | In four | 24,474 | 140 | 20 | 24,594 |
+
+The net gains of 533 and 432 first choices include the context
+support already present in the starting branch. Each stroke gets
+the correct preceding words. An earlier mistake in real use could
+lead to different predictions.
+
+### Completing recorded sentences twice
+
+Use the [12-word replay](#recorded-sentences) with one profile per
+session and the same offsets and timing changes for both builds.
+The old columns use the starting point of this work, `68a336b`.
+Each count requires two successful attempts at the whole sentence.
+
+| File | Eligible | Old empty | Empty | Old practised | Practised |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dev | 235 | 117 | 119 | 221 | 223 |
+| Test | 207 | 93 | 98 | 190 | 192 |
+| Run 2 | 32 | 13 | 14 | 28 | 29 |
+| Run 3 | 44 | 7 | 8 | 31 | 36 |
+| Run 4 | 191 | 22 | 27 | 132 | 152 |
+| Run 5 EN | 159 | 49 | 55 | 125 | 131 |
+
+The last two rounds on Run 5 inserted 1,853 and 1,857 intended words
+out of 1,908. These tests use variations of the same strokes. The
+transfer trial above uses different recordings and shows much smaller
+gains. Reloading the saved profile clears the height adjustment.
+Height can still affect the alternatives seen during practice.
+There is a trade-off between the two new rankings. With the path
+comparison, two fewer practised test sentences passed than without
+it, while seven more passed in Run 4.
+
+### Mixing taps, suggestions and gestures
 
 With the three-word cache, choosing suggestions during tap practice
-made 22, 31 and 125 of the synthetic targets available as next words.
+made 23, 30 and 125 of the synthetic targets available as next words.
 The two later swipe rounds inserted 144 and 143 intended words.
 Eleven sentences passed twice, up from ten on the branch baseline.
 With swipe practice all twelve passed twice. A separate control
@@ -152,6 +312,32 @@ Both trials use the [production adjustment][height]
 and report sessions that improved or regressed. This tests the effect
 of past selections under simulated feedback. It cannot predict what
 an individual will choose or how long their dictionary stays open.
+
+The numbers in brackets count sessions. Better and worse compare
+the first-choice count for a whole session. The last column gives
+the net change in targets available among the four choices.
+
+| Split | Rate | Picks | Fixed | Lost | Better | Worse | In four |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dev (678) | 100% | 1,783 | 51 | 29 | 11 | 7 | +5 |
+| Dev | 50% | 868 | 33 | 16 | 9 | 3 | +2 |
+| Test (680) | 100% | 1,765 | 39 | 34 | 13 | 11 | −1 |
+| Test | 50% | 878 | 25 | 22 | 7 | 6 | 0 |
+| Run 2 (261) | 100% | 1,243 | 49 | 36 | 11 | 6 | +5 |
+| Run 2 | 50% | 615 | 32 | 27 | 6 | 4 | −2 |
+| Run 3 (441) | 100% | 2,099 | 73 | 49 | 17 | 14 | +12 |
+| Run 3 | 50% | 1,030 | 47 | 24 | 8 | 7 | +6 |
+| Run 4 (959) | 100% | 6,255 | 191 | 139 | 56 | 29 | +14 |
+| Run 4 | 50% | 3,033 | 121 | 68 | 36 | 20 | +12 |
+| Run 5 EN (442) | 100% | 1,069 | 16 | 8 | 4 | 3 | +8 |
+| Run 5 EN | 50% | 542 | 9 | 3 | 3 | 0 | +3 |
+
+At full feedback the estimate affected 47,176 of 236,043 strokes.
+It fixed 419 first choices and displaced 295. Of 3,461 sessions,
+112 improved and 70 regressed. Most tied. At half feedback the
+net gain was 107 words, with 69 sessions better and 40 worse.
+This is a small average gain and some people can lose accuracy.
+Disabling learning resets the adjustment.
 
 [height]: typing-plan.md#adjusting-swipe-height
 

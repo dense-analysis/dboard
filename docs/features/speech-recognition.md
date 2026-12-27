@@ -81,15 +81,19 @@ hardware testing. See [testing](../testing.md).
 
 ## Live input checks
 
-On the host, 92 TypingTest and 15 VoiceTest cases passed. A gated
+On the host, 97 TypingTest and 15 VoiceTest cases passed. A gated
 audio stream required both Parakeet v3 and Ultra to deliver a provisional
 result before capture finished. The final windows rejoined exactly once.
 Whisper small.en also decoded the recorded sample. Both ONNX graph
-checks, debug builds, APK audit and lint passed with four lint warnings.
-The editor tests simulate app edits, lost access, long recordings and
-a terminal. See the [remote editor checks][test] for results in
-Termux and a WebView browser. YouTube and a physical microphone
-remain untested.
+checks, debug builds, APK audit and lint passed. Android 11 showed
+an Ultra draft in a separate app before Stop and inserted the final
+transcript once. A separate test opened the emulated microphone twice.
+The editor tests simulate app edits, lost access and long recordings.
+With the real Ultra decoder, Termux and DuckDuckGo's address bar each
+received one final transcript. YouTube's offline search received a
+test transcript with a controlled decoder. See the [editor checks][test].
+The receiving app, version and field type can affect the result.
+Physical microphones and online searches remain untested.
 
 An injected startup failure tried one damaged model and one that
 failed the memory check before Parakeet v3 processed both queued

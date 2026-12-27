@@ -56,7 +56,7 @@ all five expected permissions. The offline APK declared RECORD_AUDIO
 alone. An initial attempt removed only the manifest declarations.
 Lint identified the remaining foreground service calls. Separating
 the downloader sources resolved those errors. The offline host suite
-passed 206 tests with 14 optional checks skipped.
+passed 223 tests with 15 optional checks skipped.
 
 [copy]: features/model-management.md#keep-an-offline-copy
 
