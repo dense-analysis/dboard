@@ -95,6 +95,23 @@ The timeout allows for software CPU emulation. Use PARAKEET for v3.
 Both tests require the same isolated profile and microphone permission.
 They are skipped by default.
 
+### Check the Android recorder separately
+
+Use a disposable Android Studio emulator started with `-no-audio`
+and host microphone input disabled. Use the same fixture, model and
+permission setup. Only the following explicit opt-in opens AudioRecord.
+
+    t=org.dboard.LiveSpeechTest
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class "$t" -e liveRecorder true \
+        org.dboard.test/$runner
+
+The test presses Dictate, reads at least three frames through Android,
+presses Stop and waits for recorder release. It repeats the sequence
+to check reuse. It overwrites samples before speech detection. No
+transcript should appear. This checks opening, reading and releasing
+the emulated recorder. Test audio quality on physical hardware.
+
 ### Other receiving apps
 
 With the same recorded input and controlled decoder, a temporary

@@ -45,15 +45,17 @@ internal fun dictation(app: DBoardApp): Dictation {
                 throw error
             }
         },
-        stream = {
-            check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            openCapture { voice, rate ->
-                val source = if (voice) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC
-                Microphone(source, rate)
-            }
-        },
+        stream = { openMicrophone(app) },
         dispatch = { ui.post(it) },
     )
+}
+
+internal fun openMicrophone(app: DBoardApp): AudioStream {
+    check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    return openCapture { voice, rate ->
+        val source = if (voice) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.MIC
+        Microphone(source, rate)
+    }
 }
 
 @SuppressLint("MissingPermission")

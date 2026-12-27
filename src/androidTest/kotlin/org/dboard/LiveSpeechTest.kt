@@ -29,7 +29,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit.SECONDS
 
 /** Opt in only on a dedicated profile. The regular IME talks to a separate
- * app. Replace the recorder and decoder in the test process only. */
+ * app. Any replacements are confined to the instrumented process. */
 class LiveSpeechTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext
@@ -187,6 +187,50 @@ class LiveSpeechTest {
                         waitFor("typing after speech") { service.contents() == "The short film s" }
                     }
                 }
+            }
+        }
+    }
+
+    /** Use a dedicated emulator with host audio disabled. Open the
+     * production AudioRecord path twice, clearing each frame on read. */
+    @Test fun emulatorRecorderCanReopenAfterStop() {
+        assumeTrue(Build.VERSION.SDK_INT >= 29 && Build.HARDWARE == "ranchu")
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveRecorder") == "true")
+        assertEquals(PackageManager.PERMISSION_GRANTED, app.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
+        val board = app.applicationContext as DBoardApp
+        val (view, service) = open("text")
+        waitFor("installed voice model") { board.ready && board.options.engine(board.installed) != null }
+        repeat(2) {
+            val frames = CountDownLatch(3)
+            val released = CountDownLatch(1)
+            val decoder = object : Decoder {
+                override fun reset() = Unit
+                override fun decode(audio: FloatArray, finalSegment: Boolean) = error("Expected silence")
+                override fun cancel() = Unit
+                override fun close() = Unit
+            }
+            val session = Dictation({ decoder }, {
+                val input = openMicrophone(board)
+                object : AudioStream by input {
+                    override fun read(frame: ShortArray): Boolean {
+                        val read = try { input.read(frame) } finally { frame.fill(0) }
+                        if (read) frames.countDown()
+                        return read
+                    }
+                    override fun close() {
+                        input.close()
+                        released.countDown()
+                    }
+                }
+            }, { main.post(it) })
+            service.withVoice(session) {
+                waitFor("Dictate") { view.button("Dictate") != null }
+                ui { assertTrue(checkNotNull(view.button("Dictate")).performClick()) }
+                assertTrue("AudioRecord input", frames.await(30, SECONDS))
+                ui { assertTrue(checkNotNull(view.button("Stop and insert")).performClick()) }
+                assertTrue("AudioRecord release", released.await(30, SECONDS))
+                waitFor("return to keyboard") { !view.showingPanel }
+                assertEquals("", ui { service.contents() })
             }
         }
     }
