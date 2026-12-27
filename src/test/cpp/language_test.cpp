@@ -53,6 +53,45 @@ int main() {
     }
     CHECK(small.suggest("ca", "feed", "my", {}, false, proposals, scores).choices ==
           small.suggest("ca", "feed", "my", {}, false, proposals).choices);
+    dboard::Language adaptive;
+    adaptive.dictionary.load(" word=cat,f=130\n word=car,f=130\n word=cay,f=130\n word=cap,f=0\n");
+    auto& bias = adaptive.taps;
+    const std::vector<float> taps{.03f, .16f, .03f, .16f, .03f, .16f};
+    auto accept = [&](const std::string& from, const std::string& to, const std::vector<float>& hits) {
+        return bias.accept(adaptive.dictionary, from, to, hits);
+    };
+    CHECK(!accept("cat", "cat", taps));
+    CHECK(!accept("cat", "cup", taps));
+    CHECK(!accept("cat", "cap", taps));
+    CHECK(!accept("can", "car", taps));
+    CHECK(!accept("car", "cat", {}));
+    CHECK(!accept("car", "cat", {.01f, .2f, .02f, .2f, nan, 0.f}));
+    CHECK(!accept("car", "cat", {.01f, .2f, .02f, .2f, 0.f, 0.f}));
+    CHECK(!accept("ca'", "cat", taps));
+    CHECK(!accept("cat", "carpet", taps));
+    CHECK(bias.adjusted(taps).empty());
+    const auto plain = adaptive.suggest("cat", "", "", taps);
+    CHECK(plain.choices.front() == "cay");
+    for (int i = 0; i < 500; ++i) CHECK(accept("Cat", "Car", taps));
+    const auto adjusted = bias.adjusted(taps);
+    CHECK(adjusted.size() == taps.size());
+    CHECK(std::abs(adjusted[0] + .12f) < .0001f);
+    CHECK(std::abs(adjusted[1] - .16f) < .0001f);
+    CHECK(adaptive.suggest("cat", "", "", taps).choices.front() == "car");
+    CHECK(adaptive.suggest("cat", "", "", taps, false).choices == plain.choices);
+    CHECK(bias.adjusted(std::vector<float>(6, 0.f)).empty());
+    for (const std::string word : {"car", "cay", "cat", "cayt", "cst", "catt", "cayr", "catr", "cae"}) {
+        const auto offsets = std::vector<float>(word.size() * 2, .2f);
+        const auto ordinary = adaptive.suggest(word, "", "", offsets, false);
+        const auto updated = adaptive.suggest(word, "", "", offsets);
+        CHECK(ordinary.correction == updated.correction);
+        CHECK(ordinary.known == updated.known);
+        if (!ordinary.correction.empty()) {
+            CHECK(updated.choices.front() == updated.correction);
+            CHECK(std::is_permutation(updated.choices.begin(), updated.choices.end(),
+                                      ordinary.choices.begin(), ordinary.choices.end()));
+        }
+    }
     dboard::Lexicon forms;
     forms.load(" word=shell,f=124\n word=she'll,f=100\n word=shells,f=88\n word=shelter,f=96\n"
                " word=muted,f=0,originalFreq=0,possibly_offensive=true\n"

@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -57,6 +58,12 @@ struct Input {
     }
 };
 
+bool visibleChoice(const Suggestions& answer, const std::string& target) {
+    for (size_t i = 0; i < std::min<size_t>(2, answer.choices.size()); ++i)
+        if (lower(answer.choices[i]) == target) return true;
+    return false;
+}
+
 struct Stats {
     int total = 0, raw = 0, corrected = 0, first = 0, visible = 0, harmed = 0, wrong = 0, oov = 0;
 
@@ -69,10 +76,7 @@ struct Stats {
         wrong += !answer.correction.empty() && result != target;
         oov += !known;
         first += !answer.choices.empty() && lower(answer.choices.front()) == target;
-        bool found = typed == target;
-        for (size_t i = 0; i < std::min<size_t>(2, answer.choices.size()); ++i)
-            found = found || lower(answer.choices[i]) == target;
-        visible += found;
+        visible += typed == target || visibleChoice(answer, target);
     }
 
     void print(const std::string& group) const {
@@ -119,11 +123,37 @@ struct Spread {
     }
 };
 
+struct Profile {
+    TapBias taps;
+    int delta = 0;
+    unsigned offered = 0;
+};
+
 struct Replay {
     Language language;
     std::map<std::string, Layout> layouts;
     std::map<std::string, Stats> stats;
     std::map<std::string, Spread> spread;
+    std::map<std::string, Profile> profiles;
+    int adapt = 0, selections = 0, gained = 0, lost = 0;
+    std::vector<double> ordinaryMs, adaptiveMs;
+
+    void report() {
+        if (!adapt || adaptiveMs.empty()) return;
+        int improved = 0, regressed = 0;
+        for (const auto& [key, profile] : profiles) {
+            improved += profile.delta > 0;
+            regressed += profile.delta < 0;
+        }
+        std::sort(ordinaryMs.begin(), ordinaryMs.end());
+        std::sort(adaptiveMs.begin(), adaptiveMs.end());
+        const auto n = adaptiveMs.size();
+        std::cout << "feedback every=" << adapt << " accepted=" << selections
+                  << " gained=" << gained << " lost=" << lost << " profiles=" << profiles.size()
+                  << " improved=" << improved << " regressed=" << regressed
+                  << " baseMs=" << ordinaryMs[n / 2] << " baseP95=" << ordinaryMs[n * 95 / 100]
+                  << " adaptedMs=" << adaptiveMs[n / 2] << " adaptedP95=" << adaptiveMs[n * 95 / 100] << '\n';
+    }
     size_t accepted = 0, excluded = 0, malformed = 0, unlabelled = 0;
     bool sequential = false, centred = false, neural = false, details = false;
 #ifdef DBOARD_PREDICTION_MODEL
@@ -153,6 +183,12 @@ struct Replay {
         }
         if (inputs.size() != reference.size()) { ++malformed; return; }
         ++accepted;
+        Profile* profile = nullptr;
+        if (adapt) {
+            const auto key = group + "/" + data.at("keyboard").get<std::string>() + "/" + data.at("participant").dump();
+            profile = &profiles[key];
+            language.taps = profile->taps;
+        }
         Words history;
         for (size_t i = 0; i < inputs.size(); ++i) {
             const auto& target = reference[i];
@@ -171,9 +207,40 @@ struct Replay {
 #endif
             const auto prior = history.size() >= 2 ? history[history.size() - 2] : "";
             const auto last = history.empty() ? "" : history.back();
-            const auto answer = language.suggest(input.typed, prior, last, input.offsets, false, predictions);
+            // Alternate the first search so a warm trie does not always
+            // favour the same ranking. Both use the same neural hints.
+            const bool adjustedFirst = profile && ordinaryMs.size() % 2;
+            auto rank = [&](bool personal) {
+                using Clock = std::chrono::steady_clock;
+                const auto start = Clock::now();
+                auto answer = language.suggest(input.typed, prior, last, input.offsets, personal, predictions);
+                if (profile) {
+                    const std::chrono::duration<double, std::milli> elapsed = Clock::now() - start;
+                    (personal ? adaptiveMs : ordinaryMs).push_back(elapsed.count());
+                }
+                return answer;
+            };
+            const auto first = rank(adjustedFirst);
+            const auto second = profile ? rank(!adjustedFirst) : Suggestions{};
+            const auto& ordinary = adjustedFirst ? second : first;
+            const auto& answer = !profile || adjustedFirst ? first : second;
             const auto result = answer.correction.empty() ? input.typed : lower(answer.correction);
             const bool known = language.dictionary.match(target);
+            if (profile) {
+                if (ordinary.correction != answer.correction)
+                    throw std::logic_error("Adjusted an automatic correction");
+                const bool before = input.typed == target || visibleChoice(ordinary, target);
+                const bool after = input.typed == target || visibleChoice(answer, target);
+                profile->delta += after - before;
+                gained += after && !before;
+                lost += before && !after;
+                if (result != target && known && input.typed != target && after &&
+                    profile->offered++ % adapt == 0 &&
+                    language.taps.accept(language.dictionary, input.typed, target, input.offsets)) {
+                    ++selections;
+                    profile->taps = language.taps;
+                }
+            }
             stats[group].add(target, input.typed, answer, result, known);
             stats["all"].add(target, input.typed, answer, result, known);
             if (details) {
@@ -219,7 +286,7 @@ void read(std::istream& input, const std::string& set, Replay& replay) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "phone_bench DIRECTORY dev_word|test_word [--models=DIR] [--sequential] [--centred] [--details]\n";
+        std::cerr << "phone_bench DIRECTORY dev_word|test_word [--models=DIR] [--sequential] [--centred] [--details] [--adapt|--half]\n";
         return 2;
     }
     const std::string root = std::string(argv[1]) + "/", set = argv[2];
@@ -230,6 +297,8 @@ int main(int argc, char** argv) {
     for (int i = 3; i < argc; ++i) {
         const std::string arg(argv[i]);
         if (arg == "--sequential") replay.sequential = true;
+        else if (arg == "--adapt") replay.adapt = 1;
+        else if (arg == "--half") replay.adapt = 2;
         else if (arg == "--details") replay.details = true;
         else if (arg == "--centred") replay.centred = true;
 #ifdef DBOARD_PREDICTION_MODEL
@@ -254,6 +323,7 @@ int main(int argc, char** argv) {
               << " unlabelled=" << replay.unlabelled
               << " excludedWords=" << replay.excluded << " sequential=" << replay.sequential
               << " centred=" << replay.centred << " neural=" << replay.neural << '\n';
+    replay.report();
     for (const auto& [group, stats] : replay.stats) stats.print(group);
     for (const auto& [group, spread] : replay.spread) spread.print(group);
     return replay.accepted ? 0 : 4;

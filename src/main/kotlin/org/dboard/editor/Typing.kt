@@ -50,11 +50,12 @@ class Typing(
         val request: Long, val word: String, val separator: String,
         val capital: Boolean, val start: Long, val observation: Observation?,
     )
+    private data class TapCorrection(val typed: String, val taps: FloatArray)
     private data class Observation(
         val context: WordPreferences.Context?, val word: String,
         val membership: Membership?, val signal: Signal,
         val rejected: Original? = null, val deliberate: Boolean = false,
-        val dictionary: Long? = null,
+        val dictionary: Long? = null, val correction: TapCorrection? = null,
     )
     private var unsettled: Observation? = null
     private var learningRevision = 0L
@@ -384,6 +385,7 @@ class Typing(
                 if (seen.size > 256) seen.remove(seen.first())
                 vocabulary.observe(use.word, here, use.deliberate) ?: return
             } else use.word
+            use.correction?.let { source.acceptTaps(it.typed, spelling, it.taps) }
             val original = use.rejected
             preferences.record(here, spelling, use.signal, original?.word, original?.base, original?.gap,
                 spelling = original?.spelling == true)
@@ -437,6 +439,16 @@ class Typing(
         if (deferred == null) predict()
     }
 
+    // Only a fresh word with a real key hit for every letter can provide
+    // spatial feedback. Wait for the same confirmation as a language choice.
+    private fun tapCorrection(word: String): TapCorrection? {
+        if (typed.length < 2 || typed.length != word.length || typed.equals(word, true) ||
+            reviewedTail != null || editedFrom != null || !typed.all(Char::isLetter) ||
+            answer?.words?.any { it.equals(word, true) } != true) return null
+        if (typed.indices.any { offsets[2 * it] == 0f && offsets[2 * it + 1] == 0f }) return null
+        return TapCorrection(query(), offsets.copyOf(2 * typed.length))
+    }
+
     fun choose(word: String) {
         if (!active || word !in choices) return
         val priorChoice = accepted?.takeIf { it.swipe }
@@ -464,7 +476,7 @@ class Typing(
                 val signal = if (rejected != null) Signal.CORRECTED else Signal.CHOSEN
                 val status = if (word == typed) answer?.membership else Membership.INDEXED
                 Observation(previous, if (word == typed) query() else word, status, signal,
-                    rejected, deliberate = true, dictionary = vocabulary.version)
+                    rejected, deliberate = true, dictionary = vocabulary.version, correction = tapCorrection(word))
             } else null
             reset()
             unsettled = use

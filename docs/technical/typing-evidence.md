@@ -412,6 +412,40 @@ gained only 83 on balance. With separate profiles and the half-feedback
 rule, the gain was 178. The host compared two tap searches with the
 same neural hints. The cost of a second search needs measuring.
 
+### In-memory tap adjustment on 27 December
+
+The shipping version keeps two sums and a count in the open language
+worker. It updates them only after a confirmed pick from a fresh
+word. Discard the whole example for a missing tap, distant key,
+non-letter or word outside the built-in dictionary. Halve the sums
+and count after 512 taps before adding a new observation. Use the
+offset above only if at least one axis changes by 0.01 key units.
+
+Precompute each letter substitution cost once for the trie search.
+When a word is unknown, still decide any automatic fix using the
+original taps. Keep that fix first and preserve the whole shortlist
+when a previously confirmed spelling could override it. Known words
+stay protected. Private fields and disabled learning skip adaptation.
+Unloading or changing the dictionary discards all three numbers.
+
+Use [phone_bench](../benchmarks.md#recorded-taps) with the pinned
+neural pack. The paired runs agreed on every automatic fix. Measure
+visibility of the target in the literal plus two alternatives.
+
+| Split and feedback | Ordinary | Adjusted | Gained | Lost |
+| --- | ---: | ---: | ---: | ---: |
+| dev_word, all | 14,795 | 14,858 | 77 | 14 |
+| dev_word, half | 14,795 | 14,858 | 73 | 10 |
+| test_word, all | 42,741 | 42,943 | 279 | 77 |
+| test_word, half | 42,741 | 42,923 | 247 | 65 |
+
+On test with all feedback, 58 profiles gained and 26 lost visibility.
+The rest tied. The median host search rose from 0.057 to 0.067 ms
+and p95 from 0.414 to 0.664 ms. Alternate which lookup runs first.
+These figures exclude neural inference, JNI and Android rendering.
+Simulated users know the reference, accept a visible missed target
+and never choose an incorrect word. Real behaviour may differ.
+
 [data]: https://huggingface.co/datasets/futo-org/swipe.futo.org
 [spatial]: https://arxiv.org/abs/2209.11311
 [lib]: https://code.futo.org/keyboard/swipe-library/src/tag/v0.5.2

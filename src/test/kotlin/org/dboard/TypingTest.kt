@@ -78,6 +78,11 @@ class TypingTest {
     }
 
     private class Source : WordSource {
+        val hits = mutableListOf<Triple<String, String, List<Float>>>()
+        override fun acceptTaps(typed: String, chosen: String, taps: FloatArray) {
+            hits += Triple(typed, chosen, taps.toList())
+        }
+
         var gesture: ((List<String>) -> Unit)? = null
         var scores = emptyList<Float>()
         var hint: String? = null
@@ -1358,6 +1363,66 @@ class TypingTest {
         typing.backspace()
         typing.typeAll(" ")
         assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    private fun Typing.freshTaps() {
+        source.delay = true
+        for (letter in "cat") type(letter.toString(), 1500, .25f, -.1f)
+        source.requests.last().second(Candidates(known = true, words = listOf("car")))
+    }
+
+    @Test fun spatialFeedbackWaitsForConfirmationAndSurvivesTheNextTap() {
+        val typing = open()
+        typing.freshTaps()
+        typing.choose("Car")
+        assertTrue(source.hits.isEmpty())
+        typing.type("w", 2000, -.5f, .3f)
+        assertEquals("Car w", editor.text)
+        assertEquals(Triple("cat", "Car", List(3) { listOf(.25f, -.1f) }.flatten()), source.hits.single())
+        typing.close()
+        assertEquals(1, source.hits.size)
+    }
+
+    @Test fun spatialFeedbackRejectsAbandonedAndProgrammaticChoices() {
+        val typing = open()
+        typing.freshTaps()
+        typing.choose("Car")
+        typing.backspace()
+        typing.typeAll("t ")
+        typing.typeAll("cat")
+        source.requests.last().second(Candidates(known = true, words = listOf("car")))
+        typing.choose("car")
+        typing.typeAll(" ")
+        typing.swipe("cat", "car")
+        typing.choose("car")
+        typing.typeAll(" ")
+        typing.freshTaps()
+        typing.choose("car")
+        vocabulary.clear()
+        typing.close()
+        assertTrue(source.hits.isEmpty())
+    }
+
+    @Test fun clearingEvidenceInvalidatesAnAlreadyChosenCorrection() {
+        val typing = open()
+        typing.freshTaps()
+        typing.choose("Car")
+        vocabulary.forgetEvidence()
+        typing.close()
+        assertTrue(source.hits.isEmpty())
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun privateOrDisabledLearningDiscardsTapFeedback() {
+        for ((field, options) in listOf(Field(privateMode = true) to Options(), Field() to Options(learn = false))) {
+            val typing = open(field, options)
+            typing.freshTaps()
+            val choice = typing.choices.single { it.equals("car", true) }
+            typing.choose(choice)
+            typing.typeAll(" ")
+            typing.close()
+            assertTrue(source.hits.isEmpty())
+        }
     }
 
     @Test fun manualEditOutweighsOrdinaryChoice() {

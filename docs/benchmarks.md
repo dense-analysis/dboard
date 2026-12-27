@@ -613,6 +613,14 @@ CMake with SWIPE_ROOT enables both variants. For counts alone use
     build/host/phone_bench "$TAPS" dev_word --centred
     build/host/phone_bench "$TAPS" dev_word
     build/host/phone_bench "$TAPS" dev_word --models="$MODEL_DIR"
+    build/host/phone_bench "$TAPS" test_word --models="$MODEL_DIR" --adapt
+    build/host/phone_bench "$TAPS" test_word --models="$MODEL_DIR" --half
+
+With --adapt, replay each profile in order and simulate a correction
+when a missed target is available on the strip. Use --half to take
+every other opportunity. Both trials check the original automatic
+fix on every word and time both native searches in alternating order.
+See [results and limitations](technical/typing-evidence.md).
 
 The program reads the word-aligned phone partition. Ignore deleted
 chunks. Use the first observation per tap. Compute the QWERTY pitch

@@ -34,6 +34,25 @@ class LexiconTest {
         }
     }
 
+    @Test fun tapFeedbackChangesOnlyPersonalSuggestionsAndClearsWithTheDictionary() {
+        assumeTrue(File("build/host/libdboard_language.so").isFile)
+        val dictionary = gzip(" word=car,f=130\n word=cat,f=130\n word=cay,f=130\n")
+        val hits = floatArrayOf(.03f, .16f, .03f, .16f, .03f, .16f)
+        Lexicon(dictionary, gzip("my\tcat\t10\n")).use { engine ->
+            fun answer(personal: Boolean) = engine.suggest("cat", emptyList(), hits, personal)
+            val original = answer(true)
+            assertEquals("cay", original.words.first())
+            assertFalse(engine.acceptTaps("cat", "dog", hits))
+            assertFalse(engine.acceptTaps("cat", "car", FloatArray(6)))
+            repeat(10) { assertTrue(engine.acceptTaps("cat", "Car", hits)) }
+            assertEquals("car", answer(true).words.first())
+            assertEquals("", answer(true).replacement)
+            assertEquals(original, answer(false))
+            engine.personal(listOf("Veloria"))
+            assertEquals(original, answer(true))
+        }
+    }
+
     @Test fun fastLookupDistinguishesMissingAndExcludedWords() {
         assumeTrue(File("build/host/libdboard_language.so").isFile)
         val dictionary = gzip(" word=word,f=140\n word=hidden,f=0\n")

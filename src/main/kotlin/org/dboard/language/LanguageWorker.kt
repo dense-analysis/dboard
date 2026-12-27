@@ -21,6 +21,7 @@ interface WordSource {
         done: (List<SwipeCandidate>) -> Unit,
     )
     fun lookup(word: String, done: (Membership) -> Unit)
+    fun acceptTaps(typed: String, chosen: String, taps: FloatArray) = Unit
 }
 
 /**
@@ -36,6 +37,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
     private var desired: English? = null
     private var words = -1L
     private var enabled = false
+    private var learning = false
     private var lexicon: Lexicon? = null
     @Volatile private var decoder: CompletableFuture<Swipe?>? = null
     private val reopenDecoder = AtomicBoolean()
@@ -50,8 +52,11 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
         val vocabulary = if (personal) app.vocabulary.version else -1L
         val useModel = app.ready && (app.options.swipe || app.options.predict) && Pack.SWIPE in app.installed
         val reload = reopenDecoder.getAndSet(false) || refresh || useModel != enabled
-        if (!reload && words == vocabulary) return
-        val update = refresh || words != vocabulary
+        // Updating the personal trie also forgets the in-memory tap bias.
+        val learn = personal && app.ready && app.options.learn
+        val update = refresh || words != vocabulary || learning != learn
+        if (!reload && !update) return
+        learning = learn
         val additions = if (personal) app.vocabulary.words else emptyList()
         words = vocabulary
         enabled = useModel
@@ -86,6 +91,11 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
             val result = safely { lexicon?.suggest(typed, history, taps, personal, neural) } ?: return@execute
             main.post { if (id == request.get()) done(result) }
         }
+    }
+
+    override fun acceptTaps(typed: String, chosen: String, taps: FloatArray) {
+        if (!learning || !app.options.learn) return
+        worker.execute { safely { lexicon?.acceptTaps(typed, chosen, taps) } }
     }
 
     private fun predictOnce(history: List<String>): NextWords? {

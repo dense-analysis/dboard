@@ -59,6 +59,9 @@ class Vocabulary(val preferences: WordPreferences = WordPreferences(), private v
     fun forgetEvidence() {
         preferences.forgetEvidence()
         vetoes.clear()
+        // Invalidate pending picks and tap bias even if learning is switched
+        // off and back on while the input view is hidden.
+        version++
     }
 
     fun clear() {

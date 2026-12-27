@@ -59,6 +59,7 @@ Java_org_dboard_language_Lexicon_trie(JNIEnv*, jobject, jlong handle, jboolean u
 extern "C" JNIEXPORT void JNICALL
 Java_org_dboard_language_Lexicon_update(JNIEnv* env, jobject, jlong handle, jobjectArray words) {
     try {
+        model(handle).taps = {};
         auto& dictionary = model(handle).personal;
         dictionary.clear();
         const int count = env->GetArrayLength(words);
@@ -70,6 +71,21 @@ Java_org_dboard_language_Lexicon_update(JNIEnv* env, jobject, jlong handle, jobj
         }
     } catch (...) {
         fail(env);
+    }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_dboard_language_Lexicon_feedback(JNIEnv* env, jobject, jlong handle, jstring input, jstring choice,
+                                          jfloatArray taps) {
+    try {
+        auto& language = model(handle);
+        std::vector<float> offsets(env->GetArrayLength(taps));
+        if (offsets.empty()) return false;
+        env->GetFloatArrayRegion(taps, 0, offsets.size(), offsets.data());
+        return language.taps.accept(language.dictionary, text(env, input), text(env, choice), offsets);
+    } catch (...) {
+        fail(env);
+        return false;
     }
 }
 

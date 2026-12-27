@@ -11,10 +11,22 @@ struct Suggestions {
     std::vector<std::string> choices;
 };
 
+// Only aggregate deviations live as long as the open dictionary.
+class TapBias {
+public:
+    bool accept(const Lexicon& dictionary, const std::string& input,
+                const std::string& choice, const std::vector<float>& offsets);
+    std::vector<float> adjusted(const std::vector<float>& offsets) const;
+
+private:
+    float count = 0, x = 0, y = 0;
+};
+
 class Language {
 public:
     Lexicon dictionary;
     Lexicon personal;
+    TapBias taps;
     // One likely successor, for the duration of a single FUTO beam search.
     Lexicon preferred;
 

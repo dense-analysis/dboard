@@ -9,6 +9,7 @@
 namespace dboard {
 namespace {
 constexpr size_t MaxLetters = 32;
+constexpr float RowBias = .16f;
 using Hints = std::vector<std::pair<std::string, float>>;
 
 struct Point {
@@ -34,7 +35,7 @@ float substitution(int pressed, int expected, Point offset) {
     // Compare squared distances to the alternative and the key that was hit.
     // Measured phone taps spread less in row units than in letter widths.
     const float horizontal = dx * (dx + 2 * offset.x);
-    const float vertical = dy * (dy + 2 * (offset.y - .16f));
+    const float vertical = dy * (dy + 2 * (offset.y - RowBias));
     return std::clamp(.065f + .63f * (horizontal + 1.85f * vertical), .11f, 1.70f);
 }
 
@@ -49,15 +50,26 @@ struct Search {
     const Hints& hints;
     const std::string& typed;
     std::string query;
-    const std::vector<float>& offsets;
+    // Each trie depth reuses the same substitution costs thousands of times.
+    using Row = std::array<float, MaxLetters + 1>;
+    std::array<Row, 26> replacements;
     std::vector<Candidate> ranked;
     const Lexicon* dict = nullptr;
     bool user = false;
     float limit;
 
     Search(const Hints& hints, const std::string& typed, const std::vector<float>& offsets)
-        : hints(hints), typed(typed), query(letters(typed)), offsets(offsets),
-          limit(query.size() < 4 ? 1.01f : (query.size() < 6 ? 1.52f : 2.05f)) {}
+        : hints(hints), typed(typed), query(letters(typed)),
+          limit(query.size() < 4 ? 1.01f : (query.size() < 6 ? 1.52f : 2.05f)) {
+        if (query.size() < 2) return;
+        for (size_t i = 0; i < query.size(); ++i) {
+            const Point offset = offsets.size() == 2 * query.size()
+                ? Point{offsets[2 * i], offsets[2 * i + 1]} : Point{};
+            for (int ch = 0; ch < 26; ++ch) {
+                replacements[ch][i] = substitution(query[i] - 'a', ch, offset);
+            }
+        }
+    }
 
     float contextBonus(std::string_view word) const {
         for (const auto& [hint, score] : hints) {
@@ -112,7 +124,6 @@ struct Search {
         }
     }
 
-    using Row = std::array<float, MaxLetters + 1>;
     void edits(Lexicon::Id parent, const Row& previous, const Row* before) {
         for (auto id = dict->node(parent).child; id; id = dict->node(id).sibling) {
             const auto& n = dict->node(id);
@@ -124,9 +135,7 @@ struct Search {
             float minimum = row[0];
             for (size_t j = 1; j <= query.size(); ++j) {
                 const auto i = j - 1;
-                const Point offset = offsets.size() == 2 * query.size()
-                    ? Point{offsets[2 * i], offsets[2 * i + 1]} : Point{};
-                const float replace = substitution(query[i] - 'a', n.letter, offset);
+                const float replace = replacements[n.letter][i];
                 const float erase = i && query[i] == query[i - 1] ? .50f : .93f;
                 float cost = std::min({previous[j] + insert, row[i] + erase, previous[i] + replace});
                 if (before && i && query[i - 1] == ch && query[i] == prev) {
@@ -200,6 +209,50 @@ struct Search {
         return best.word;
     }
 };
+}
+
+bool TapBias::accept(const Lexicon& dictionary, const std::string& input,
+                     const std::string& choice, const std::vector<float>& offsets) {
+    if (input.size() < 2 || input.size() > MaxLetters || input.size() != choice.size() ||
+        offsets.size() != input.size() * 2) return false;
+    const auto typed = lower(input), target = lower(choice);
+    if (typed == target || letters(typed) != typed || letters(target) != target ||
+        !dictionary.match(target) || dictionary.excluded(target)) return false;
+    static const auto keys = positions();
+    float sx = 0, sy = 0;
+    for (size_t i = 0; i < typed.size(); ++i) {
+        const auto a = keys[typed[i] - 'a'], b = keys[target[i] - 'a'];
+        const float dx = offsets[2 * i], dy = offsets[2 * i + 1];
+        // Reject the whole alignment if a key is too far away, a tap is
+        // missing or the input came from an accessibility click.
+        if (std::abs(a.x - b.x) > 1.f || std::abs(a.y - b.y) > 1.f ||
+            !(std::abs(dx) <= .6f && std::abs(dy) <= .6f) || (dx == 0 && dy == 0)) return false;
+        sx += a.x - b.x + dx;
+        sy += a.y - b.y + dy - RowBias;
+    }
+    if (count >= 512.f) {
+        count *= .5f;
+        x *= .5f;
+        y *= .5f;
+    }
+    count += typed.size();
+    x += sx;
+    y += sy;
+    return true;
+}
+
+std::vector<float> TapBias::adjusted(const std::vector<float>& offsets) const {
+    if (count == 0 || offsets.size() < 4 || offsets.size() % 2) return {};
+    const float dx = std::clamp(x / (count + 50.f), -.15f, .15f);
+    const float dy = std::clamp(y / (count + 50.f), -.15f, .15f);
+    if (std::max(std::abs(dx), std::abs(dy)) < .01f) return {};
+    auto result = offsets;
+    for (size_t i = 0; i < result.size(); i += 2) {
+        if (result[i] == 0 && result[i + 1] == 0) return {};
+        result[i] -= dx;
+        result[i + 1] -= dy;
+    }
+    return result;
 }
 
 void Language::loadContext(std::string_view counts) {
@@ -347,24 +400,46 @@ Suggestions Language::suggest(const std::string& input, const std::string& prior
     }
     extendHints(hints, filtered);
     const auto typed = lower(input);
-    Search search(hints, typed, offsets);
-    if (search.query.empty()) return result;
+    if (letters(typed).empty()) return result;
     result.excluded = dictionary.excluded(typed);
     result.known = dictionary.match(typed) || result.excluded ||
                    (usePersonal && personal.match(typed));
-    search.run(dictionary, false);
-    if (!result.known) {
-        search.split(*this);
-        const auto shortcut = dictionary.shortcut(typed);
-        if (!shortcut.empty()) search.offer({shortcut, 10.f, 0.f, 200, false});
-    }
-    result.correction = search.correction(result.known, input);
-    // Decide the automatic fix before a name can change the score margin.
-    if (usePersonal && search.query.size() >= 3) search.run(personal, true);
-    if (!result.correction.empty()) result.choices.push_back(result.correction);
-    for (const auto& item : search.ranked) {
-        if (item.word != input && item.word != result.correction) result.choices.push_back(item.word);
-        if (result.choices.size() == 5) break;
+    const auto shifted = usePersonal ? taps.adjusted(offsets) : std::vector<float>{};
+    auto rank = [&](const std::vector<float>& samples, bool correct) {
+        Search search(hints, typed, samples);
+        search.run(dictionary, false);
+        if (!result.known) {
+            search.split(*this);
+            const auto shortcut = dictionary.shortcut(typed);
+            if (!shortcut.empty()) search.offer({shortcut, 10.f, 0.f, 200, false});
+        }
+        // Only the ordinary search can approve an automatic correction.
+        if (correct) result.correction = search.correction(result.known, input);
+        if (usePersonal && search.query.size() >= 3) search.run(personal, true);
+        std::vector<std::string> choices;
+        if (!result.correction.empty()) choices.push_back(result.correction);
+        for (const auto& item : search.ranked) {
+            if (item.word != input && item.word != result.correction) choices.push_back(item.word);
+            if (choices.size() == 5) break;
+        }
+        return choices;
+    };
+    if (shifted.empty() || result.known) {
+        result.choices = rank(shifted.empty() ? offsets : shifted, true);
+    } else {
+        result.choices = rank(offsets, true);
+        const auto adapted = rank(shifted, false);
+        if (result.correction.empty()) {
+            result.choices = adapted;
+        } else {
+            // A repeated explicit correction can pick from the shortlist.
+            // Preserve exactly that set and the first automatic fix.
+            const auto position = [&](const std::string& word) {
+                return std::find(adapted.begin(), adapted.end(), word);
+            };
+            std::stable_sort(result.choices.begin() + 1, result.choices.end(),
+                [&](const auto& a, const auto& b) { return position(a) < position(b); });
+        }
     }
     return result;
 }

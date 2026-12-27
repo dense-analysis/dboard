@@ -66,6 +66,11 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
         return Candidates(values[0] != "0", values[1], values.drop(2), values[0] == "2")
     }
 
+    internal fun acceptTaps(typed: String, chosen: String, taps: FloatArray): Boolean {
+        check(handle != 0L)
+        return feedback(handle, typed, chosen, taps)
+    }
+
     fun membership(word: String): Membership {
         check(handle != 0L)
         return Membership.entries[lookup(handle, word.replace('’', '\''))]
@@ -85,6 +90,7 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
     private external fun create(data: ByteArray, context: ByteArray): Long
     private external fun trie(handle: Long, personal: Boolean): Long
     private external fun update(handle: Long, personal: Array<String>)
+    private external fun feedback(handle: Long, typed: String, chosen: String, taps: FloatArray): Boolean
     private external fun lookup(handle: Long, word: String): Int
     private external fun prefer(handle: Long, word: String?): Long
     private external fun priors(handle: Long, prior: String, last: String, words: Array<String>): FloatArray

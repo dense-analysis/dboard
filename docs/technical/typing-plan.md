@@ -227,10 +227,10 @@ use the strip. Check the 65 ms strip delay, 200 ms late-fix window
 and the 350 ms budget for gestures ahead of a tap. Use prepared
 prompts and aggregate counts. Do not record personal conversations.
 
-Future trials could compare [adaptive tap offsets](typing-evidence.md)
-and a different balance for competing preferences. The current tap
-experiment improved some profiles but hurt others. Verify on actual
-hardware before changing the key geometry or automatic replacements.
+[Adaptive tap offsets](typing-evidence.md) can reorder suggestions.
+Some profiles regressed in replay. Check those cases and measure
+latency on actual hardware before considering changes to key geometry
+or automatic replacements.
 
 [futo]: https://huggingface.co/futo-org/futo-swipe
 [glide]: https://support.google.com/gboard/answer/2811346?hl=en

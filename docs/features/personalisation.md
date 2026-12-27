@@ -82,6 +82,17 @@ place starts fresh. DBoard never saves the path.
 
 [design]: ../technical/typing-plan.md
 
+## Learning from taps
+
+When you keep a suggested correction, DBoard can also learn whether
+you tend to tap off-centre. It uses an average for the open dictionary
+to order suggestions. Keys stay in place and the automatic fix stays
+the same. Only replacements of the same length with nearby letters
+count. Picks after a swipe or a cursor move do not affect the average.
+
+Editing the dictionary, disabling learning or unloading the dictionary
+resets the average. Neither tap locations nor the average go to disk.
+
 ## Storage
 
 The model keeps eight successors for each of 1,024 recent contexts.
