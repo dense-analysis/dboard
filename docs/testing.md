@@ -26,6 +26,36 @@ isolated rerun passed. Separately, DictationTest processed recorded
 audio with the real Parakeet Ultra decoder. Neither check measures
 microphone quality or latency on a phone.
 
+The fixture also has an editor that acknowledges composing text
+without inserting it. The check waits for the status to switch to
+insertion on Stop, then looks for a single finished transcript.
+
+To exercise a real decoder across the same connection, install the
+matching Parakeet pack. Use the recorded test clip in place of the
+recorder. The test holds capture open until a real draft appears
+in the other app, presses Stop, then checks the final transcript.
+
+    adb shell am instrument -w -e class org.dboard.LiveSpeechTest \
+        -e liveParakeet ULTRA -e timeoutMinutes 45 org.dboard.test/$runner
+
+The timeout allows for software CPU emulation. Use PARAKEET for v3.
+Both tests require the same isolated profile and microphone permission.
+They are skipped by default.
+
+### Other receiving apps
+
+With the same recorded input and controlled decoder, a temporary
+instrumentation check exercised [Termux 0.118.3][tm] and the Android
+11 image's Chromium WebView Browser Tester 83.0.4103.120. Termux
+requested TYPE_NULL. Its prompt stayed empty during recording, then
+received `short film` once without Enter. In the browser the query
+replaced the address once, without navigating. Both checks used
+aeroplane mode. The browser was the WebView test shell. YouTube
+and Chrome were unavailable. The search fixture exercises the input
+flags and selection behaviour independently of a particular app.
+
+[tm]: https://github.com/termux/termux-app/releases/tag/v0.118.3
+
 ## Swipe and tap learning, 26 December 2026
 
 The [design notes](technical/typing-plan.md) record the request to

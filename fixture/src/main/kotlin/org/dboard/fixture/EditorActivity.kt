@@ -33,6 +33,9 @@ class EditorActivity : Activity() {
                 // Keep a real editable connection while asking the IME for
                 // raw key events, as terminal-style applications do.
                 if (voice == "raw") info.inputType = InputType.TYPE_NULL
+                if (voice == "ignore") return object : InputConnectionWrapper(target, false) {
+                    override fun setComposingText(text: CharSequence?, newCursorPosition: Int) = true
+                }
                 if (!images) return target
                 info.contentMimeTypes = arrayOf("image/*")
                 return object : InputConnectionWrapper(target, false) {

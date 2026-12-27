@@ -19,6 +19,7 @@ class TypingTest {
         var readable = true
         var withholdSelection = false
         var supportsComposition = true
+        var ignoreComposition = false
         var composing = ""
         var commits = 0
         var action = -1
@@ -38,6 +39,7 @@ class TypingTest {
         }
         override fun compose(value: String): Boolean {
             if (!supportsComposition || !accepts) return false
+            if (ignoreComposition) return true
             left -= composing.length
             composing = value
             return write(value)
@@ -863,6 +865,47 @@ class TypingTest {
         typing.selectionChanged(0, 0)
         assertFalse(another.finish("wrong place"))
         assertEquals("search query", editor.text)
+    }
+
+    @Test fun acknowledgedButIgnoredFirstPreviewDoesNotLoseTheFinalTranscript() {
+        val typing = open()
+        typing.typeAll("my ")
+        editor.ignoreComposition = true
+        val speech = typing.beginSpeech()
+        assertTrue(speech.segment("new", false))
+        assertFalse(speech.live)
+        assertTrue(speech.segment("new song", true))
+        assertEquals("My ", editor.text)
+        assertTrue(speech.finish("new song"))
+        assertEquals("My new song", editor.text)
+        assertEquals(1, editor.commits)
+    }
+
+    @Test fun ignoredRevisionReplacesOnlyTheLastVisibleDraft() {
+        val typing = open()
+        val speech = typing.beginSpeech()
+        assertTrue(speech.segment("east", false))
+        editor.ignoreComposition = true
+        assertTrue(speech.segment("west", false))
+        assertFalse(speech.live)
+        assertEquals("East", editor.text)
+        assertTrue(speech.finish("west coast"))
+        assertEquals("West coast", editor.text)
+        assertEquals(1, editor.commits)
+    }
+
+    @Test fun ignoredCompositionNeverRetargetsAChangedField() {
+        val typing = open()
+        editor.ignoreComposition = true
+        val speech = typing.beginSpeech()
+        assertTrue(speech.segment("now", false))
+        assertFalse(speech.live)
+        editor.text = "new"
+        editor.select(3, 3)
+        assertFalse(speech.finish("now"))
+        speech.cancel()
+        assertEquals("new", editor.text)
+        assertEquals(0, editor.commits)
     }
 
     @Test fun editorDroppingCompositionStillReceivesTheFinalTranscriptOnce() {

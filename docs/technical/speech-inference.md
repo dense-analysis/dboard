@@ -55,8 +55,13 @@ at least 256 units, commit that prefix and advance a transcript offset.
 Stop commits only the remainder. Back discards the current span when
 it still matches. Previously committed prefixes are preserved.
 
-An unsupported first composition falls back to one final write. If the
-editor refuses to revise a later preview, stop sending partial results.
+An unsupported first composition falls back to one final write. A
+remote connection can acknowledge a draft that its view ignores.
+If a read still matches the entire original window after dispatch,
+keep the old cursor and switch to one final write. TypingTest covers
+ignored first drafts, later revisions and changes during fallback.
+If the editor refuses to revise a later preview, stop sending partial
+results.
 On completion, finish the previous span and verify the entire suffix
 again before replacing it. Abort if the editor moved or changed the
 draft. A pending spelling fix can extend the first confirmed commit

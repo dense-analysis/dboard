@@ -145,6 +145,11 @@ class Document(
             return put(value, previous)
         }
         val written = if (final) editor.writeSpeech(value) else editor.compose(value)
+        // A remote InputConnection can acknowledge dispatch even when
+        // its view ignores setComposingText. Keep the old cursor and
+        // draft if a read still sees the exact pre-edit window. The
+        // caller checks it again before falling back to a final commit.
+        if (written && !final && previous != value && matches(512, 128)) return false
         if (written) applied(value, previous, "")
         return written
     }
