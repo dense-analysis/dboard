@@ -352,10 +352,34 @@ class SwipeReplayTest {
             FloatArray(size) { stroke.time[it] * speed })
     }
 
+    private class HistoryComparison {
+        private var firstGains = 0
+        private var firstLosses = 0
+        private var visibleGains = 0
+        private var visibleLosses = 0
+        private var pairs = 0
+
+        fun add(without: List<SwipeCandidate>, target: String, hit: Boolean, visible: Boolean) {
+            val position = without.take(4).indexOfFirst { it.word.equals(target, true) }
+            pairs++
+            if (position != 0 && hit) firstGains++
+            if (position == 0 && !hit) firstLosses++
+            if (position < 0 && visible) visibleGains++
+            if (position >= 0 && !visible) visibleLosses++
+        }
+
+        fun report() {
+            assertTrue("No strokes with preceding words", pairs > 0)
+            println("withHistory=$pairs firstGains=$firstGains firstLosses=$firstLosses " +
+                "visibleGains=$visibleGains visibleLosses=$visibleLosses")
+        }
+    }
+
     @Test fun compareColdRankingOnPublicStrokes() {
         val input = System.getProperty("dboard.strokes").orEmpty()
         assumeTrue("Optional public stroke set", input.isNotEmpty())
         withSource { source ->
+            val comparison = if (java.lang.Boolean.getBoolean("dboard.compareHistory")) HistoryComparison() else null
             var count = 0
             var original = 0
             var fixed = 0
@@ -389,6 +413,12 @@ class SwipeReplayTest {
                 if (available) visible++
                 if (available && !formerly) recovered++
                 if (formerly && !available) lost++
+                // Run the same adapter and dictionary again. Change only
+                // the preceding words and keep both outcomes in the pair.
+                if (comparison != null && history.isNotEmpty()) {
+                    val without = source.engine.recognize(source.words, false, path, emptyList())
+                    comparison.add(without, cells[0], hit, available)
+                }
                 if (winner != null && winner.lmScore != 0f) scored++
                 if (raw != null && winner != null) {
                     assertTrue(raw in result.take(4))
@@ -398,6 +428,7 @@ class SwipeReplayTest {
             }
             println("strokes=$count neural=$scored baseline=$original fixed=$fixed displaced=$displaced " +
                 "ranked=${original + fixed - displaced} visible=$visible recovered=$recovered lost=$lost")
+            comparison?.report()
             assertTrue(count > 0)
         }
     }
