@@ -65,6 +65,12 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
         return Membership.entries[lookup(handle, word.replace('’', '\''))]
     }
 
+    internal fun swipePriors(history: List<String>, candidates: List<SwipeCandidate>): FloatArray {
+        check(handle != 0L)
+        return priors(handle, history.getOrNull(history.size - 2).orEmpty(), history.lastOrNull().orEmpty(),
+            Array(candidates.size) { candidates[it].word })
+    }
+
     override fun close() {
         destroy(handle)
         handle = 0
@@ -75,6 +81,7 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
     private external fun update(handle: Long, personal: Array<String>)
     private external fun lookup(handle: Long, word: String): Int
     private external fun prefer(handle: Long, word: String?): Long
+    private external fun priors(handle: Long, prior: String, last: String, words: Array<String>): FloatArray
     private external fun rank(
         handle: Long, word: String, prior: String, last: String, taps: FloatArray, personal: Boolean,
         neural: Array<String>?,

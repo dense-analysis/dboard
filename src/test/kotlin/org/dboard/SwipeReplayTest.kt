@@ -313,6 +313,42 @@ class SwipeReplayTest {
             FloatArray(size) { stroke.time[it] * speed })
     }
 
+    @Test fun compareColdRankingOnPublicStrokes() {
+        val input = System.getProperty("dboard.strokes").orEmpty()
+        assumeTrue("Optional public stroke set", input.isNotEmpty())
+        withSource { source ->
+            var count = 0
+            var original = 0
+            var fixed = 0
+            var displaced = 0
+            var visible = 0
+            var scored = 0
+            File(input).forEachLine { line ->
+                val cells = line.split('\t')
+                val path = recorded(cells.drop(2)) ?: return@forEachLine
+                val history = cells[1].trim().split(' ').filter(String::isNotBlank)
+                val result = source.engine.recognize(source.words, false, path, history)
+                val raw = result.maxByOrNull { it.score }
+                val winner = result.firstOrNull()
+                val old = raw?.word.equals(cells[0], true)
+                val hit = winner?.word.equals(cells[0], true)
+                count++
+                if (old) original++
+                if (!old && hit) fixed++
+                if (old && !hit) displaced++
+                if (result.take(4).any { it.word.equals(cells[0], true) }) visible++
+                if (winner != null && winner.lmScore != 0f) scored++
+                if (raw != null && winner != null) {
+                    assertTrue(raw.score - winner.score <= 2.001f)
+                    assertTrue(result.all { it.ctcScore.isFinite() && it.lmScore.isFinite() })
+                }
+            }
+            println("strokes=$count neural=$scored baseline=$original fixed=$fixed displaced=$displaced " +
+                "ranked=${original + fixed - displaced} visible=$visible")
+            assertTrue(count > 0)
+        }
+    }
+
     @Test fun publicSentenceReplay() {
         val input = System.getProperty("dboard.sentences").orEmpty()
         assumeTrue("Optional twelve-word recording set", input.isNotEmpty())

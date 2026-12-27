@@ -34,6 +34,12 @@ int main() {
     CHECK(offersName("car"));
     CHECK(!offersName("carima"));
     CHECK(small.suggest("Carina", "", "", {}).known);
+    small.loadContext("^\tcat\t40\nmy\tcat\t50\nfix my\tcar\t25\nmy\tcap\t900\n");
+    CHECK(small.swipePrior("", "", "Cat") > 0.f);
+    CHECK(small.swipePrior("fix", "my", "car") > small.swipePrior("fix", "my", "cat"));
+    CHECK(small.swipePrior("feed", "my", "car") == 0.f);
+    CHECK(small.swipePrior("feed", "my", "cat") > 0.f);
+    CHECK(small.swipePrior("", "my", "cap") == 0.f);
     dboard::Lexicon forms;
     forms.load(" word=shell,f=124\n word=she'll,f=100\n word=shells,f=88\n word=shelter,f=96\n"
                " word=muted,f=0,originalFreq=0,possibly_offensive=true\n"

@@ -32,7 +32,7 @@ class Typing(
         fun correctedTo(word: String): Original {
             val best = offered.firstOrNull { it.word == original.base } ?: return original
             val choice = offered.firstOrNull { it.word.equals(word, true) } ?: return original
-            return original.copy(gap = best.score - choice.score)
+            return original.copy(gap = best.ranking - choice.ranking)
         }
 
         fun retry(now: Long): List<String> {

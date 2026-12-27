@@ -100,6 +100,36 @@ class SwipePreferencesTest {
         assertEquals("browsers", ranked("now open", "browsers" to 1.1f, "browser" to 1f).first())
     }
 
+    @Test fun aSpecificCorrectionCanOvercomeAnUnlikelyNameWhenTheMotionFits() {
+        val where = memory.context("please ask")
+        memory.record(where, "Elise", Signal.CORRECTED, "else")
+        val name = SwipeCandidate("Elise", 1f, -2f, -10f)
+        val best = SwipeCandidate("else", 7f, -1f, -3f)
+        fun pick(other: SwipeCandidate, candidate: SwipeCandidate = name) =
+            memory.rankSwipe(where, listOf(other, candidate)).first()
+        assertEquals("Elise", pick(best))
+        assertEquals("else", pick(best, name.copy(ctcScore = -9f)))
+        assertEquals("else", pick(best, name.copy(lmScore = -3f)))
+        assertEquals("else", pick(best, name.copy(lmScore = Float.NaN)))
+        assertEquals("else", pick(best, name.copy(ctcScore = Float.NEGATIVE_INFINITY)))
+        assertEquals("else", pick(best, name.copy(ranking = Float.POSITIVE_INFINITY)))
+        assertEquals("ease", pick(best.copy(word = "ease")))
+        assertEquals("else", memory.rankSwipe(memory.context("now ask"), listOf(best, name)).first())
+        assertEquals("Elise", pick(best, name.copy(score = 3.5f, ranking = 2f, lmScore = -3f)))
+    }
+
+    @Test fun aChangedMistakeNeedsMatchingMotionAndAFullPhrase() {
+        val here = memory.context("the new")
+        memory.record(here, "plan", Signal.CORRECTED, "play")
+        val result = listOf(SwipeCandidate("plant", 5f, -5f, -3f), SwipeCandidate("plan", 3f, -2f, -2f))
+        assertEquals("plan", memory.rankSwipe(here, result).first())
+        assertEquals("plant", memory.rankSwipe(memory.context("a new"), result).first())
+        assertEquals("plant", memory.rankSwipe(here, listOf(result.first(),
+            result.last().copy(ctcScore = -6f))).first())
+        assertEquals("plant", memory.rankSwipe(here, listOf(result.first(),
+            SwipeCandidate("plan", 1f, -2f, -2f))).first())
+    }
+
     @Test fun repeatedChoicesCanRescueADeeperResultDespiteDifferentEarlierMistakes() {
         val prior = memory.context("send the")!!
         val results = listOf("within", "Gothic", "nothing", "tithing", "GitHub").mapIndexed { i, word ->

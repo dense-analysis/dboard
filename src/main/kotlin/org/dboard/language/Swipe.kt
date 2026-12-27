@@ -3,6 +3,8 @@ package org.dboard.language
 
 import org.futo.ml.inference.SwipeDecoder
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.hypot
 
 internal class Swipe(folder: File) : AutoCloseable {
     private val decoder = SwipeDecoder(
@@ -43,7 +45,18 @@ internal class Swipe(folder: File) : AutoCloseable {
             val ordered = if (preferred != null && raw != null && raw !in results.take(4)) {
                 results.take(3) + raw + results.drop(3)
             } else results
-            ordered.distinctBy { it.word }.map { SwipeCandidate(it.word, it.score) }
+            val candidates = ordered.distinctBy { it.word }.map {
+                SwipeCandidate(it.word, it.score, it.ctcScore, it.lmScore)
+            }
+            // Do no extra JNI work on clear strokes. Only reconsider the
+            // ordinary four results. Deep hints require personal evidence.
+            if (candidates.size < 2 || candidates[0].score - candidates[1].score > MAX_CHANGE) {
+                candidates
+            } else {
+                val head = candidates.take(4)
+                val priors = lexicon.swipePriors(history, head)
+                refine(head, gesture, priors, history.isNotEmpty()) + candidates.drop(4)
+            }
         }
     }
 
@@ -63,6 +76,7 @@ internal class Swipe(folder: File) : AutoCloseable {
     override fun close() = decoder.close()
 
     companion object {
+        private const val MAX_CHANGE = 2f
         private const val letters = "abcdefghijklmnopqrstuvwxyz"
         private val cx = FloatArray(26)
         private val cy = FloatArray(26)
@@ -73,6 +87,56 @@ internal class Swipe(folder: File) : AutoCloseable {
                     cy[c - 'a'] = listOf(.167f, .5f, .833f)[index]
                 }
             }
+        }
+
+        // FUTO has already scored the path and its neural context. Use
+        // independent counts and distances in key pitches. Cap the
+        // relative shift, even for an outlier lift.
+        internal fun refine(
+            head: List<SwipeCandidate>, path: Gesture, priors: FloatArray, hasHistory: Boolean,
+        ): List<SwipeCandidate> {
+            if (head.size < 2) return head
+            require(priors.size == head.size)
+            fun length(x: Float, y: Float) = hypot(x * 10, y * 3)
+            fun distance(letter: Char?, point: Int): Float {
+                val key = letter?.lowercaseChar() ?: return 1f
+                if (key !in 'a'..'z') return 1f
+                val i = key - 'a'
+                return length(path.x[point] - cx[i], path.y[point] - cy[i]).coerceAtMost(1.75f)
+            }
+            // The contextual and standalone decoders have different
+            // length priors. Only the contextual one benefits from
+            // comparing total travel to the key-to-key route.
+            var travelled = 0f
+            if (hasHistory) for (i in 1..path.x.lastIndex) {
+                travelled += length(path.x[i] - path.x[i - 1], path.y[i] - path.y[i - 1])
+            }
+            fun evidence(index: Int): Float {
+                val word = head[index].word
+                val miss = distance(word.firstOrNull(), 0) + distance(word.lastOrNull(), path.x.lastIndex)
+                if (!hasHistory) return priors[index] - .5f * miss
+                var route = 0f
+                var previous = -1
+                for (c in word) {
+                    val key = c.lowercaseChar() - 'a'
+                    if (key !in cx.indices) continue
+                    if (previous >= 0) route += length(cx[key] - cx[previous], cy[key] - cy[previous])
+                    previous = key
+                }
+                return priors[index] - miss - .2f * abs(travelled - route).coerceAtMost(6f)
+            }
+            val best = head.first()
+            val base = evidence(0)
+            return head.mapIndexed { i, candidate ->
+                if (i == 0) candidate else {
+                    // Both model components agree. Require a clearer
+                    // spatial or count advantage to reverse that order.
+                    val margin = if (hasHistory && best.ctcScore > candidate.ctcScore &&
+                        best.lmScore > candidate.lmScore) .25f else 0f
+                    val boost = (evidence(i) - base - margin).coerceIn(-MAX_CHANGE, MAX_CHANGE)
+                    if (boost.isFinite()) candidate.copy(ranking = candidate.score + boost) else candidate
+                }
+            }.sortedByDescending { it.ranking }
         }
     }
 }

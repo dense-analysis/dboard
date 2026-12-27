@@ -2,11 +2,39 @@
 package org.dboard
 
 import org.dboard.language.Gesture
+import org.dboard.language.Swipe
+import org.dboard.language.SwipeCandidate
 import org.dboard.language.Trace
 import org.junit.Assert.*
 import org.junit.Test
 
 class GestureTest {
+    @Test fun routeLengthSeparatesIdenticalEndpointsOnlyWithContext() {
+        val path = Gesture(floatArrayOf(.4f, .1f, .45f), floatArrayOf(.833f, .5f, .167f),
+            floatArrayOf(0f, 150f, 300f))
+        val first = SwipeCandidate("cut", 2f, -1f, -1f)
+        val other = SwipeCandidate("cat", 1.8f, -2f, -.5f)
+        fun winner(word: SwipeCandidate, history: Boolean) =
+            Swipe.refine(listOf(first, word), path, FloatArray(2), history).first().word
+        assertEquals("cat", winner(other, true))
+        assertEquals("cut", winner(other, false))
+        assertEquals("cut", winner(other.copy(lmScore = -2f), true))
+        assertTrue(Swipe.refine(emptyList(), path, FloatArray(0), true).isEmpty())
+    }
+
+    @Test fun nearbyEndpointsAndCountsBreakTiesButPreserveRawScoresAndStrongWinners() {
+        val path = Gesture(floatArrayOf(.4f, .45f), floatArrayOf(.833f, .167f), floatArrayOf(0f, 180f))
+        val words = listOf(SwipeCandidate("car", 5f), SwipeCandidate("cat", 4.5f, -2f, 1f))
+        val ranked = Swipe.refine(words, path, floatArrayOf(0f, 0f), true)
+        assertEquals("cat", ranked.first().word)
+        assertEquals(4.5f, ranked.first().score)
+        assertEquals(-2f, ranked.first().ctcScore)
+        assertEquals(1f, ranked.first().lmScore)
+        assertEquals("car", Swipe.refine(words, path, floatArrayOf(1.4f, 0f), true).first().word)
+        val clear = listOf(SwipeCandidate("car", 7f), words.last())
+        assertEquals("car", Swipe.refine(clear, path, floatArrayOf(0f, 20f), true).first().word)
+    }
+
     @Test fun recognitionPreservesCornersAndSparsePaths() {
         val turn = Gesture(FloatArray(18) { minOf(it, 8) / 10f },
             FloatArray(18) { maxOf(it - 8, 0) / 10f }, FloatArray(18) { 16f * it })

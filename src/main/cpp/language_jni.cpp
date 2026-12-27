@@ -108,6 +108,29 @@ Java_org_dboard_language_Lexicon_prefer(JNIEnv* env, jobject, jlong handle, jstr
     }
 }
 
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_org_dboard_language_Lexicon_priors(JNIEnv* env, jobject, jlong handle, jstring prior, jstring last,
+                                        jobjectArray words) {
+    try {
+        const auto& language = model(handle);
+        const auto first = text(env, prior), second = text(env, last);
+        const auto count = env->GetArrayLength(words);
+        std::vector<float> scores(count);
+        for (int i = 0; i < count; ++i) {
+            auto item = static_cast<jstring>(env->GetObjectArrayElement(words, i));
+            if (!item) return nullptr;
+            scores[i] = language.swipePrior(first, second, text(env, item));
+            env->DeleteLocalRef(item);
+        }
+        auto result = env->NewFloatArray(count);
+        if (result) env->SetFloatArrayRegion(result, 0, count, scores.data());
+        return result;
+    } catch (...) {
+        fail(env);
+        return nullptr;
+    }
+}
+
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_dboard_language_Lexicon_rank(JNIEnv* env, jobject, jlong handle, jstring input,
                                       jstring prior, jstring last, jfloatArray taps, jboolean personal,

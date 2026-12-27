@@ -225,6 +225,27 @@ bool Language::follows(const std::string& prior, uint32_t form) const {
                        [form](auto candidate) { return candidate.word == form; });
 }
 
+// Independent evidence from the bundled sentence counts. Back off to
+// the shorter history without counting a phrase again as a bigram.
+float Language::swipePrior(const std::string& prior, const std::string& last, const std::string& word) const {
+    const auto form = dictionary.match(lower(word));
+    if (!form) return 0.f;
+    const auto strength = [&](const std::string& key) {
+        const auto it = context.find(key);
+        if (it == context.end()) return 0.f;
+        for (const auto& next : it->second) {
+            if (next.word == form) return std::log1p(static_cast<float>(next.count));
+        }
+        return 0.f;
+    };
+    // Without preceding words the context model is inactive. Give
+    // common spellings a little more weight, centring on the personal
+    // trie frequency so an absent (often personal) word stays neutral.
+    if (last.empty()) return .075f * strength("^") + .006f * (dictionary.form(form).frequency - 140);
+    const auto phrase = (prior.empty() ? "^" : lower(prior)) + " " + lower(last);
+    return std::min(1.4f, std::max(.16f * strength(lower(last)), .35f * strength(phrase)));
+}
+
 Hints Language::predictions(const std::string& prior, const std::string& last) const {
     Hints result;
     auto append = [&](const std::string& key, float boost) {

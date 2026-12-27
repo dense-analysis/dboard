@@ -2,11 +2,58 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <unordered_map>
+
+static void stroke(std::ostream& out, const nlohmann::json& points) {
+    const double t0 = points.front().at("t");
+    out << std::setprecision(9);
+    for (const auto& p : points) {
+        out << '\t' << p.at("x").get<float>() << ',' << p.at("y").get<float>()
+            << ',' << std::llround(p.at("t").get<double>() - t0);
+    }
+    out << '\n';
+}
+
+static std::string target(const nlohmann::json& row) {
+    auto word = row.at("word").get<std::string>();
+    constexpr auto punctuation = ".,!?;:\"()[] ";
+    word.erase(0, word.find_first_not_of(punctuation));
+    word.erase(word.find_last_not_of(punctuation) + 1);
+    return word;
+}
+
+// Compare cold rankings on all strokes, using only contiguous reference
+// history. Keep session identifiers and future prompt text out of the TSV.
+static int words(std::istream& input) {
+    std::deque<std::string> previous;
+    std::string line, session, prompt;
+    int index = -1;
+    bool written = false;
+    while (std::getline(input, line)) {
+        const auto row = nlohmann::json::parse(line);
+        const auto& points = row.at("data");
+        const int i = row.at("word_idx");
+        if (i != index + 1 || row.at("session") != session || row.at("sentence") != prompt) previous.clear();
+        index = i;
+        session = row.at("session");
+        prompt = row.at("sentence");
+        if (points.empty()) { previous.clear(); continue; }
+        auto word = target(row);
+        std::cout << word << '\t';
+        for (const auto& token : previous) std::cout << token << ' ';
+        stroke(std::cout, points);
+        std::transform(word.begin(), word.end(), word.begin(), [](unsigned char c) { return std::tolower(c); });
+        previous.push_back(word);
+        if (previous.size() > 8) previous.pop_front();
+        written = true;
+    }
+    return written ? 0 : 1;
+}
 
 // Local benchmark only. Retain contiguous twelve-word prompts from the
 // public corpus. Replace the session string with an ordinal. The JVM runs
@@ -38,22 +85,14 @@ static int sentences(std::istream& input) {
             index = -1;
             continue;
         }
-        auto word = row.at("word").get<std::string>();
-        constexpr auto punctuation = ".,!?;:\"()[] ";
-        word.erase(0, word.find_first_not_of(punctuation));
-        word.erase(word.find_last_not_of(punctuation) + 1);
+        auto word = target(row);
         if (word.empty()) {
             index = -1;
             continue;
         }
         const auto profile = profiles.emplace(session, profiles.size()).first->second;
-        sample << profile << '\t' << word << std::setprecision(9);
-        const double t0 = points.front().at("t");
-        for (const auto& p : points) {
-            sample << '\t' << p.at("x").get<float>() << ',' << p.at("y").get<float>()
-                   << ',' << std::llround(p.at("t").get<double>() - t0);
-        }
-        sample << '\n';
+        sample << profile << '\t' << word;
+        stroke(sample, points);
         if (++index == 12) {
             std::cout << sample.str();
             written = true;
@@ -67,6 +106,7 @@ static int sentences(std::istream& input) {
 int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) return 2;
     std::ifstream input(argv[1]);
+    if (argc == 3 && std::string(argv[2]) == "--words") return words(input);
     if (argc == 3) return std::string(argv[2]) == "--sentences" ? sentences(input) : 2;
     std::string line;
     int written = 0;

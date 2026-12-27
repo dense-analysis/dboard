@@ -58,6 +58,24 @@ controlled scores, changes in confidence and a profile reload.
 SwipePreferencesTest checks how strong a disagreement can be.
 Optional model tests require a working host decoder when requested.
 
+### Compare the two rankings on the same stroke
+
+Export the public recordings with the contiguous reference history
+before each word. This check uses the actual Kotlin adapter, JNI and
+Android trace filter. It excludes practice, app latency and user
+interface interactions.
+
+    build/host/gesture_samples test.jsonl --words > .ignored/words.tsv
+    ./gradlew :testDebugUnitTest --tests org.dboard.SwipeReplayTest \
+        -PswipeModels="$MODEL_DIR" -PswipeStrokes=.ignored/words.tsv
+
+For each eligible stroke compare the highest original FUTO score with
+the new first choice. Report both correct answers gained and correct
+answers displaced. Both see the same gesture and at most eight earlier
+words. No target goes into the history for its own stroke. This replay
+can use the correct previous words even when the decoder missed them.
+Use the sentence replay to see how mistakes affect later words.
+
 ## Synthetic strokes
 
 SwipeReplayTest draws 12 distinct 12-word prompts from home, travel

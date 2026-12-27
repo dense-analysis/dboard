@@ -22,6 +22,13 @@ the [personal dictionary](personalisation.md). Private fields skip
 personal data. Pausing briefly at a turn can help with repeated letters.
 Proper names outside the dictionaries may need to be typed.
 
+On a close call the keyboard checks where you started and lifted,
+how far you travelled and which words usually follow the text
+already entered. If you picked a different word in this phrase before,
+that choice can outweigh a general prediction. The original remains
+available as an alternative. These checks use local data and the
+same model run. See [how feedback works](../technical/typing-plan.md).
+
 With learning enabled, erase the whole swiped word and try again
 within eight seconds. A similar stroke can now insert a close
 alternative. The original stays available in the strip. Backspace

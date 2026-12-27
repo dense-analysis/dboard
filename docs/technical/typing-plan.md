@@ -90,7 +90,16 @@ evidence for future guesses, especially at sentence starts.
    temporary trie has a stable handle. Clear it after the call, even on
    failure. No file access, second encoder or background training is
    needed. Sentence starts supply no extra trie.
-4. Compare scores only within this swipe. Personal ranking must find
+4. Preserve the raw CTC, context and combined scores. If the first
+   two results differ by at most two units, compare the first four.
+   Measure start and lift errors in key pitches. With previous words,
+   also compare total travel with the route between key centres and
+   consult the stronger of two bundled phrase counts. Require a
+   quarter unit more evidence if both model components agree. At
+   sentence start, give common spellings a small boost and halve
+   the weight on endpoints. Limit the change relative to first
+   place to two units. Leave the deeper results for personal ranking.
+5. Compare scores only within this swipe. Personal ranking must find
    the spelling among FUTO's candidates. Display one insertion and
    up to three alternatives. A promoted word leaves the original
    available in the strip. Preserve the original through edits,
@@ -110,7 +119,7 @@ and the user chose “logs”. Compare the gap between the scores for those
 two words on the next gesture. A tiny gap between first and second
 says little about a distant fourth option.
 
-| Evidence in the same context | Maximum gap on the next swipe |
+| Evidence in the same context | Initial gap on the next swipe |
 | --- | --- |
 | Sentence start, same rejected winner | 1.25 per correction |
 | One previous word, first correction | 1.25 |
@@ -120,12 +129,23 @@ says little about a distant fourth option.
 | Only a shorter fallback row matches | No automatic change |
 
 For repeated explicit corrections of the same winner, use the gap
-seen at selection, rounded up with one unit of slack. Keep at least
-the first allowance and cap it at 10 or 18 for one or two previous
-words. Without an observed gap, e.g. after fully retyping a missing
+seen at selection, rounded up with one unit of slack. A new, closer
+selection can reduce this allowance by one unit at a time. Keep at
+least the first allowance and cap it at 10 or 18 for one or two
+previous words. Without an observed gap, as after retyping a missing
 word, allow four more units per repeat. A different winner can use
 this count only with two matching previous words. Cap correction
 counts at three. Sentence starts always keep their own smaller limit.
+
+Generic tie breaking cannot increase the gap a correction must clear.
+With two matching words, check why a correction lost. A rare name
+within two raw motion units of the winner can recover up to half
+the language disadvantage, capped at four extra units. When the
+language model favours the correction and a measured allowance
+supports it, allow another 1.5 units of variation instead. Keep
+the overall cap. Both adjustments require the same rejected winner.
+For a different mistake a better motion score can lift the initial
+limit from 1.25 to 2.5. Missing scores leave the basic rule in place.
 
 These are empirical choices for the pinned English model. Recheck
 them when changing models. A close call should not become a rule

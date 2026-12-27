@@ -156,7 +156,10 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                     // stroke. A different rejected winner has its own margin.
                     val measured = gap?.takeIf { it.isFinite() && it >= 0f }
                         ?.let { kotlin.math.ceil(it + 1f).toInt().coerceAtMost(MAX_ALLOWANCE) }
-                    val allowance = measured ?: if (same) previous?.allowance ?: 0 else 0
+                    // Similar motions vary. Let a high margin decay as
+                    // subsequent selections show progressively closer ties.
+                    val last = if (same) previous?.allowance ?: 0 else 0
+                    val allowance = if (measured == null) last else maxOf(last - 1, measured)
                     Correction(winner, minOf(3, repeats + 1), allowance)
                 }
             }
@@ -240,7 +243,7 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         fun rejected(word: String) = erased.any { it.equals(word, ignoreCase = true) }
         if (!rejected(ranked.first())) return ranked
         val alternative = visible.take(4).firstOrNull {
-            !rejected(it.word) && best.score - it.score in 0f..3f
+            !rejected(it.word) && best.ranking - it.ranking in 0f..3f
         } ?: return ranked
         return (listOf(alternative.word) + ranked).distinct().take(4)
     }
@@ -266,15 +269,20 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         val correction = corrected?.correction
         val candidate = match(preferred) ?: return words
         if (candidate == best) return words
-        val gap = best.score - candidate.score
-        if (!gap.isFinite() || gap < 0f) return words
+        val difference = best.ranking - candidate.ranking
+        if (!difference.isFinite() || difference < 0f) return words
+        // A tie-break from generic phrase counts or the lift position
+        // should not increase the hurdle for an individual correction.
+        val gap = if (correction != null) {
+            minOf(difference, (best.score - candidate.score).coerceAtLeast(0f))
+        } else difference
         val repeated = context.last != 0L && preferred.uses >= 2 && exact.any { it === preferred }
         if (candidate.word !in words && correction == null && !repeated) return words
         // Measured in final-score units for the pinned English model.
         // Repeated choices while tapping can break a close tie in the
         // same phrase. Only an actual correction can carry more weight.
         val promote = when {
-            correction != null -> gap <= correction.limit(context, winner)
+            correction != null -> gap <= correction.budget(context, winner, best, candidate)
             repeated && preferred.correction == null && preferred.score >= 4 &&
                 exact.none { it.id == winner && it.score >= preferred.score } ->
                     gap <= if (context.prior != 0L) 1.25f else .5f
@@ -282,6 +290,26 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         }
         val head = if (promote) listOf(candidate.word, best.word) else listOf(best.word, candidate.word)
         return (head + words).distinct().take(4)
+    }
+
+    private fun Correction.budget(
+        context: Context, winner: Long, best: SwipeCandidate, candidate: SwipeCandidate,
+    ): Float {
+        val base = limit(context, winner)
+        val languageGap = best.lmScore - candidate.lmScore
+        val motionGap = best.ctcScore - candidate.ctcScore
+        if (context.prior == 0L || !languageGap.isFinite() || !motionGap.isFinite()) return base
+        // An uncommon name can fit the gesture yet lose heavily on
+        // general language statistics. Discount only that disagreement
+        // for the same mistake. For a different one, require the raw
+        // motion to favour the correction and keep the tie close.
+        if (rejected != winner) return if (motionGap < 0f) maxOf(base, 2.5f) else base
+        val extra = when {
+            motionGap <= 2f && languageGap > 0f -> minOf(.5f * languageGap, 4f)
+            languageGap < 0f && allowance >= base -> 1.5f
+            else -> 0f
+        }
+        return minOf(MAX_ALLOWANCE.toFloat(), base + extra)
     }
 
     fun snapshot() = Snapshot(salt, hidden.toSet(), evidence.toMap(), rows.toMap())

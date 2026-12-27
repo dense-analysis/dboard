@@ -20,6 +20,7 @@ public:
 
     void loadContext(std::string_view counts);
     bool follows(const std::string& prior, uint32_t form) const;
+    float swipePrior(const std::string& prior, const std::string& last, const std::string& word) const;
     Suggestions suggest(const std::string& input, const std::string& prior,
                         const std::string& last, const std::vector<float>& offsets,
                         bool usePersonal = true,
