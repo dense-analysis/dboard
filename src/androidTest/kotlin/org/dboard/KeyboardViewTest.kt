@@ -428,6 +428,57 @@ class KeyboardViewTest {
         assertEquals(fields.size, actions.gestures.size)
     }
 
+    @Test fun trailTapersFadesAndClearsInBothThemes() = onMain {
+        for (theme in listOf(Theme.LIGHT, Theme.DARK)) {
+            val image = Bitmap.createBitmap(240, 40, Bitmap.Config.ARGB_8888)
+            val trail = SwipeTrail()
+            val painter = TrailPainter()
+            val colours = Colours.of(runner.targetContext, theme)
+            fun render(at: Long) {
+                image.eraseColor(0)
+                trail.frame(at, 6f, true)
+                painter.draw(Canvas(image), trail, colours)
+            }
+            fun alpha(x: Int, y: Int) = image.getPixel(x, y) ushr 24
+            fun thickness(x: Int) = (0 until image.height).count { alpha(x, it) > 0 }
+            for (i in 0..20) trail.add(20f + 10 * i, 20f, i * 10L)
+            trail.release(200)
+            render(200)
+            assertTrue(thickness(40) in 1 until thickness(200))
+            val full = alpha(220, 20)
+            assertTrue(full > 200)
+            render(300)
+            assertEquals(0, thickness(40))
+            assertTrue(alpha(220, 20) in 1 until full)
+            render(350)
+            assertEquals(0, thickness(220))
+        }
+    }
+
+    @Test fun passwordsKeepTheGestureAndHideTheTrail() = onMain {
+        val actions = Actions()
+        val board = Keyboard(screen(360, 720, 160), actions)
+        val grid = board.keys
+        fun render() = Bitmap.createBitmap(grid.width, grid.height, Bitmap.Config.ARGB_8888).also {
+            grid.draw(Canvas(it))
+        }
+        for (field in listOf(Field(), Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD, 0))) {
+            board.configure(field, options)
+            board.arrange()
+            val before = render()
+            val start = SystemClock.uptimeMillis()
+            grid.touch(start, MotionEvent.ACTION_DOWN, 0 to "t")
+            grid.touch(start + 75, MotionEvent.ACTION_MOVE, 0 to "h")
+            assertEquals(field.sensitive, before.sameAs(render()))
+            grid.touch(start + 150, MotionEvent.ACTION_UP, 0 to "e")
+            grid.cancelTouch()
+            assertTrue(before.sameAs(render()))
+        }
+        assertEquals(2, actions.gestures.size)
+        assertArrayEquals(actions.gestures[0].x, actions.gestures[1].x, .0001f)
+        assertArrayEquals(actions.gestures[0].time, actions.gestures[1].time, .0001f)
+    }
+
     @Test fun recordedTraceSurvivesBatchingAndNumberRow() {
         val line = runner.context.assets.open("gestures.tsv").bufferedReader().use { it.readLine() }
         val trace = line.split('\t').drop(1).map { it.split(',').map(String::toFloat) }

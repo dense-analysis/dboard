@@ -50,8 +50,14 @@ context. Password fields also hide the swipe trail. See
 DBoard checks for sustained jitter once you lift your finger. It leaves
 short paths and isolated corners alone. On very uneven traces it smooths
 the interior points while keeping the first and last positions and the
-original timing. The trail still follows the raw touch events. This runs
-on the language worker and needs no setting or extra model.
+original timing. This runs on the language worker and needs no setting
+or extra model.
+
+The trail tapers along the last 230 ms of movement. It follows your
+finger, then retracts and fades over 150 ms when you lift. Turn off
+system animations to remove the fade and retraction. Password fields
+skip the trail entirely. Drawing uses a separate, fixed-size buffer so
+the recogniser still sees the whole swipe, even after a pause.
 
 Board.kt, Touch.kt, Trace in Gesture.kt, LanguageWorker.kt, Swipe.kt
 and Typing.kt handle the path from touch to insertion. See [technical

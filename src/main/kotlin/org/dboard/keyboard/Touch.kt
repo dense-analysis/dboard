@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.keyboard
 
+import android.animation.ValueAnimator
 import android.graphics.*
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -40,10 +41,8 @@ internal class Touch(private val grid: KeyGrid) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val trail = Path()
-    private var endTime = 0L
-    private var lastX = 0f
-    private var lastY = 0f
+    private val trail = SwipeTrail()
+    private val painter = TrailPainter()
     private var ribbon: Ribbon? = null
     private var preview = ""
 
@@ -103,9 +102,7 @@ internal class Touch(private val grid: KeyGrid) {
         }
         if (canSwipe(tile)) {
             trace?.add(downX, downY, event.eventTime)
-            trail.moveTo(downX, downY)
-            lastX = downX
-            lastY = downY
+            if (!grid.policy.sensitive) trail.add(downX, downY, event.eventTime)
         }
         grid.postDelayed(hold, if (tile.key.action == Action.DELETE) 385L else longPress)
     }
@@ -164,10 +161,7 @@ internal class Touch(private val grid: KeyGrid) {
             tile.key.action == Action.DELETE && grid.policy.canMove -> erase(dx)
             canSwipe(tile) -> {
                 trace?.add(x, y, time)
-                if (x == lastX && y == lastY) return
-                trail.quadTo(lastX, lastY, (lastX + x) / 2, (lastY + y) / 2)
-                lastX = x
-                lastY = y
+                if (!grid.policy.sensitive) trail.add(x, y, time)
                 if (trace?.swipe == true) {
                     mode = Mode.GLIDE
                     tile.isPressed = false
@@ -223,10 +217,13 @@ internal class Touch(private val grid: KeyGrid) {
         when (mode) {
             Mode.TAP -> if (tile === shift && time - shiftAt >= longPress) grid.actions.caps() else press(tile, time)
             Mode.GLIDE -> {
-                trail.lineTo(lastX, lastY)
-                endTime = SystemClock.uptimeMillis()
                 val result = trace?.finish()
-                if (result == null) press(tile, time) else grid.actions.gesture(result)
+                if (result == null) {
+                    press(tile, time)
+                } else {
+                    trail.release(time)
+                    grid.actions.gesture(result)
+                }
             }
             Mode.HOLD -> ribbon?.selected()?.let { grid.actions.alternate(it) }
             Mode.ERASE -> if (moved > 0) grid.actions.delete(moved)
@@ -259,12 +256,12 @@ internal class Touch(private val grid: KeyGrid) {
         preview = ""
         ribbon = null
         trace?.clear()
+        if (!trail.released) trail.clear()
         grid.invalidate()
     }
 
     private fun clearPath() {
-        endTime = 0
-        trail.rewind()
+        trail.clear()
         clear()
     }
 
@@ -275,17 +272,11 @@ internal class Touch(private val grid: KeyGrid) {
 
     fun draw(canvas: Canvas) {
         val colours = grid.colours
-        if (!grid.policy.sensitive && (mode == Mode.GLIDE || endTime != 0L)) {
-            val age = if (endTime == 0L) 0 else SystemClock.uptimeMillis() - endTime
-            pen.style = Paint.Style.STROKE
-            pen.color = colours.trail
-            pen.strokeWidth = grid.dp(7).toFloat()
-            pen.alpha = ((1f - age / 160f) * 168).toInt().coerceIn(0, 168)
-            canvas.drawPath(trail, pen)
-            pen.style = Paint.Style.FILL
-            canvas.drawCircle(lastX, lastY, grid.dp(6).toFloat(), pen)
-            if (endTime != 0L && age < 160) grid.postInvalidateOnAnimation()
-            else if (age >= 160) endTime = 0
+        if (!grid.policy.sensitive && (mode == Mode.GLIDE || trail.released)) {
+            val radius = min(4.5f * grid.resources.displayMetrics.density, grid.rowHeight * .12f)
+            val next = trail.frame(SystemClock.uptimeMillis(), radius, ValueAnimator.areAnimatorsEnabled())
+            painter.draw(canvas, trail, colours)
+            if (next) grid.postInvalidateOnAnimation()
         }
         ribbon?.draw(canvas, pen)
         if (preview.isNotEmpty()) {
