@@ -26,9 +26,13 @@ class EditorActivity : Activity() {
         container.setPadding(12 * dp, 5 * dp, 12 * dp, 8 * dp)
         container.setBackgroundColor(Color.WHITE)
         var images = intent.getBooleanExtra("images", false)
+        val voice = intent.getStringExtra("voice")
         editor = object : EditText(this) {
             override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
                 val target = super.onCreateInputConnection(info) ?: return null
+                // Keep a real editable connection while asking the IME for
+                // raw key events, as terminal-style applications do.
+                if (voice == "raw") info.inputType = InputType.TYPE_NULL
                 if (!images) return target
                 info.contentMimeTypes = arrayOf("image/*")
                 return object : InputConnectionWrapper(target, false) {
@@ -116,6 +120,19 @@ class EditorActivity : Activity() {
         editor.background = null
         editor.isSaveEnabled = false
         container.addView(editor, LinearLayout.LayoutParams(-1, 0, 1f))
+        when (voice) {
+            "search", "address" -> {
+                val search = voice == "search"
+                editor.inputType = InputType.TYPE_CLASS_TEXT or if (search) InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    else InputType.TYPE_TEXT_VARIATION_URI
+                editor.privateImeOptions = "nm,org.dboard.fixture.noMicrophoneKey"
+                editor.imeOptions = if (search) EditorInfo.IME_ACTION_SEARCH else EditorInfo.IME_ACTION_GO
+                editor.setText("old query")
+                editor.selectAll()
+            }
+            "raw" -> editor.privateImeOptions = "nm"
+            "number" -> editor.inputType = InputType.TYPE_CLASS_NUMBER
+        }
         setContentView(container)
         editor.requestFocus()
     }

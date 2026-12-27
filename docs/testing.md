@@ -1,5 +1,31 @@
 # Testing
 
+## Remote speech input, 27 December 2026
+
+On a disposable Android 11 emulator in aeroplane mode, the selected
+DBoard service delivered text across processes to the editor fixture.
+The test used recorded speech with a controlled decoder. The editor
+showed `Teh short` before Stop. Cancel restored `Teh`. The next attempt
+finished as `The short film`, then a tap inserted the next word with a
+space. The search and URL tests replaced a selected query once, even
+with both microphone suppression hints. A raw connection received one
+commit and the number pad had no Dictate button.
+
+Use a dedicated API 29+ profile with the debug app, debug test APK
+and fixture installed. Select DBoard, enable correction, install a
+voice model and grant microphone permission. Run the following check.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class org.dboard.LiveSpeechTest \
+        -e liveSpeech true org.dboard.test/$runner
+
+The test replaces capture and decoding only in the instrumented
+process. No test input is accepted by the shipped service. A first
+run timed out while System UI stalled during model checks. The
+isolated rerun passed. Separately, DictationTest processed recorded
+audio with the real Parakeet Ultra decoder. Neither check measures
+microphone quality or latency on a phone.
+
 ## Swipe and tap learning, 26 December 2026
 
 The [design notes](technical/typing-plan.md) record the request to
