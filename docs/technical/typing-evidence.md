@@ -76,6 +76,29 @@ words. No target goes into the history for its own stroke. This replay
 can use the correct previous words even when the decoder missed them.
 Use the sentence replay to see how mistakes affect later words.
 
+### Does learning transfer to another recorded stroke?
+
+Use the same exported words, replacing `-PswipeStrokes` with
+`-PswipeTransfer`. Pair consecutive occurrences of each nonempty
+context of up to three words, pooling sessions in file order. Give
+the earlier indexed word two votes in a fresh profile. Simulate a
+pick if recognised, otherwise a correction. Only score the later
+gesture and compare against the empty profile on that same gesture.
+Do not use its target to select a hint.
+
+| Split | Next target | Pairs | Empty correct | Gained | Lost |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Dev | Same | 737 | 730 | 3 | 0 |
+| Dev | Different | 6,979 | 6,426 | 0 | 1 |
+| Test | Same | 587 | 585 | 2 | 0 |
+| Test | Different | 6,064 | 5,615 | 0 | 0 |
+
+The displaced correct answer stayed visible. The test counts pairs
+of different recordings, including strokes from different people.
+It simulates two confirmations from one earlier example. Most repeats
+already worked without learning. These results give little information
+about unusual words or the gains a particular person will see.
+
 ## Revising the ranking and learning from picks, 27 December
 
 Using the public splits above, compare the same FUTO results before

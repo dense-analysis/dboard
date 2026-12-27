@@ -392,6 +392,81 @@ class SwipeReplayTest {
         }
     }
 
+    // Pair adjacent occurrences of the same context in file order. The
+    // next gesture can come from a different person and seek a different
+    // word. Give the earlier feedback two votes as a stress test.
+    @Test fun transferAcrossIndependentStrokes() {
+        val input = System.getProperty("dboard.transfer").orEmpty()
+        assumeTrue("Optional public stroke set", input.isNotEmpty())
+        data class Pick(val word: String, val wrong: String?, val gap: Float?)
+        class Totals {
+            var count = 0
+            var cold = 0
+            var gained = 0
+            var lost = 0
+            var hidden = 0
+            override fun toString() = "n=$count cold=$cold gained=$gained lost=$lost hidden=$hidden"
+        }
+        val file = File(input)
+        val seen = HashSet<String>()
+        val repeated = HashSet<String>()
+        fun key(line: String) = line.substringAfter('\t').substringBefore('\t').trim()
+            .split(' ').takeLast(3).joinToString(" ")
+        file.forEachLine { line ->
+            val phrase = key(line)
+            if (phrase.isNotEmpty() && !seen.add(phrase)) repeated.add(phrase)
+        }
+        val last = HashMap<String, Pick>()
+        val same = Totals()
+        val other = Totals()
+        val memory = WordPreferences()
+        withSource { source ->
+            file.forEachLine { line ->
+                val phrase = key(line)
+                if (phrase !in repeated) return@forEachLine
+                val cells = line.split('\t')
+                val gesture = recorded(cells.drop(2)) ?: return@forEachLine
+                val history = cells[1].trim().split(' ')
+                val context = memory.context(phrase) ?: return@forEachLine
+                val engine = source.engine
+                val raw = engine.recognize(source.words, false, gesture, history)
+                val best = raw.firstOrNull() ?: return@forEachLine
+                val prior = last.remove(phrase)
+                if (prior != null) {
+                    memory.clear()
+                    val signal = if (prior.wrong == null) WordPreferences.Signal.CHOSEN
+                        else WordPreferences.Signal.CORRECTED
+                    repeat(2) { memory.record(context, prior.word, signal, prior.wrong, gap = prior.gap) }
+                    val hint = memory.swipeHint(context)
+                    val results = if (hint == null) raw
+                        else engine.recognize(source.words, true, gesture, history, hint)
+                    val ranked = memory.rankSwipe(context, results)
+                    val expected = cells[0]
+                    val stats = if (prior.word.equals(expected, true)) same else other
+                    val before = best.word.equals(expected, true)
+                    val after = ranked.firstOrNull().equals(expected, true)
+                    stats.count++
+                    if (before) stats.cold++
+                    if (!before && after) stats.gained++
+                    if (before && !after) stats.lost++
+                    if (before && ranked.none { it.equals(expected, true) }) stats.hidden++
+                }
+                // Only teach the next trial after scoring this trial. Skip
+                // names that would require admission to a personal dictionary.
+                val word = cells[0]
+                if (Vocabulary.valid(word) && source.words.membership(word) == Membership.INDEXED) {
+                    val wrong = best.word.takeUnless { it.equals(word, true) }
+                    val gap = raw.find { it.word.equals(word, true) }?.let { best.ranking - it.ranking }
+                    last[phrase] = Pick(word, wrong, gap)
+                }
+            }
+        }
+        println("transfer repeat=$same")
+        println("transfer different=$other")
+        assertTrue(same.count + other.count > 0)
+        assertEquals(0, same.hidden + other.hidden)
+    }
+
     // Isolate the effect of erasing a result. Also erase correct words
     // to measure the cost if the user actually wants the original again.
     private fun retryErasedWords(source: Source, examples: List<Example>) {

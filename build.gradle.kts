@@ -71,6 +71,7 @@ android {
         it.systemProperty("dboard.swipe", providers.gradleProperty("swipeModels").orNull.orEmpty())
         it.systemProperty("dboard.sentences", providers.gradleProperty("swipeSentences").orNull.orEmpty())
         it.systemProperty("dboard.strokes", providers.gradleProperty("swipeStrokes").orNull.orEmpty())
+        it.systemProperty("dboard.transfer", providers.gradleProperty("swipeTransfer").orNull.orEmpty())
         it.systemProperty("dboard.verifyDownloads", providers.gradleProperty("verifyDownloads").orNull.orEmpty())
         it.systemProperty("dboard.speech", providers.gradleProperty("speechData").orNull.orEmpty())
         it.systemProperty("dboard.meeting", providers.gradleProperty("meeting").orNull.orEmpty())
