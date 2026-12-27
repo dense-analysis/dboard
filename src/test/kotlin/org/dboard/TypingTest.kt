@@ -126,6 +126,62 @@ class TypingTest {
         source.gesture!!(results.toList())
     }
 
+    @Test fun closingConfirmsOnlyTheLastExplicitPickStillVisibleInItsOwnEditor() {
+        fun select(): Typing {
+            editor.text = "we need "
+            editor.select(editor.text.length, editor.text.length)
+            return open().apply { choose("two") }
+        }
+        val memory = vocabulary.preferences
+        val detached = select()
+        val reads = editor.reads
+        detached.close(keepChoice = false)
+        assertEquals(reads, editor.reads)
+        select().apply {
+            editor.text = "we need ten"
+            close()
+        }
+        select().apply { backspace(); close() }
+        select().apply { vocabulary.clear(); close() }
+        assertEquals("", memory.snapshot().encode())
+        select().close()
+        val saved = memory.snapshot().encode()
+        val restored = WordPreferences.load(saved)
+        assertEquals(listOf("two"), restored.rank(restored.context("we need"), emptyList()))
+        assertNull(restored.swipeHint(restored.context("they need")!!))
+        editor.text = ""
+        editor.select(0, 0)
+        open().apply { swipe("we"); swipe("need"); swipe("one", "two"); close() }
+        assertEquals(saved, memory.snapshot().encode())
+    }
+
+    @Test fun choosingAnAlternativeFixTwiceChangesOnlyTheMatchingPhraseAndPreservesUndo() {
+        fun typo(prefix: String, field: Field = Field(), options: Options = Options()): Typing {
+            editor.text = prefix
+            editor.select(prefix.length, prefix.length)
+            return open(field, options).apply { typeAll("teh") }
+        }
+        repeat(2) {
+            typo("all new ").apply {
+                assertEquals("the", suggestionAt(1))
+                choose("tech")
+                type(" ", 2000)
+                close()
+            }
+        }
+        assertEquals("the", typo("this new ").suggestionAt(1))
+        assertEquals("the", typo("all new ", Field(privateMode = true)).suggestionAt(1))
+        assertEquals("the", typo("all new ", options = Options(learn = false)).suggestionAt(1))
+        val typing = typo("all new ")
+        assertEquals("tech", typing.suggestionAt(1))
+        typing.type(" ", 2000)
+        assertEquals("all new tech ", editor.text)
+        typing.backspace()
+        assertEquals("all new teh", editor.text)
+        typing.type(" ", 2100)
+        assertEquals("all new teh ", editor.text)
+    }
+
     @Test fun erasingRepeatedSwipesTriesOtherPlausibleWordsAndKeepsTheOriginalAvailable() {
         val typing = open()
         fun retry() = typing.swipe("cat", "car", "cap", "can")

@@ -1,6 +1,6 @@
 # Typing experiments and evidence
 
-26 December 2026. Read the [design decisions](typing-plan.md) alongside
+27 December 2026. Read the [design decisions](typing-plan.md) alongside
 these results. All inputs were invented examples or public datasets.
 We did not collect anyone's private typing. The phone tests described
 in older guides predate this patch.
@@ -75,6 +75,40 @@ answers displaced. Both see the same gesture and at most eight earlier
 words. No target goes into the history for its own stroke. This replay
 can use the correct previous words even when the decoder missed them.
 Use the sentence replay to see how mistakes affect later words.
+
+## Revising the ranking and learning from picks, 27 December
+
+Using the public splits above, compare the same FUTO results before
+and after the geometry and phrase checks. The final score already
+includes the neural context model when available. On a tie the first
+returned maximum wins. This is a paired JVM test, so the raw baseline
+can differ slightly from the older native-only results.
+
+| File | Swipes | Raw first | Fixed | Displaced | New first | In four |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dev | 52,648 | 48,641 | 191 | 83 | 48,749 | 50,535 |
+| Test | 48,517 | 44,818 | 180 | 80 | 44,918 | 46,648 |
+
+With only endpoint and phrase adjustments the gains were 79 and 75
+on balance. Checking distance travelled with history, strengthening
+the frequency prior without history and requiring more evidence when
+both model components agree raised them to 108 and 100. Simply adding
+raw motion or language scores to the final score could hurt. Both
+splits have informed development. Neither is a blind evaluation.
+
+With the three-word cache, choosing suggestions during tap practice
+made 22, 31 and 125 of the synthetic targets available as next words.
+The two later swipe rounds inserted 144 and 143 intended words.
+Eleven sentences passed twice, up from ten on the branch baseline.
+With swipe practice all twelve passed twice. A separate control
+replays six variations of seven other words after repeatedly picking
+GitHub in the same phrase. Each correct insertion remained correct.
+
+PreferencesTest checks version 1 and 2 upgrades, row ageing, phrase
+backoff, corruption and removal. TypingTest and SwipePreferencesTest
+cover immediate undo, closing an editor, exact spelling feedback and
+deliberately picking a word that is unlikely in general English.
+The following sections retain the 26 December baseline and methods.
 
 ## Synthetic strokes
 

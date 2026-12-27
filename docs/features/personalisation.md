@@ -55,6 +55,19 @@ swipe winners and automatic corrections earn no points. You can undo
 a prediction immediately without teaching it. Undoing an automatic
 correction protects the original spelling for the current process.
 
+An accepted completion or next word helps later swipes in the same
+phrase. DBoard checks up to three preceding words, so “coffee in the”
+and “stars in the” can have different favourites. A single pick can
+break a close tie when the finger movement also favours that word.
+After repeated picks a name can overcome a low language score. The
+name still has to fit the motion and appear in the decoder results.
+Shorter matches can help the strip without changing the insertion.
+
+The next word, a space or a successful send confirms your pick.
+Closing the keyboard can also confirm a known suggestion if DBoard
+can still verify it in the original field. Moving the cursor, undoing
+or switching to a different editor first discards the pending pick.
+
 For example, change “my cat” to “my car” by tapping an alternative or
 by editing the word. Continue typing to confirm. A future ambiguous
 swipe after “my” can favour “car”. A clear stroke for “cat” can
@@ -72,15 +85,18 @@ place starts fresh. DBoard never saves the path.
 ## Storage
 
 The model keeps eight successors for each of 1,024 recent contexts.
-Scores stop at 255. It keeps evidence for up to 256 unfamiliar spellings.
+When a row reaches 32 points its counts are halved on the next use.
+This lets new habits overtake old ones. It keeps evidence for up to
+256 unfamiliar spellings.
+
 Contexts, rejected words, first observations and hidden words use
 salted 64-bit identifiers derived from SHA-256. A dictionary can
-help someone guess the original words. Confirmed
-successors also store their spelling for display. The binary records are
+help someone guess the original words. Confirmed successors also
+store their spelling for display. The binary records are
 Base64 encoded in private preferences. This encoding provides no secrecy.
 The model does not store sentences, app names or timestamps.
 
-Ordinary changes are batched for up to three seconds. Explicit dictionary
-changes request a write immediately. Killing the process before a write
-completes can lose recent changes. See [privacy](../privacy.md) and
-the [verification notes](../testing.md#swipe-and-tap-learning-26-december-2026).
+Ordinary changes are batched for up to three seconds. Leaving the
+editor or changing the dictionary requests a write immediately.
+Killing the process before a write completes can lose recent changes.
+See [privacy](../privacy.md) and [tests](../technical/typing-evidence.md).

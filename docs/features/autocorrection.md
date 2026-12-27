@@ -21,6 +21,12 @@ The engine chooses any automatic fix before adding these completions
 and keeps that fix visible. A fuzzy match to a name can otherwise
 displace a useful spelling correction.
 
+With learning on, selecting the same alternative spelling twice for a
+typo in the same phrase can change which fix goes in the centre and
+gets applied. The offered word must still be available. This only
+redirects an existing fix. It cannot make a known word or a protected
+spelling eligible for automatic replacement.
+
 The alpha compares the squared distances to the pressed and proposed
 keys and weights vertical misses more heavily. A two-letter unknown
 word can be changed only for a close, common two-letter candidate

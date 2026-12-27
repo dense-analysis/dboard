@@ -55,6 +55,10 @@ class DBoardApp : Application() {
         scheduled = main.postDelayed(flushLearning, 3000)
     }
 
+    internal fun savePendingChoices() {
+        if (scheduled) persistLearning()
+    }
+
     // Save explicit additions and removals with their learning in a single
     // edit. Continuous typing must not postpone the next flush indefinitely.
     private fun persistLearning(words: Set<String>? = null) {

@@ -79,8 +79,8 @@ evidence for future guesses, especially at sentence starts.
    from the current sentence. The final score already includes its
    context model when available. Adding that prediction again would
    count the same evidence twice.
-2. Usually request four results. With a specific correction or repeated
-   word after a matching prefix of previous words, give one confirmed
+2. Usually request four results. With a specific correction, repeated
+   word or explicit pick in a matching phrase, give one confirmed
    spelling a small additional trie for this search. Take the spelling
    and frequency from the active dictionary. This lets FUTO score paths
    pruned from the large trie. All tries use the same neural pass.
@@ -107,12 +107,22 @@ evidence for future guesses, especially at sentence starts.
 
 ## How much a choice counts
 
-One table covers words after one or two other words and starts of
-sentences. Update the shorter row as a fallback. Only the exact
+One table covers up to three preceding words and sentence starts.
+Update all shorter nonempty suffixes as fallbacks. Only the exact
 context can overrule a swipe. An ordinary completed literal adds one
 point, a choice adds two and a correction adds five. Reduce the rejected
 word by the same amount. The points order the history. They are on
 a different scale from the decoder scores.
+
+This is a small adaptive cache alongside a fixed neural model. For
+background see [Adhikary and Vertanen on personalisation][cache].
+Do no model training on the phone. At 32 total points, halve the
+row before adding the new evidence. Forget entries rounded down to
+zero. Clear readable spellings and automatic promotion evidence for
+entries reduced to one point. Keep only the eight highest scores,
+breaking ties by the most recent confirmation.
+
+[cache]: https://www.keithv.com/pub/personalization/adhikary23_interspeech.pdf
 
 For example, suppose the gesture after “please send” yielded “legs”
 and the user chose “logs”. Compare the gap between the scores for those
@@ -127,6 +137,14 @@ says little about a distant fourth option.
 | Two previous words, a new mistake | 1.25 after one correction |
 | Repeated uses worth four points | 0.5 after one word, 1.25 after two |
 | Only a shorter fallback row matches | No automatic change |
+
+After two or three words, a confirmed pick with a better motion
+score can win within 0.75 units. Two picks raise this to 2.5. If
+the motion scores differ by at most one against the preferred word,
+also consider the general language penalty. Offset at most 70% of
+the raw language gap, capped at 5.5 extra units above 1.25. The pinned
+model multiplies this component by 0.7016. A preference cannot
+insert a word absent from this gesture's results.
 
 For repeated explicit corrections of the same winner, use the gap
 seen at selection, rounded up with one unit of slack. A new, closer
@@ -143,7 +161,9 @@ within two raw motion units of the winner can recover up to half
 the language disadvantage, capped at four extra units. When the
 language model favours the correction and a measured allowance
 supports it, allow another 1.5 units of variation instead. Keep
-the overall cap. Both adjustments require the same rejected winner.
+the overall cap. Repeated selections matching three previous words
+can also use one extra unit on a measured gap. Apply only one such
+adjustment and require the same rejected winner.
 For a different mistake a better motion score can lift the initial
 limit from 1.25 to 2.5. Missing scores leave the basic rule in place.
 
@@ -156,10 +176,11 @@ word cancels a promotion without creating the opposite rule.
 
 - Typing holds one pending observation. Settle it after a successful
   boundary, including an implicit space, a following prediction or
-  a successful send. Undo, an immediate edit or leaving the field can
-  discard it. Punctuation waits for separation so a domain fragment
-  cannot teach a name. Swipes and automatic fixes never teach their
-  own guesses.
+  a successful send. On close, confirm an explicit known suggestion
+  only after checking the same editor, cursor, text and dictionary.
+  Discard it on undo, an edit or detachment. Punctuation waits for
+  separation so a domain fragment cannot teach a name. Swipes and
+  automatic fixes never teach their own guesses.
 - When the next key overtakes a dictionary request, a small exact
   lookup can check membership on the worker without cancelling newer
   suggestions. Stale replies cannot change text. Discard feedback
@@ -171,7 +192,9 @@ word cancels a promotion without creating the opposite rule.
 - Native spelling decides an automatic fix before allowing personal
   prefix matches of three or more letters. Keep exact personal words
   protected. Skip fuzzy matching of personal names. The literal and
-  the actual fix remain visible.
+  the actual fix remain visible. A repeated explicit spelling choice
+  can redirect an existing fix to another candidate after the same
+  typo and context. Count this separately from swipe corrections.
 - Predictions and completions share this history. They can fill a
   blank strip. Otherwise move one plausible word into reach. Require
   repeated use in that context before introducing an absent word into
@@ -187,9 +210,11 @@ spellings and salted identifiers. No traces, per-swipe score lists,
 sentences, timestamps, app identities or network calls are added.
 
 Version 1 did not distinguish accepted words from automatic guesses.
-The version 2 reader retains removals and reduces those successors
-to anonymous first uses. Discard ambiguous pending evidence. The
-personal dictionary is separate and survives. Invalid learning data
+The version 3 reader retains removals and reduces those successors
+to anonymous first uses. Discard ambiguous pending evidence. Keep
+version 2 counts, removals, corrections and pending names in their
+original contexts. They have no third word or explicit pick counts.
+The personal dictionary is separate and survives. Invalid learning data
 falls back to empty history. For unwanted choices use the bin or
 **Clear words and learning**. See [privacy](../privacy.md).
 

@@ -12,6 +12,82 @@ class SwipePreferencesTest {
     private fun ranked(before: String, vararg scores: Pair<String, Float>) =
         memory.rankSwipe(memory.context(before), scores.map { SwipeCandidate(it.first, it.second) })
 
+    @Test fun correctingTapTyposDoesNotPenaliseAnUnrelatedSwipe() {
+        val phrase = "put the"
+        repeat(3) {
+            memory.record(memory.context(phrase), "box", Signal.CORRECTED, "bxo", spelling = true)
+        }
+        assertEquals("book", ranked(phrase, "book" to 8f, "box" to 3f).first())
+        assertEquals("box", ranked(phrase, "book" to 8f, "box" to 7f).first())
+    }
+
+    @Test fun alternatingASpellingFixAndASwipeFixKeepsBothAfterReload() {
+        val phrase = "send the"
+        val context = memory.context(phrase)!!
+        val swipes = listOf(SwipeCandidate("legs", 7f), SwipeCandidate("logs", 1f))
+        val candidates = listOf("long", "logs")
+        repeat(2) {
+            memory.record(context, "logs", Signal.CORRECTED, "lgos", spelling = true)
+            memory.record(context, "logs", Signal.CORRECTED, "legs", gap = 5.9f)
+        }
+        val saved = memory.snapshot().encode()
+        val restored = WordPreferences.load(saved)
+        assertEquals("logs", restored.correction(context, "lgos", candidates))
+        assertNull(restored.correction(context, "legs", candidates))
+        assertEquals("logs", restored.rankSwipe(context, swipes).first())
+        restored.hide("lgos")
+        assertNull(restored.correction(context, "lgos", candidates))
+        assertEquals("logs", restored.rankSwipe(context, swipes).first())
+        val other = WordPreferences.load(saved)
+        other.hide("legs")
+        other.allow("legs")
+        assertEquals("legs", other.rankSwipe(context, swipes).first())
+        assertEquals("logs", other.correction(context, "lgos", candidates))
+    }
+
+    @Test fun aSpellingChangeCannotSpendTheSwipesRepeatAllowance() {
+        val phrase = "send the"
+        val context = memory.context(phrase)!!
+        memory.record(context, "logs", Signal.CORRECTED, "legs", gap = 5.9f)
+        memory.record(context, "logs", Signal.CORRECTED, "legs", spelling = true)
+        assertEquals("legs", ranked(phrase, "legs" to 7f, "logs" to 1f).first())
+        assertNull(memory.correction(context, "legs", listOf("logs")))
+        memory.record(context, "logs", Signal.CORRECTED, "legs", spelling = true)
+        assertEquals("logs", memory.correction(context, "legs", listOf("logs")))
+        assertEquals("legs", ranked(phrase, "legs" to 7f, "logs" to 1f).first())
+        memory.record(context, "logs", Signal.CORRECTED, "legs", gap = 5.9f)
+        assertEquals("logs", ranked(phrase, "legs" to 7f, "logs" to 1f).first())
+    }
+
+    @Test fun aSingleConfirmedPickNeedsSupportingMotionInTheSpecificPhrase() {
+        val phrase = "please build the"
+        val here = memory.context(phrase)!!
+        val first = SwipeCandidate("passage", 5f, -4f, -1f)
+        val word = SwipeCandidate("package", 4.5f, -2f, -5f)
+        val candidates = listOf(first, word)
+        memory.record(here, "package", Signal.CHOSEN)
+        val restored = WordPreferences.load(memory.snapshot().encode())
+        assertEquals("package", restored.swipeHint(here))
+        assertEquals("package", restored.rankSwipe(here, candidates).first())
+        assertEquals("passage", restored.rankSwipe(restored.context("now build the"), candidates).first())
+        assertEquals("passage", restored.rankSwipe(restored.context("build the"), candidates).first())
+        assertEquals("passage", restored.rankSwipe(here,
+            listOf(first, word.copy(ctcScore = -5f))).first())
+        val stronger = listOf(first, SwipeCandidate("package", 3f, -2f, -5f))
+        assertEquals("passage", restored.rankSwipe(here, stronger).first())
+        val uncommon = listOf(first, SwipeCandidate("package", -1f, -4.5f, -9f))
+        assertEquals("passage", restored.rankSwipe(here, uncommon).first())
+        restored.record(here, "package", Signal.CHOSEN)
+        assertEquals("package", restored.rankSwipe(here, stronger).first())
+        assertEquals("package", restored.rankSwipe(here, uncommon).first())
+        assertEquals("passage", restored.rankSwipe(here,
+            listOf(first, uncommon.last().copy(ctcScore = -6f))).first())
+        assertEquals("passage", restored.rankSwipe(here,
+            listOf(first, uncommon.last().copy(lmScore = -2f))).first())
+        restored.hide("package")
+        assertEquals(listOf("passage"), restored.rankSwipe(here, stronger))
+    }
+
     @Test fun usageAloneNeverChangesTheAutomaticWinner() {
         repeat(256) { memory.record(memory.context(""), "the", Signal.TYPED) }
         assertEquals("he", ranked("", "he" to 1f, "the" to .99f).first())

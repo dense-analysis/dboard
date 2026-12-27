@@ -234,8 +234,29 @@ class SwipeReplayTest {
     }
 
     @Test fun tappingAndChoosingPredictionsHelpSubsequentSwipes() = withSource { source ->
-        exercise(source, synthetic(), taps = true)
+        assertTrue(exercise(source, synthetic(), taps = true) >= 11)
         assertTrue(source.profile.contains("Vexloria"))
+    }
+
+    @Test fun frequentNextWordStillLetsOtherClearStrokesThrough() = withSource { source ->
+        val memory = source.profile.preferences
+        val before = "send the"
+        val context = memory.context(before)!!
+        repeat(3) { memory.record(context, "GitHub", WordPreferences.Signal.CHOSEN) }
+        val hint = memory.swipeHint(context)
+        var correct = 0
+        for (target in listOf("within", "nothing", "link", "package", "details", "report", "logs")) {
+            repeat(6) { attempt ->
+                val stroke = path(target, attempt)
+                val result = source.engine.recognize(source.words, true, stroke, before.history(), hint)
+                val ranked = memory.rankSwipe(context, result)
+                if (result.firstOrNull()?.word.equals(target, true)) {
+                    correct++
+                    assertEquals(target, ranked.first().lowercase())
+                }
+            }
+        }
+        assertTrue(correct >= 30)
     }
 
     @Test fun teachANameByTappingThenPredictSwipeAndRemoveIt() = withSource { source ->

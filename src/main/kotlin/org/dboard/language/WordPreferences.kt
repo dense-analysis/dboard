@@ -15,15 +15,30 @@ import java.util.Base64
  * Accessed on the main thread after loading. Rows are immutable for snapshots.
  */
 class WordPreferences(private val dirty: () -> Unit = {}) {
-    data class Context(val last: Long, val prior: Long = 0)
+    data class Context(val last: Long, val prior: Long = 0, val earlier: Long = 0) {
+        internal fun shorter() = when {
+            earlier != 0L -> Context(last, prior)
+            prior != 0L -> Context(last)
+            else -> null
+        }
+
+        internal fun contains(id: Long) = id == last || id == prior || id == earlier
+    }
     internal data class Choice(
         val id: Long, val spelling: String, val score: Int, val uses: Int,
-        val correction: Correction? = null,
+        val correction: Correction? = null, val selections: Int = 0,
+        val typo: Typo? = null,
     )
+
+    /** Correcting a spelling and a swipe can confirm the same successor
+     * while rejecting different words. Keep these two votes independent. */
+    internal data class Typo(val rejected: Long, val count: Int)
 
     /** The model's ranking can vary even for similar strokes. A correction
      * records a bounded allowance for this pair, never the raw scores. */
-    internal data class Correction(val rejected: Long, val count: Int, val allowance: Int) {
+    internal data class Correction(
+        val rejected: Long, val count: Int, val allowance: Int,
+    ) {
         fun limit(context: Context, winner: Long): Float {
             if (context.last == 0L) return 1.25f * count
             val first = if (context.prior == 0L) 1.25f else 4f
@@ -90,12 +105,15 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         val key = id(word)
         evidence.entries.removeAll { it.key == key || it.value.first == key }
         hidden.add(key)
-        rows.keys.removeAll { it.last == key || it.prior == key }
+        rows.keys.removeAll { it.contains(key) }
         for (entry in rows.entries) {
             entry.setValue(entry.value.mapNotNull {
-                when (key) {
-                    it.id -> null
-                    it.correction?.rejected -> it.copy(correction = null)
+                when {
+                    key == it.id -> null
+                    key == it.correction?.rejected || key == it.typo?.rejected -> it.copy(
+                        correction = it.correction?.takeUnless { change -> change.rejected == key },
+                        typo = it.typo?.takeUnless { change -> change.rejected == key },
+                    )
                     else -> it
                 }
             })
@@ -114,25 +132,37 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
 
     /** Ignore prose punctuation but never extract a fragment of an address. */
     fun context(before: String): Context? {
-        val end = before.trimEnd(' ', '\t')
-        if (end.isEmpty() || end.last() == '\n') return Context(0)
-        val token = end.takeLastWhile { !it.isWhitespace() }
-        val last = token.unquote()
+        var end = before.length
+        fun previous(): String {
+            while (end > 0 && (before[end - 1] == ' ' || before[end - 1] == '\t')) end--
+            val stop = end
+            while (end > 0 && !before[end - 1].isWhitespace()) end--
+            return before.substring(end, stop).unquote()
+        }
+        fun predecessor(): Long {
+            val word = previous()
+            if (!Vocabulary.valid(word)) return 0
+            return id(word).takeUnless { it in hidden } ?: 0
+        }
+        val last = previous()
+        if (last.isEmpty() && (end == 0 || before[end - 1] == '\n')) return Context(0)
         if (last.isNotEmpty() && last.last() in ".!?…") return Context(0)
         if (!Vocabulary.valid(last)) return null
         val key = id(last)
         if (key in hidden) return null
-        val prior = end.dropLast(token.length).trimEnd(' ', '\t').takeLastWhile { !it.isWhitespace() }.unquote()
-        val other = if (Vocabulary.valid(prior)) id(prior) else 0L
-        return Context(key, if (other in hidden) 0 else other)
+        val prior = predecessor()
+        return Context(key, prior, if (prior == 0L) 0 else predecessor())
     }
+
+    private fun hiddenContext(context: Context) =
+        context.last in hidden || context.prior in hidden || context.earlier in hidden
 
     /** The displayed word can differ from FUTO's original winner after promotion. */
     fun record(
         context: Context?, word: String, signal: Signal, rejected: String? = null,
-        base: String? = rejected, gap: Float? = null,
+        base: String? = rejected, gap: Float? = null, spelling: Boolean = false,
     ) {
-        if (context == null || !Vocabulary.valid(word) || context.last in hidden || context.prior in hidden) return
+        if (context == null || !Vocabulary.valid(word) || hiddenContext(context)) return
         val key = id(word)
         if (key in hidden) return
         val wrong = rejected?.let(::id)?.takeUnless { it == key || it in hidden }
@@ -143,11 +173,22 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
             val row = rows.remove(index).orEmpty()
             val old = row.firstOrNull { it.id == key }
             val exact = index == context
-            val score = ((old?.score ?: 0) + signal.weight).coerceAtMost(255)
+            // Age a busy context as a unit. A long-standing preference
+            // must be able to yield to a more recently chosen word.
+            val age = row.sumOf { it.score } >= DECAY_AT
+            fun weight(score: Int) = if (age) score / 2 else score
+            val score = weight(old?.score ?: 0) + signal.weight
             val uses = minOf(2, (old?.uses ?: 0) + if (exact) 1 else 0)
+            val picked = if (exact && signal == Signal.CHOSEN) 1 else 0
+            val selections = minOf(2, (old?.selections ?: 0) + picked)
+            val typo = when {
+                !exact || !spelling || winner == null -> old?.typo
+                winner == key -> null
+                else -> Typo(winner, if (old?.typo?.rejected == winner) 2 else 1)
+            }
             val previous = old?.correction
             val correction = when {
-                !exact || winner == null -> previous
+                !exact || spelling || winner == null -> previous
                 winner == key -> null
                 else -> {
                     val same = previous?.rejected == winner
@@ -163,29 +204,41 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                     Correction(winner, minOf(3, repeats + 1), allowance)
                 }
             }
-            val next = Choice(key, if (score >= 2) word else "", score, uses, correction)
+            val next = Choice(key, if (score >= 2) word else "", score, uses, correction, selections, typo)
             val rest = row.mapNotNull {
                 if (it.id == key) return@mapNotNull null
-                val remaining = it.score - if (it.id == wrong) signal.weight else 0
+                val remaining = weight(it.score) - if (it.id == wrong) signal.weight else 0
                 if (remaining <= 0) return@mapNotNull null
-                val cancel = exact && (it.id == wrong || winner != null && it.correction?.rejected == winner)
+                val cancel = remaining == 1 || exact && it.id == wrong
+                // Redirect only the kind of mistake the user just fixed.
+                val swipe = it.correction?.takeUnless { change ->
+                    cancel || exact && !spelling && change.rejected == winner
+                }
+                val spellingFix = it.typo?.takeUnless { change ->
+                    cancel || exact && spelling && change.rejected == winner
+                }
                 it.copy(
                     score = remaining, spelling = if (remaining == 1) "" else it.spelling,
                     uses = if (cancel) 0 else it.uses,
-                    correction = if (cancel) null else it.correction,
+                    correction = swipe, typo = spellingFix,
+                    selections = if (cancel) 0 else it.selections,
                 )
             }
             rows[index] = (listOf(next) + rest).sortedByDescending { it.score }.take(MAX_CHOICES)
             if (rows.size > MAX_CONTEXTS) rows.remove(rows.keys.first())
         }
-        update(Context(context.last))
-        if (context.prior != 0L) update(context)
+        // Update the shorter rows first so the most specific one is
+        // always the last to be evicted.
+        if (context.prior != 0L) update(Context(context.last))
+        if (context.earlier != 0L) update(Context(context.last, context.prior))
+        update(context)
         dirty()
     }
 
     private fun choices(context: Context): List<Choice> {
         val exact = rows[context].orEmpty()
-        return if (context.prior == 0L) exact else exact + rows[Context(context.last)].orEmpty()
+        val shorter = context.shorter() ?: return exact
+        return exact + choices(shorter)
     }
 
     /** Fill a blank strip from memory. Otherwise change at most one slot. */
@@ -205,7 +258,8 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
             val word = normal(choice.spelling)
             val position = visible.indexOfFirst { normal(it) == word }
             val exact = index < exactSize && choice.uses > 0
-            val corrected = exact && literal != null && choice.correction?.rejected == literal && position >= 0
+            val corrected = exact && literal != null && position >= 0 &&
+                (choice.typo?.rejected == literal || choice.correction?.rejected == literal)
             if (!corrected && !word.startsWith(start)) continue
             val strong = exact && choice.uses >= 2
             if (position < 0 && !strong && (!exact || visible.size > slot)) continue
@@ -224,7 +278,8 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
     fun swipeHint(context: Context): String? {
         if (context.last == 0L) return null
         return rows[context]?.firstOrNull {
-            it.spelling.isNotEmpty() && (it.correction != null || it.uses >= 2)
+            it.spelling.isNotEmpty() && (it.correction != null || it.typo != null || it.uses >= 2 ||
+                context.prior != 0L && it.selections > 0)
         }?.spelling
     }
 
@@ -261,8 +316,10 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
             val spelling = choice.spelling.replace('’', '\'')
             return visible.firstOrNull { it.word.equals(spelling, ignoreCase = true) }
         }
-        // Only a full two-word context can rescue a correction when
+        // Only a phrase of two or more words can rescue a correction when
         // a slightly different stroke produces a different mistake.
+        // Choosing a spelling fix confirms the successor. Its rejected
+        // typo carries no information about a different gesture.
         val corrected = exact.firstOrNull { it.correction?.rejected == winner && match(it) != null }
             ?: exact.firstOrNull { context.prior != 0L && it.correction != null && match(it) != null }
         val preferred = corrected ?: available.firstOrNull { it.id != winner && match(it) != null } ?: return words
@@ -276,16 +333,30 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         val gap = if (correction != null) {
             minOf(difference, (best.score - candidate.score).coerceAtLeast(0f))
         } else difference
-        val repeated = context.last != 0L && preferred.uses >= 2 && exact.any { it === preferred }
-        if (candidate.word !in words && correction == null && !repeated) return words
+        val specific = context.last != 0L && exact.any { it === preferred }
+        val repeated = specific && preferred.uses >= 2
+        val selections = preferred.selections + (preferred.typo?.count ?: 0)
+        val picked = specific && context.prior != 0L && selections > 0
+        if (candidate.word !in words && correction == null && !repeated && !picked) return words
         // Measured in final-score units for the pinned English model.
         // Repeated choices while tapping can break a close tie in the
         // same phrase. Only an actual correction can carry more weight.
+        val motion = candidate.ctcScore - best.ctcScore
+        val agrees = motion.isFinite() && motion > 0f
+        val language = best.lmScore - candidate.lmScore
         val promote = when {
             correction != null -> gap <= correction.budget(context, winner, best, candidate)
-            repeated && preferred.correction == null && preferred.score >= 4 &&
-                exact.none { it.id == winner && it.score >= preferred.score } ->
-                    gap <= if (context.prior != 0L) 1.25f else .5f
+            exact.any { it.id == winner && it.score >= preferred.score } -> false
+            // Two deliberate picks are specific evidence about what
+            // follows this phrase. For a near-identical motion, allow
+            // them to offset at most the pinned model's LM contribution.
+            picked && selections >= 2 && motion.isFinite() && motion >= -1f -> {
+                val offset = if (language.isFinite()) (.7f * language).coerceIn(0f, 5.5f) else 0f
+                gap <= maxOf(if (agrees) 2.5f else 1.25f, 1.25f + offset)
+            }
+            repeated && preferred.correction == null && preferred.score >= 4 ->
+                gap <= if (context.prior != 0L) 1.25f else .5f
+            picked && agrees -> gap <= .75f
             else -> false
         }
         val head = if (promote) listOf(candidate.word, best.word) else listOf(best.word, candidate.word)
@@ -307,9 +378,22 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
         val extra = when {
             motionGap <= 2f && languageGap > 0f -> minOf(.5f * languageGap, 4f)
             languageGap < 0f && allowance >= base -> 1.5f
+            context.earlier != 0L && count >= 2 && allowance >= base -> 1f
             else -> 0f
         }
         return minOf(MAX_ALLOWANCE.toFloat(), base + extra)
+    }
+
+    /** A repeated manual replacement may choose between existing
+     * spelling candidates. It cannot create an automatic fix. */
+    internal fun correction(context: Context?, typed: String, candidates: List<String>): String? {
+        if (context == null || context.last == 0L || candidates.isEmpty()) return null
+        val rejected = id(typed)
+        val previous = rows[context]?.firstOrNull {
+            val change = it.typo
+            change != null && change.rejected == rejected && change.count >= 2
+        } ?: return null
+        return candidates.firstOrNull { it.equals(previous.spelling, ignoreCase = true) }
     }
 
     fun snapshot() = Snapshot(salt, hidden.toSet(), evidence.toMap(), rows.toMap())
@@ -339,17 +423,21 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                 for ((context, row) in rows) {
                     output.writeLong(context.last)
                     output.writeLong(context.prior)
+                    output.writeLong(context.earlier)
                     output.writeByte(row.size)
                     for (choice in row) {
                         output.writeByte(choice.score)
                         output.writeUTF(choice.spelling)
                         if (choice.spelling.isEmpty()) output.writeLong(choice.id)
                         output.writeByte(choice.uses)
+                        output.writeByte(choice.selections)
                         output.writeByte(choice.correction?.count ?: 0)
                         choice.correction?.let {
                             output.writeLong(it.rejected)
                             output.writeByte(it.allowance)
                         }
+                        output.writeByte(choice.typo?.count ?: 0)
+                        choice.typo?.let { output.writeLong(it.rejected) }
                     }
                 }
             }
@@ -374,7 +462,8 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
             }
         }
         repeat(input.readUnsignedShort().also { require(it <= MAX_CONTEXTS) }) {
-            val context = Context(input.readLong(), input.readLong())
+            val context = Context(input.readLong(), input.readLong(), if (version >= 3) input.readLong() else 0L)
+            require(context.earlier == 0L || context.prior != 0L)
             val count = input.readUnsignedByte()
             require(count in 1..MAX_CHOICES)
             val row = List(count) {
@@ -386,6 +475,7 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                 // Keep at most an anonymous first use until the user confirms it.
                 if (version == 1) return@List Choice(key, "", 1, 0)
                 val uses = input.readUnsignedByte().also { require(it <= 2) }
+                val selections = if (version >= 3) input.readUnsignedByte().also { require(it <= uses) } else 0
                 val corrections = input.readUnsignedByte().also { require(it <= 3) }
                 val correction = if (corrections == 0) null else {
                     val rejected = input.readLong()
@@ -393,15 +483,22 @@ class WordPreferences(private val dirty: () -> Unit = {}) {
                     require(rejected != key && uses > 0 && allowance <= MAX_ALLOWANCE)
                     Correction(rejected, corrections, allowance)
                 }
-                Choice(key, word, score, uses, correction)
-            }.filterNot { it.id in hidden || it.correction?.rejected in hidden }
-            if (row.isNotEmpty() && context.last !in hidden && context.prior !in hidden) rows[context] = row
+                val typoCount = if (version >= 3) input.readUnsignedByte() else 0
+                val typo = if (typoCount == 0) null else {
+                    val rejected = input.readLong()
+                    require(typoCount <= 2 && rejected != key && uses > 0)
+                    Typo(rejected, typoCount)
+                }
+                Choice(key, word, score, uses, correction, selections, typo)
+            }.filterNot { it.id in hidden || it.correction?.rejected in hidden || it.typo?.rejected in hidden }
+            if (row.isNotEmpty() && !hiddenContext(context)) rows[context] = row
         }
         require(input.available() == 0)
     }
 
     companion object {
-        private const val VERSION = 2
+        private const val VERSION = 3
+        private const val DECAY_AT = 32
         private const val MAX_ALLOWANCE = 18
         private const val MAX_EVIDENCE = 256
         private const val MAX_CONTEXTS = 1024

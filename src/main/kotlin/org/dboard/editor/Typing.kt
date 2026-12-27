@@ -21,7 +21,9 @@ class Typing(
     )
     // The displayed word can be a personalised alternative. Keep the
     // decoder winner through a manual edit so it can undo that preference.
-    private data class Original(val word: String, val base: String = word, val gap: Float? = null)
+    private data class Original(
+        val word: String, val base: String = word, val gap: Float? = null, val spelling: Boolean = false,
+    )
 
     // Follow consecutive deletions of the last swipe, including the
     // whole-word gesture. Only a complete erasure can affect a retry.
@@ -49,6 +51,7 @@ class Typing(
         val context: WordPreferences.Context?, val word: String,
         val membership: Membership?, val signal: Signal,
         val rejected: Original? = null, val deliberate: Boolean = false,
+        val dictionary: Long? = null,
     )
     private var unsettled: Observation? = null
     private var learningRevision = 0L
@@ -118,7 +121,16 @@ class Typing(
 
     fun start() = resumeWord()
 
-    fun close() {
+    fun close(keepChoice: Boolean = true) {
+        if (!active) return
+        // An explicit pick can be the last action in a field. Re-read
+        // only the same live editor. Moving away or undoing invalidates it.
+        val pick = accepted
+        val use = unsettled
+        if (keepChoice && learning && pick != null && use?.membership == Membership.INDEXED &&
+            doc.before.endsWith(pick.inserted) && doc.after.firstOrNull()?.joined() != true && doc.matches()) {
+            learn(use)
+        }
         active = false
         reset()
     }
@@ -262,13 +274,19 @@ class Typing(
         answer = null
         choices = listOf(typed).filterNot(::blocked)
         val taps = offsets.copyOf(2 * typed.count { it.isLetter() })
-        source.suggest(query(), prior, taps, field.personal) { ranked ->
+        val here = context
+        val literal = query()
+        source.suggest(literal, prior, taps, field.personal) { candidates ->
+            if (!active || version != token && pending?.request != token) return@suggest
+            val replacement = if (learning && !candidates.known && candidates.replacement.isNotEmpty()) {
+                preferences.correction(here, literal, candidates.words)
+            } else null
+            val ranked = if (replacement == null) candidates else candidates.copy(replacement = replacement)
             val boundary = pending
-            if (active && boundary?.request == token) {
+            if (boundary?.request == token) {
                 finishCorrection(boundary, ranked)
                 return@suggest
             }
-            if (!active || version != token) return@suggest
             answer = ranked
             val others = rank(ranked.words, context, typed).map { it.formatted(typed.first().isUpperCase(), locked) }
             // If a separator would apply a correction, keep it visible in
@@ -341,6 +359,7 @@ class Typing(
         if (!learning || !doc.hasContext || !Vocabulary.valid(use.word) || blocked(use.word)) return
         val revision = learningRevision
         val dictionary = vocabulary.version
+        if (use.dictionary != null && use.dictionary != dictionary) return
         fun confirmed(status: Membership) {
             if (!active || revision != learningRevision || dictionary != vocabulary.version ||
                 status == Membership.EXCLUDED || blocked(use.word)) return
@@ -350,7 +369,9 @@ class Typing(
                 if (seen.size > 256) seen.remove(seen.first())
                 vocabulary.observe(use.word, here, use.deliberate) ?: return
             } else use.word
-            preferences.record(here, spelling, use.signal, use.rejected?.word, use.rejected?.base, use.rejected?.gap)
+            val original = use.rejected
+            preferences.record(here, spelling, use.signal, original?.word, original?.base, original?.gap,
+                spelling = original?.spelling == true)
         }
         if (use.membership == null) source.lookup(use.word, ::confirmed) else confirmed(use.membership)
     }
@@ -420,12 +441,15 @@ class Typing(
                     priorChoice != null -> attempt?.correctedTo(word) ?: Original(priorChoice.inserted)
                     editedFrom != null -> editedFrom
                     reviewedTail != null -> Original(typed)
+                    typed.length >= 3 && answer?.known == false && !word.startsWith(typed, true) &&
+                        !answer?.replacement.isNullOrEmpty() && word.length <= typed.length + 1 ->
+                        Original(query(), spelling = true)
                     else -> null
                 }
                 val signal = if (rejected != null) Signal.CORRECTED else Signal.CHOSEN
                 val status = if (word == typed) answer?.membership else Membership.INDEXED
                 Observation(previous, if (word == typed) query() else word, status, signal,
-                    rejected, deliberate = true)
+                    rejected, deliberate = true, dictionary = vocabulary.version)
             } else null
             reset()
             unsettled = use

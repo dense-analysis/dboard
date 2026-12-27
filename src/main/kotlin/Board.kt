@@ -228,13 +228,14 @@ class Board : InputMethodService(), BoardActions {
         microphoneRequested = false
         if (!detached) speechInput?.cancel()
         speechInput = null
+        typing?.close(keepChoice = !detached && app.options.learn)
+        typing = null
+        app.savePendingChoices()
         generation++
         panelVersion++
         clips.stopImages()
         clips.dismiss()
         order.clear()
-        typing?.close()
-        typing = null
         language.cancel()
         voice.cancel()
         keyboard?.endSession()

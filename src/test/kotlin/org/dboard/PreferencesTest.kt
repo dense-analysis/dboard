@@ -10,6 +10,78 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PreferencesTest {
+    @Test fun versionTwoKeepsItsOriginalChoiceAndNeverInfersManualSpellingPicks() {
+        // Two corrections after "please send", plus a hidden word,
+        // written by the version two implementation.
+        val data = "AqzQELdCnMZmCaR4qy5SHgoAAAABPXDWqbPhE20AAAAC8q6DMu/sA/UAAAAAAAAAAAEK" +
+            "AARsb2dzAADyroMy7+wD9c7hk+HPhhKwAQoABGxvZ3MCAgfDgG3yni58Bw=="
+        val migrated = WordPreferences.load(data)
+        for (memory in listOf(migrated, WordPreferences.load(migrated.snapshot().encode()))) {
+            val where = memory.context("please send")!!
+            assertTrue(memory.excludes("deleted"))
+            assertEquals("logs", memory.swipeHint(where))
+            assertEquals("logs", memory.rank(where, listOf("more", "news", "cash")).first())
+            assertNull(memory.correction(where, "legs", listOf("logs")))
+        }
+    }
+
+    @Test fun longerPhrasesAndTheirShorterFallbacksHaveDifferentStrengths() {
+        val memory = WordPreferences()
+        val left = "coffee in the"
+        val right = "stars in the"
+        repeat(2) {
+            memory.record(memory.context(left), "morning", Signal.CHOSEN)
+            memory.record(memory.context(right), "sky", Signal.CHOSEN)
+        }
+        val restored = WordPreferences.load(memory.snapshot().encode())
+        restored.apply {
+            val common = listOf("same", "world", "past")
+            assertEquals("morning", rank(context(left), common).first())
+            assertEquals("sky", rank(context(right), common).first())
+            assertEquals(common, rank(context("swim in the"), common))
+            assertNull(swipeHint(context("in the")!!))
+            assertEquals(setOf("morning", "sky"), rank(context("in the"), emptyList()).toSet())
+            assertEquals(context("in the"), context("coffee. in the"))
+            assertEquals(context("in the"), context("coffee\nin the"))
+            assertEquals(context("in the"), context("https://coffee in the"))
+            hide("coffee")
+            allow("coffee")
+            assertEquals(common, rank(context(left), common))
+            assertEquals("sky", rank(context(right), common).first())
+        }
+        val saved = java.util.Base64.getDecoder().decode(memory.snapshot().encode()).decodeToString()
+        assertFalse(saved.contains("coffee"))
+        assertFalse(saved.contains("stars"))
+    }
+
+    @Test fun recentPicksCanOvertakeAnOldHabitWithoutTimestamps() {
+        val memory = WordPreferences()
+        val where = memory.context("go to the")
+        repeat(300) { memory.record(where, "office", Signal.CHOSEN) }
+        val old = listOf("office", "park", "shop")
+        assertEquals("office", memory.rank(where, old).first())
+        repeat(12) { memory.record(where, "park", Signal.CHOSEN) }
+        assertEquals("park", memory.rank(where, old).first())
+    }
+
+    @Test fun onlyRepeatedExplicitCorrectionsOfTheSameTypoCanRedirectAnExistingFix() {
+        val memory = WordPreferences()
+        val here = memory.context("take the")
+        val candidates = listOf("road", "read")
+        repeat(2) { memory.record(here, "read", Signal.CORRECTED, "raed") }
+        memory.record(here, "read", Signal.CORRECTED, "rad", spelling = true)
+        memory.record(here, "read", Signal.CORRECTED, "raed", spelling = true)
+        assertNull(memory.correction(here, "raed", candidates))
+        memory.record(here, "read", Signal.CORRECTED, "raed", spelling = true)
+        val restored = WordPreferences.load(memory.snapshot().encode())
+        assertEquals("read", restored.correction(here, "raed", candidates))
+        assertNull(restored.correction(here, "raed", listOf("road")))
+        assertNull(restored.correction(memory.context("on the"), "raed", candidates))
+        assertNull(restored.correction(here, "rad", candidates))
+        restored.hide("read")
+        assertNull(restored.correction(here, "raed", candidates))
+    }
+
     @Test fun legacyMemoryKeepsRemovalsButDoesNotPromoteGuessesOrUnconfirmedSpellings() {
         // Version 1 snapshot from bb6a245 with "hidden" removed, one
         // unknown spelling and two successors of "test".

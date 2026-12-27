@@ -74,7 +74,7 @@ hides the notification. See [Android permissions][network] and
 | Model files | Private, excluded from backup | Local models → Remove model |
 | Partial files | Private until resumed or discarded | Discard download |
 | Audio | Active capture and bounded work queue | Stop or cancel |
-| Drafts | Current recognition job and panel | Cancel or leave editor |
+| Speech drafts | Current job and compatible editor | Cancel or leave editor |
 
 Word learning starts **on** and clipboard history starts **off**.
 Turn off **Learn from typing** to stop using and updating personal
@@ -85,6 +85,9 @@ for what the keyboard retains, including readable spellings.
 The keyboard can remember a rejected result by a salted identifier
 alongside a word you explicitly corrected. It can save a bounded
 integer derived from the score gap when you chose the correction.
+Up to three preceding word identifiers distinguish phrases. Shorter
+matches share counts. Small counters distinguish suggestions you picked
+from words typed in full and corrections of the same typo.
 Pending name evidence includes a capitalisation pattern. Erasing a
 swipe for an immediate retry only affects the current editor. The
 profile never contains gesture coordinates, raw scores or timings.
