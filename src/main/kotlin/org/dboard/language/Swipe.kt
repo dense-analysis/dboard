@@ -36,29 +36,23 @@ internal class Swipe(folder: File) : AutoCloseable {
                     check(decoder.setMode(letters, cx, cy, tries))
                     bound = tries
                 }
-                decoder.recognize(gesture.x, gesture.y, gesture.time, topK = if (preferred != null) 32 else 4)
+                decoder.recognize(gesture.x, gesture.y, gesture.time, topK = if (preferred != null) 32 else SHORTLIST)
             }
-            // FUTO retains the best raw gesture match in its last slot after
-            // language reranking. Preserve the four-word slate when asking
-            // for more candidates for a known correction.
-            val raw = results.maxByOrNull { it.ctcScore }
-            val ordered = if (preferred != null && raw != null && raw !in results.take(4)) {
-                results.take(3) + raw + results.drop(3)
-            } else results
             // The native decoder switches scoring profiles inside
             // recognize(). Read the active coefficient after that switch.
             val alpha = if (history.isEmpty()) 0f else decoder.scoring.alpha
-            val candidates = ordered.distinctBy { it.word }.map {
+            val candidates = results.distinctBy { it.word }.map {
                 SwipeCandidate(it.word, it.score, it.ctcScore, it.lmScore, lmWeight = alpha)
             }
-            // Do no extra JNI work on clear strokes. Only reconsider the
-            // ordinary four results. Deep hints require personal evidence.
-            if (candidates.size < 2 || candidates[0].score - candidates[1].score > MAX_CHANGE) {
-                candidates
-            } else {
-                val head = candidates.take(4)
+            // A fifth option can be a better correction even when the
+            // first result is clear. FUTO scores the wider list in the
+            // same pass. Leave deeper hints for explicit personal ranking.
+            val head = candidates.take(SHORTLIST)
+            val closeFirst = head.size > 1 && head[0].score - head[1].score <= MAX_CHANGE
+            val closeFourth = head.size > 4 && head[3].score - head[4].score <= MAX_CHANGE
+            if (!closeFirst && !closeFourth) candidates else {
                 val priors = lexicon.swipePriors(history, head)
-                refine(head, gesture, priors, history.isNotEmpty()) + candidates.drop(4)
+                refine(head, gesture, priors, history.isNotEmpty()) + candidates.drop(SHORTLIST)
             }
         }
     }
@@ -80,6 +74,7 @@ internal class Swipe(folder: File) : AutoCloseable {
     override fun close() = decoder.close()
 
     companion object {
+        private const val SHORTLIST = 8
         private const val MAX_CHANGE = 2f
         private const val letters = "abcdefghijklmnopqrstuvwxyz"
         private val cx = FloatArray(26)
@@ -131,7 +126,7 @@ internal class Swipe(folder: File) : AutoCloseable {
             }
             val best = head.first()
             val base = evidence(0)
-            return head.mapIndexed { i, candidate ->
+            val ranked = head.mapIndexed { i, candidate ->
                 if (i == 0) candidate else {
                     // Both model components agree. Require a clearer
                     // spatial or count advantage to reverse that order.
@@ -141,6 +136,10 @@ internal class Swipe(folder: File) : AutoCloseable {
                     if (boost.isFinite()) candidate.copy(ranking = candidate.score + boost) else candidate
                 }
             }.sortedByDescending { it.ranking }
+            // Do not make a generic adjustment impossible to reverse
+            // from the visible strip, even in a dense cluster of ties.
+            if (ranked.indexOf(best) < 4) return ranked
+            return ranked.take(3) + best + ranked.drop(3).filterNot { it === best }
         }
     }
 }

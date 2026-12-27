@@ -79,26 +79,28 @@ evidence for future guesses, especially at sentence starts.
    from the current sentence. The final score already includes its
    context model when available. Adding that prediction again would
    count the same evidence twice.
-2. Usually request four results. With a specific correction, repeated
+2. Usually request eight results. With a specific correction, repeated
    word or explicit pick in a matching phrase, give one confirmed
    spelling a small additional trie for this search. Take the spelling
    and frequency from the active dictionary. This lets FUTO score paths
    pruned from the large trie. All tries use the same neural pass.
-   Request up to 32 results in this case. Retain the best raw gesture
-   score (CTC) in the first four, as FUTO normally does.
+   Request up to 32 results in this case. Keep the raw gesture score
+   (CTC) alongside the contextual and combined scores.
 3. The language worker owns all tries and the native decoder. The
    temporary trie has a stable handle. Clear it after the call, even on
    failure. No file access, second encoder or background training is
    needed. Sentence starts supply no extra trie.
-4. Preserve the raw CTC, context and combined scores. If the first
-   two results differ by at most two units, compare the first four.
+4. Compare the first eight results when the first two are within
+   two score units or fourth and fifth place are that close.
    Measure start and lift errors in key pitches. With previous words,
    also compare total travel with the route between key centres and
    consult the stronger of two bundled phrase counts. Require a
    quarter unit more evidence if both model components agree. At
    sentence start, give common spellings a small boost and halve
    the weight on endpoints. Limit the change relative to first
-   place to two units. Leave the deeper results for personal ranking.
+   place to two units. A fourth option can therefore change even if
+   the leader was clear. Keep the original combined winner in the
+   first four. Leave deeper results for personal ranking.
 5. Compare scores only within this swipe. Personal ranking must find
    the spelling among FUTO's candidates. Display one insertion and
    up to three alternatives. A promoted word leaves the original

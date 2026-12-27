@@ -9,6 +9,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GestureTest {
+    @Test fun aCrowdedTieKeepsTheOriginalFirstResultOneTapAway() {
+        val path = Gesture(floatArrayOf(.4f, .45f), floatArrayOf(.833f, .167f), floatArrayOf(0f, 180f))
+        val first = SwipeCandidate("car", 5f)
+        val head = listOf(first) + listOf("cat", "cot", "cut", "cast", "cart").mapIndexed { i, word ->
+            SwipeCandidate(word, 4.9f - .1f * i)
+        }
+        val ranked = Swipe.refine(head, path, floatArrayOf(0f, 1f, 1f, 1f, 1f, 2f), false)
+        assertEquals("cart", ranked.first().word)
+        assertEquals(first, ranked[3])
+        assertEquals(head.map { it.word }.sorted(), ranked.map { it.word }.sorted())
+    }
+
     @Test fun routeLengthSeparatesIdenticalEndpointsOnlyWithContext() {
         val path = Gesture(floatArrayOf(.4f, .1f, .45f), floatArrayOf(.833f, .5f, .167f),
             floatArrayOf(0f, 150f, 300f))

@@ -343,6 +343,8 @@ class SwipeReplayTest {
             var fixed = 0
             var displaced = 0
             var visible = 0
+            var recovered = 0
+            var lost = 0
             var scored = 0
             File(input).forEachLine { line ->
                 val cells = line.split('\t')
@@ -357,15 +359,27 @@ class SwipeReplayTest {
                 if (old) original++
                 if (!old && hit) fixed++
                 if (old && !hit) displaced++
-                if (result.take(4).any { it.word.equals(cells[0], true) }) visible++
+                // Reconstruct FUTO's four results. Its context reranker
+                // reserves the last place for the raw motion winner.
+                val oldFour = result.sortedByDescending { it.score }.take(4)
+                val motion = result.maxByOrNull { it.ctcScore }
+                val originalFour = if (history.isNotEmpty() && motion != null && motion !in oldFour) {
+                    oldFour.take(3) + motion
+                } else oldFour
+                val available = result.take(4).any { it.word.equals(cells[0], true) }
+                val formerly = originalFour.any { it.word.equals(cells[0], true) }
+                if (available) visible++
+                if (available && !formerly) recovered++
+                if (formerly && !available) lost++
                 if (winner != null && winner.lmScore != 0f) scored++
                 if (raw != null && winner != null) {
+                    assertTrue(raw in result.take(4))
                     assertTrue(raw.score - winner.score <= 2.001f)
                     assertTrue(result.all { it.ctcScore.isFinite() && it.lmScore.isFinite() })
                 }
             }
             println("strokes=$count neural=$scored baseline=$original fixed=$fixed displaced=$displaced " +
-                "ranked=${original + fixed - displaced} visible=$visible")
+                "ranked=${original + fixed - displaced} visible=$visible recovered=$recovered lost=$lost")
             assertTrue(count > 0)
         }
     }
