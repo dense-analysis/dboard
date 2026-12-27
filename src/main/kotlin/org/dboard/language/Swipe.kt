@@ -27,7 +27,7 @@ internal class Swipe(folder: File) : AutoCloseable {
     fun recognize(
         lexicon: Lexicon, personal: Boolean, path: Gesture, history: List<String>, hint: String? = null,
     ): List<SwipeCandidate> {
-        val gesture = path.forRecognition()
+        val gesture = (if (personal) lexicon.swipeAim.adjust(path) else path).forRecognition()
         val preferred = hint?.takeIf { personal && history.isNotEmpty() }
         return withHistory(history) {
             // FUTO's final score already incorporates the context model.
@@ -90,6 +90,18 @@ internal class Swipe(folder: File) : AutoCloseable {
                     cy[c - 'a'] = listOf(.167f, .5f, .833f)[index]
                 }
             }
+        }
+
+        internal fun verticalError(word: String, down: Float, lift: Float): Float? {
+            fun error(letter: Char, position: Float): Float? {
+                val index = letter.lowercaseChar() - 'a'
+                if (index !in cy.indices || !position.isFinite()) return null
+                return ((position - cy[index]) * 3).coerceIn(-.6f, .6f)
+            }
+            if (word.isEmpty()) return null
+            val first = error(word.first(), down) ?: return null
+            val last = error(word.last(), lift) ?: return null
+            return (first + last) * .5f
         }
 
         // FUTO has already scored the path and its neural context. Use

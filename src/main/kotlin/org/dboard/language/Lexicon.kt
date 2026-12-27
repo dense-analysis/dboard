@@ -44,9 +44,11 @@ data class Candidates(
 class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
     private var handle = create(dictionary, context)
     private var withWords = false
+    internal val swipeAim = SwipeAim()
 
     fun personal(words: Collection<String>) {
         check(handle != 0L)
+        swipeAim.clear()
         update(handle, words.toTypedArray())
         withWords = words.isNotEmpty()
     }

@@ -26,18 +26,20 @@ class Typing(
     // decoder winner through a manual edit so it can undo that preference.
     private data class Original(
         val word: String, val base: String = word, val gap: Float? = null, val spelling: Boolean = false,
+        val verticalError: Float? = null,
     )
 
     // Follow consecutive deletions of the last swipe, including the
     // whole-word gesture. Only a complete erasure can affect a retry.
     private data class Attempt(
         val original: Original, val earlier: List<String>, val remaining: Int, val erasedAt: Long = 0,
-        val offered: List<SwipeCandidate> = emptyList(),
+        val offered: List<SwipeCandidate>, val downY: Float, val liftY: Float,
     ) {
         fun correctedTo(word: String): Original {
             val best = offered.firstOrNull { it.word == original.base } ?: return original
             val choice = offered.firstOrNull { it.word.equals(word, true) } ?: return original
-            return original.copy(gap = best.ranking - choice.ranking)
+            return original.copy(gap = best.ranking - choice.ranking,
+                verticalError = Swipe.verticalError(word, downY, liftY))
         }
 
         fun retry(now: Long): List<String> {
@@ -391,6 +393,7 @@ class Typing(
             } else use.word
             use.correction?.let { source.acceptTaps(it.typed, spelling, it.taps) }
             val original = use.rejected
+            original?.verticalError?.let(source::acceptSwipe)
             preferences.record(here, spelling, use.signal, original?.word, original?.base, original?.gap,
                 spelling = original?.spelling == true)
         }
@@ -498,7 +501,9 @@ class Typing(
         val deleting = attempt?.takeIf { it.remaining > 0 && !doc.selection }
         attempt = null
         val original = if (learning && !doc.selection && doc.before.lastOrNull()?.wordPart() == true) {
-            deleting?.original ?: editedFrom ?: unsettled?.rejected ?:
+            // A manual edit still rejects the original winner, but the
+            // score gap and endpoint heights described a different choice.
+            deleting?.original ?: editedFrom ?: unsettled?.rejected?.copy(gap = null, verticalError = null) ?:
                 Original(last?.inserted ?: typed.ifEmpty { doc.before.takeLastWhile { it.wordPart() } })
         } else null
         undo = null
@@ -600,6 +605,8 @@ class Typing(
         val hint = previous?.let(preferences::swipeHint)
         val erased = attempt?.retry(nanos()).orEmpty()
         attempt = null
+        val downY = gesture.y.first()
+        val liftY = gesture.y.last()
         source.swipe(gesture, history, suggest && field.personal, hint) { result ->
             if (token != version || result.isEmpty() || !canInsertRecognition(anchor)) {
                 complete(false)
@@ -628,7 +635,8 @@ class Typing(
                 if (learning) {
                     val base = result.first { !blocked(it.word) }.word
                     attempt = Attempt(Original(best, base), erased, best.length,
-                        offered = result.filter { it.word in ranked })
+                        offered = result.filter { it.word in ranked },
+                        downY = downY, liftY = liftY)
                 }
                 choices = alternatives.drop(1).take(3)
             }

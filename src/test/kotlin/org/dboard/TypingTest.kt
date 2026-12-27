@@ -80,6 +80,11 @@ class TypingTest {
     }
 
     private class Source : WordSource {
+        val heights = mutableListOf<Float>()
+        override fun acceptSwipe(verticalError: Float) {
+            heights += verticalError
+        }
+
         val hits = mutableListOf<Triple<String, String, List<Float>>>()
         override fun acceptTaps(typed: String, chosen: String, taps: FloatArray) {
             hits += Triple(typed, chosen, taps.toList())
@@ -1466,6 +1471,50 @@ class TypingTest {
         assertEquals(Triple("cat", "Car", List(3) { listOf(.25f, -.1f) }.flatten()), source.hits.single())
         typing.close()
         assertEquals(1, source.hits.size)
+    }
+
+    @Test fun onlyAConfirmedReplacementSuppliesSwipeHeight() {
+        val typing = open()
+        typing.swipe("cat", "dog")
+        typing.choose("Dog")
+        assertTrue(source.heights.isEmpty())
+        typing.typeAll(" ")
+        assertEquals(-.6f, source.heights.single(), 1e-5f)
+        typing.swipe("cat", "dog")
+        typing.typeAll(" ")
+        typing.swipe("cat", "dog")
+        typing.choose("dog")
+        typing.close()
+        assertEquals(2, source.heights.size)
+        assertEquals(-.6f, source.heights.last(), 1e-5f)
+    }
+
+    @Test fun editsRetriesAndErasingTheProfileDiscardSwipeHeight() {
+        val typing = open()
+        typing.swipe("cat", "dog")
+        typing.choose("Dog")
+        typing.backspace()
+        typing.typeAll("g ")
+        typing.swipe("cat", "dog")
+        repeat(3) { typing.backspace() }
+        typing.swipe("dog", "cat")
+        typing.typeAll(" ")
+        typing.swipe("cat", "dog")
+        typing.choose("dog")
+        vocabulary.forgetEvidence()
+        typing.close()
+        assertTrue(source.heights.isEmpty())
+    }
+
+    @Test fun privateOrDisabledLearningDiscardsSwipeHeight() {
+        for ((field, options) in listOf(Field(privateMode = true) to Options(), Field() to Options(learn = false))) {
+            val typing = open(field, options)
+            typing.swipe("cat", "dog")
+            typing.choose(typing.choices.single { it.equals("dog", true) })
+            typing.typeAll(" ")
+            typing.close()
+            assertTrue(source.heights.isEmpty())
+        }
     }
 
     @Test fun spatialFeedbackRejectsAbandonedAndProgrammaticChoices() {

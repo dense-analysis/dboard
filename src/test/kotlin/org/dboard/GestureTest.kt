@@ -3,12 +3,50 @@ package org.dboard
 
 import org.dboard.language.Gesture
 import org.dboard.language.Swipe
+import org.dboard.language.SwipeAim
 import org.dboard.language.SwipeCandidate
 import org.dboard.language.Trace
 import org.junit.Assert.*
 import org.junit.Test
 
 class GestureTest {
+    @Test fun onlyAClearVerticalTrendAdjustsTheRecognitionCopy() {
+        val path = Gesture(floatArrayOf(.4f, .45f), floatArrayOf(.8f, .2f), floatArrayOf(0f, 180f))
+        val aim = SwipeAim()
+        repeat(10) {
+            aim.add(Float.NaN)
+            aim.add(.7f)
+            aim.add(-.9f)
+        }
+        repeat(2) { aim.add(.6f) }
+        assertSame(path, aim.adjust(path))
+        aim.add(-.6f)
+        assertSame(path, aim.adjust(path))
+        aim.clear()
+        repeat(32) { aim.add(.02f) }
+        assertSame(path, aim.adjust(path))
+        repeat(64) { aim.add(.6f) }
+        val adjusted = aim.adjust(path)
+        assertSame(path.x, adjusted.x)
+        assertSame(path.time, adjusted.time)
+        assertArrayEquals(floatArrayOf(.8f, .2f), path.y, 0f)
+        assertArrayEquals(floatArrayOf(.8f - .16f / 3, .2f - .16f / 3), adjusted.y, 1e-6f)
+        repeat(64) { aim.add(-.6f) }
+        assertTrue(aim.adjust(path).y.first() > .8f)
+        aim.clear()
+        assertSame(path, aim.adjust(path))
+    }
+
+    @Test fun swipeHeightAveragesOnlyRecognisedLetterEndpointsInRowUnits() {
+        assertEquals(.15f, Swipe.verticalError("Cat", .933f, .167f)!!, 1e-5f)
+        assertEquals(-.6f, Swipe.verticalError("DOG", .03f, .04f)!!, 1e-5f)
+        assertEquals(0f, Swipe.verticalError("it's", .267f, .4f)!!, 1e-5f)
+        assertNull(Swipe.verticalError("3d", .3f, .1f))
+        assertNull(Swipe.verticalError("hi!", .3f, .1f))
+        assertNull(Swipe.verticalError("", .3f, .1f))
+        assertNull(Swipe.verticalError("cat", Float.NaN, .4f))
+    }
+
     @Test fun aCrowdedTieKeepsTheOriginalFirstResultOneTapAway() {
         val path = Gesture(floatArrayOf(.4f, .45f), floatArrayOf(.833f, .167f), floatArrayOf(0f, 180f))
         val first = SwipeCandidate("car", 5f)

@@ -93,6 +93,18 @@ count. Picks after a swipe or a cursor move do not affect the average.
 Editing the dictionary, disabling learning or unloading the dictionary
 resets the average. Neither tap locations nor the average go to disk.
 
+## Learning from swipe height
+
+If you often start and end swipes a little high or low, DBoard can
+adjust where it reads the next stroke. Only an alternative you pick
+and keep can teach it. A single correction, an automatic choice, an
+undone pick or a retry does not move the next swipe.
+
+The keys and trail stay under your finger. Only recognition changes,
+by at most 16% of a row. DBoard keeps three numbers in memory and
+never saves the path. The same actions that reset tap adjustments
+also clear the swipe adjustment.
+
 ## Storage
 
 The model keeps eight successors for each of 1,024 recent contexts.

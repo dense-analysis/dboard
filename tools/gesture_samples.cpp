@@ -29,7 +29,8 @@ static std::string target(const nlohmann::json& row) {
 
 // Compare cold rankings on all strokes, using only contiguous reference
 // history. Keep session identifiers and future prompt text out of the TSV.
-static int words(std::istream& input) {
+static int words(std::istream& input, bool group = false) {
+    std::unordered_map<std::string, size_t> profiles;
     std::deque<std::string> previous;
     std::string line, session, prompt;
     int index = -1;
@@ -44,6 +45,10 @@ static int words(std::istream& input) {
         prompt = row.at("sentence");
         if (points.empty()) { previous.clear(); continue; }
         auto word = target(row);
+        if (group) {
+            const auto profile = profiles.emplace(session, profiles.size()).first;
+            std::cout << profile->second << '\t';
+        }
         std::cout << word << '\t';
         for (const auto& token : previous) std::cout << token << ' ';
         stroke(std::cout, points);
@@ -107,6 +112,7 @@ int main(int argc, char** argv) {
     if (argc != 2 && argc != 3) return 2;
     std::ifstream input(argv[1]);
     if (argc == 3 && std::string(argv[2]) == "--words") return words(input);
+    if (argc == 3 && std::string(argv[2]) == "--profiles") return words(input, true);
     if (argc == 3) return std::string(argv[2]) == "--sentences" ? sentences(input) : 2;
     std::string line;
     int written = 0;

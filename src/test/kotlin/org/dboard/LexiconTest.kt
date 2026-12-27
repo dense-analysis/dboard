@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard
 
+import org.dboard.language.Gesture
 import org.dboard.language.Lexicon
 import org.dboard.language.Membership
 import org.dboard.language.NextWords
@@ -51,6 +52,17 @@ class LexiconTest {
             assertEquals(listOf("cat", "car"), best("feed", scores))
             assertEquals(best("near", scores), best("near", FloatArray(4) { scores[it] - 1000 }))
             assertEquals(best("near", null), best("near", floatArrayOf(100f, Float.NaN, 7f, 4f)))
+        }
+    }
+
+    @Test fun changingPersonalWordsClearsTheSwipeAdjustment() {
+        assumeTrue(File("build/host/libdboard_language.so").isFile)
+        val path = Gesture(floatArrayOf(.1f, .7f), floatArrayOf(.3f, .3f), floatArrayOf(0f, 70f))
+        Lexicon(gzip(" word=car,f=130\n"), gzip("my\tcar\t10\n")).use { engine ->
+            repeat(4) { engine.swipeAim.add(.4f) }
+            assertNotSame(path, engine.swipeAim.adjust(path))
+            engine.personal(emptyList())
+            assertSame(path, engine.swipeAim.adjust(path))
         }
     }
 

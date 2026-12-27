@@ -22,6 +22,7 @@ interface WordSource {
     )
     fun lookup(word: String, done: (Membership) -> Unit)
     fun acceptTaps(typed: String, chosen: String, taps: FloatArray) = Unit
+    fun acceptSwipe(verticalError: Float) = Unit
 }
 
 /**
@@ -52,7 +53,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
         val vocabulary = if (personal) app.vocabulary.version else -1L
         val useModel = app.ready && (app.options.swipe || app.options.predict) && Pack.SWIPE in app.installed
         val reload = reopenDecoder.getAndSet(false) || refresh || useModel != enabled
-        // Updating the personal trie also forgets the in-memory tap bias.
+        // Updating the personal trie forgets the tap and swipe offsets.
         val learn = personal && app.ready && app.options.learn
         val update = refresh || words != vocabulary || learning != learn
         if (!reload && !update) return
@@ -96,6 +97,11 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
     override fun acceptTaps(typed: String, chosen: String, taps: FloatArray) {
         if (!learning || !app.options.learn) return
         worker.execute { safely { lexicon?.acceptTaps(typed, chosen, taps) } }
+    }
+
+    override fun acceptSwipe(verticalError: Float) {
+        if (!learning || !app.options.learn) return
+        worker.execute { lexicon?.swipeAim?.add(verticalError) }
     }
 
     private fun predictOnce(history: List<String>): NextWords? {

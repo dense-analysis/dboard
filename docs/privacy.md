@@ -82,6 +82,7 @@ hides the notification. See [Android permissions][network] and
 | Saved model copies | File chosen by you | Delete with file manager |
 | Partial files | Private until resumed or discarded | Discard download |
 | Average tap offset | Open dictionary in memory | Disable learning |
+| Swipe height totals | Open dictionary in memory | Disable learning |
 | Audio | Active capture and bounded work queue | Stop or cancel |
 | Speech drafts | Current job and compatible editor | Cancel or leave editor |
 

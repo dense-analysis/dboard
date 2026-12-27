@@ -133,6 +133,28 @@ cover immediate undo, closing an editor, exact spelling feedback and
 deliberately picking a word that is unlikely in general English.
 The following sections retain the 26 December baseline and methods.
 
+## Swipe height
+
+Export session ordinals with each stroke. Replay with the same
+decoder and contexts as the cold ranking test. Keep one independent
+height estimate per public session. No spelling preferences or tap
+adjustments enter this comparison.
+
+    build/host/gesture_samples test.jsonl --profiles > .ignored/people.tsv
+    ./gradlew :testDebugUnitTest --tests org.dboard.SwipeReplayTest \
+        -PswipeModels="$MODEL_DIR" -PswipeProfiles=.ignored/people.tsv
+
+Score each target before providing feedback. If the first word is
+wrong and the intended word is a valid spelling among the other
+three, simulate accepting it. A second trial offers this feedback
+only when the one-based row number times 37 modulo 100 is below 50.
+Both trials use the [production adjustment][height]
+and report sessions that improved or regressed. This tests the effect
+of past selections under simulated feedback. It cannot predict what
+an individual will choose or how long their dictionary stays open.
+
+[height]: typing-plan.md#adjusting-swipe-height
+
 ## Synthetic strokes
 
 SwipeReplayTest draws 12 distinct 12-word prompts from home, travel

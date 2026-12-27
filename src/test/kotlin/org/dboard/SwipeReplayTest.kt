@@ -62,6 +62,7 @@ class SwipeReplayTest {
             }
         }
         override fun lookup(word: String, done: (Membership) -> Unit) = done(words.membership(word))
+        override fun acceptSwipe(verticalError: Float) = words.swipeAim.add(verticalError)
         override fun suggest(
             typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
         ) {
@@ -426,6 +427,74 @@ class SwipeReplayTest {
     // Pair adjacent occurrences of the same context in file order. The
     // next gesture can come from a different person and seek a different
     // word. Give the earlier feedback two votes as a stress test.
+    // Compare adjusted and untouched traces in the same session. The
+    // reference is available only after ranking, for scoring and feedback.
+    @Test fun swipeHeightAcrossIndependentStrokes() {
+        val input = System.getProperty("dboard.profiles").orEmpty()
+        assumeTrue(input.isNotEmpty())
+        class Session {
+            val aim = SwipeAim()
+            var net = 0
+        }
+        class Trial(val rate: Int) {
+            val sessions = mutableMapOf<Int, Session>()
+            var gained = 0
+            var lost = 0
+            var visible = 0
+            var picks = 0
+            var adjusted = 0
+        }
+        val trials = listOf(Trial(100), Trial(50))
+        var row = 0
+        var scored = 0
+        var control = 0
+        withSource { source ->
+            File(input).forEachLine { line ->
+                row++
+                val cells = line.split('\t')
+                val profile = cells[0].toInt()
+                val path = recorded(cells.drop(3)) ?: return@forEachLine
+                val history = cells[2].trim().split(' ').filter(String::isNotBlank)
+                fun rank(stroke: Gesture) = source.engine.recognize(source.words, false, stroke, history)
+                    .take(4).indexOfFirst { it.word.equals(cells[1], true) }
+                val plain = rank(path)
+                scored++
+                if (plain == 0) control++
+                for (trial in trials) {
+                    val session = trial.sessions.getOrPut(profile) { Session() }
+                    val adjusted = session.aim.adjust(path)
+                    val result = if (adjusted === path) plain else {
+                        trial.adjusted++
+                        rank(adjusted)
+                    }
+                    if (result == 0 && plain != 0) {
+                        session.net++
+                        trial.gained++
+                    }
+                    if (result != 0 && plain == 0) {
+                        session.net--
+                        trial.lost++
+                    }
+                    if (result >= 0 && plain < 0) trial.visible++
+                    if (result < 0 && plain >= 0) trial.visible--
+                    // Simulate choosing only a missed, visible target.
+                    if (result > 0 && row * 37 % 100 < trial.rate && Vocabulary.valid(cells[1])) {
+                        val error = Swipe.verticalError(cells[1], path.y.first(), path.y.last()) ?: continue
+                        session.aim.add(error)
+                        trial.picks++
+                    }
+                }
+            }
+        }
+        assertTrue(scored > 0)
+        for (trial in trials) with(trial) {
+            assertEquals(gained - lost, sessions.values.sumOf { it.net })
+            println("height rate=$rate n=$scored original=$control picks=$picks adjusted=$adjusted " +
+                "gained=$gained lost=$lost visibleDelta=$visible sessions=${sessions.size} " +
+                "better=${sessions.values.count { it.net > 0 }} worse=${sessions.values.count { it.net < 0 }}")
+        }
+    }
+
     @Test fun transferAcrossIndependentStrokes() {
         val input = System.getProperty("dboard.transfer").orEmpty()
         assumeTrue("Optional public stroke set", input.isNotEmpty())

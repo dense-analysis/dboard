@@ -107,6 +107,27 @@ evidence for future guesses, especially at sentence starts.
    available in the strip. Preserve the original through edits,
    including a partially deleted apostrophe or hyphen.
 
+## Adjusting swipe height
+
+Keep the first and last heights with the pending alternatives. For
+a confirmed choice, measure vertical errors relative to the first
+and last keys in the selected word. Limit each to ±0.6 row pitches
+and average the two. Editing the choice cancels this sample and
+invalidates its score gap. Automatic insertions supply no sample.
+
+The language worker keeps a count, sum and sum of squares in memory.
+At 32 examples discount both sums by 31/32 before adding another.
+Require at least three choices. The absolute sum must reach 1.5
+times the square root of the sum of squares, with a floor of 0.04
+per example inside the square root. Add six neutral examples to the
+denominator of the mean. Ignore shifts up to 0.03 rows and cap the
+rest at 0.16 rows. Subtract that shift before filtering the trace.
+This changes neither the visible trail nor which key starts a swipe.
+
+Updating the dictionary clears these totals. Private inputs bypass
+the adjustment. The [replay](typing-evidence.md#swipe-height) uses
+other strokes in the same public session and counts regressions too.
+
 ## How much a choice counts
 
 One table covers up to three preceding words and sentence starts.
