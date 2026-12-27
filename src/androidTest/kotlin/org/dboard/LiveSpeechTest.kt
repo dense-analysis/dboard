@@ -13,10 +13,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inspector.WindowInspector
+import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.dboard.editor.Kind
 import org.dboard.keyboard.Key
 import org.dboard.keyboard.Keyboard
+import org.dboard.language.Gesture
 import org.dboard.models.Pack
 import org.dboard.voice.*
 import org.junit.Assert.*
@@ -190,10 +192,60 @@ class LiveSpeechTest {
                         ui { service.key(Key("s"), 0f, 0f, SystemClock.uptimeMillis()) }
                         val suffix = if (mode == "address") "s" else " s"
                         waitFor("typing after speech in $mode") { service.contents() == expected + suffix }
+                        if (live && InstrumentationRegistry.getArguments().getString("mixedEntry") == "true") {
+                            resumeWithSwipe(view, service, expected)
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Requires the installed English pack. Keep the same Android input
+    // connection through the correction, speech, gesture and both picks.
+    private fun resumeWithSwipe(view: Keyboard, service: Board, transcript: String) {
+        val board = app.applicationContext as DBoardApp
+        check(board.options.swipe && board.options.predict && Pack.SWIPE in board.installed)
+        val points = runner.context.assets.open("gestures.tsv").bufferedReader().use {
+            val row = it.readLine().split('\t')
+            assertEquals("The", row.first())
+            row.drop(1).map { point -> point.split(',').map(String::toFloat) }
+        }
+        fun axis(i: Int) = FloatArray(points.size) { points[it][i] }
+        val path = Gesture(axis(0), axis(1), axis(2))
+        fun tap(text: String) = ui {
+            for (letter in text) service.key(Key(letter.toString()), 0f, 0f, SystemClock.uptimeMillis())
+        }
+        fun suggestion(node: View): TextView? {
+            if (!node.isShown) return null
+            if (node is TextView && node.isClickable && node.isEnabled && node.text.any(Char::isLetter)) return node
+            if (node is ViewGroup) for (i in 0 until node.childCount) {
+                suggestion(node.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        fun pick(description: String): String {
+            waitFor(description) { suggestion(view) != null }
+            return ui {
+                val button = checkNotNull(suggestion(view))
+                button.text.toString().also { assertTrue(button.performClick()) }
+            }
+        }
+
+        // The first 's' came from the tap immediately following speech.
+        tap("tarts.")
+        val sentence = "$transcript starts."
+        waitFor("punctuation after speech") { service.contents() == sentence }
+        ui { service.gesture(path) }
+        waitFor("the recorded swipe") { service.contents() == "$sentence The" }
+        val alternative = pick("swipe alternatives")
+        assertNotEquals("The", alternative)
+        waitFor("the chosen alternative") { service.contents() == "$sentence $alternative" }
+        val prediction = pick("next word after the alternative")
+        val result = "$sentence $alternative $prediction"
+        waitFor("the chosen next word") { service.contents() == result }
+        tap(".")
+        waitFor("punctuation after the prediction") { service.contents() == "$result." }
     }
 
     /** Use a dedicated emulator with host audio disabled. Open the
