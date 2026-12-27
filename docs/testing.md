@@ -1,5 +1,58 @@
 # Testing
 
+## Compare Android keyboards on the same gestures
+
+Use a disposable profile without personal data. Install both keyboards
+and the debug fixture and fixture test APKs. Enable English QWERTY,
+full-width keys and swipe typing in both keyboards. Install any
+required offline language packs. Disconnect the device from networks.
+Use public gestures only. Another keyboard has its own data policy.
+The editor requests no personalised learning.
+
+Select the first keyboard in Android. Supply its package name. This
+example uses DBoard. The test checks the current input method and
+finds Q, P and M via accessibility. A floating or split layout, a
+missing key label or a mismatched package can invalidate the test.
+
+    ./gradlew :fixture:assembleDebug :fixture:assembleDebugAndroidTest
+    t=org.dboard.fixture.SwipeComparisonTest
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -e class "$t" -e liveIme true \
+        -e compareIme org.dboard org.dboard.fixture.test/$runner
+
+By default, use the 32 public sentence starts in gestures.tsv. This
+small sample contains repeated words, unusual names and slow gestures.
+For a larger public file, use [the export][export] with `--words`.
+Put the TSV in the private debug fixture directory. For example,
+
+    adb shell run-as org.dboard.fixture mkdir -p files
+    adb shell -T run-as org.dboard.fixture tee files/public-swipes.tsv \
+        < .ignored/words.tsv > /dev/null
+
+Append `-e compareFile true -e compareCount 256` before the test
+package in the instrumentation command. Use the exact same file,
+limit, orientation and device for both keyboards. Select the second
+keyboard manually. Repeat the command with its package name in place
+of org.dboard. The test does not switch keyboards.
+
+Only the preceding reference words enter the editor before each
+stroke. The fixture scales positions from key centres and replays
+the original timing. It checks the full field after a half-second
+without changes. Case and trailing spaces do not count. The report
+gives a paired sequence of hits (`1`), wrong results (`0`) and
+timeouts (`-`). Treat a timeout as a miss. Compare corresponding
+positions, counting gains and losses separately. No editor text is
+printed. A successful test means the replay ran, independent of score.
+
+These measurements include event delivery and the editor. They omit
+corrections, following a mistake and personalised practice. Check for
+lost events, long-press popups and timeouts, especially in software
+emulation. Repeat on phones with more layouts and participants before
+drawing conclusions about everyday use.
+
+[export]:
+  technical/typing-evidence.md#compare-the-two-rankings-on-the-same-stroke
+
 ## Remote speech input, 27 December 2026
 
 On a disposable Android 11 emulator in aeroplane mode, the selected
