@@ -24,6 +24,7 @@ import org.dboard.language.*
 import org.dboard.settings.Feedback
 import org.dboard.settings.Options
 import org.dboard.settings.Theme
+import org.dboard.voice.VoicePanel
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.FutureTask
@@ -83,6 +84,32 @@ class KeyboardViewTest {
     private val KeyGrid.tiles get() = List(childCount) { getChildAt(it) as Tile }
     private val Tile.centreX get() = (left + right) / 2f
     private val Tile.centreY get() = (top + bottom) / 2f
+
+    @Test fun keysAndVoiceClearOnlyTheUncoveredNavigationArea() = onMain {
+        val board = Keyboard(screen(360, 720, 320), Actions())
+        board.configure(Field(), options)
+        board.arrange()
+        val original = board.height
+        val keys = board.keys.height
+        board.fitNavigation(96, 0)
+        board.arrange()
+        assertEquals(original + 96, board.height)
+        assertEquals(keys, board.keys.height)
+        val voice = VoicePanel(board.context, board.colours, "Whisper tiny.en", {}, {})
+        board.show(voice)
+        board.arrange()
+        assertEquals(original, voice.height)
+        assertEquals(board.height - 96, voice.bottom)
+        board.fitNavigation(96, 32)
+        board.arrange()
+        assertEquals(original + 64, board.height)
+        board.arrange(220)
+        assertEquals(board.height - 64, voice.bottom)
+        board.fitNavigation(96, 96)
+        board.arrange()
+        assertEquals(original, board.height)
+        board.closePanel()
+    }
 
     @Test fun suggestionsSettleAfterTypingAndClearImmediately() {
         lateinit var keyboard: Keyboard

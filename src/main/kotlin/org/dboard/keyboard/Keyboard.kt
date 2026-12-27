@@ -4,6 +4,7 @@ package org.dboard.keyboard
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -58,14 +59,37 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         addView(body, -1, -2)
     }
 
+    // Android 15 can draw the IME behind the navigation bar. Measure the
+    // gap outside this bottom-aligned view after the IME parent lays it out.
+    private val origin = IntArray(2)
+    private val navigation = ViewTreeObserver.OnGlobalLayoutListener {
+        if (Build.VERSION.SDK_INT >= 35 && isLaidOut) {
+            val bar = rootWindowInsets?.getInsets(WindowInsets.Type.navigationBars())
+                ?: return@OnGlobalLayoutListener
+            getLocationInWindow(origin)
+            fitNavigation(bar.bottom, rootView.height - origin[1] - height)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (Build.VERSION.SDK_INT >= 35) viewTreeObserver.addOnGlobalLayoutListener(navigation)
+    }
+
+    internal fun fitNavigation(bottom: Int, below: Int) {
+        val space = (bottom - below.coerceAtLeast(0)).coerceAtLeast(0)
+        if (paddingBottom != space) setPadding(0, 0, 0, space)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val body = getChildAt(0)
-        body.measure(widthMeasureSpec, heightMeasureSpec)
+        val room = (MeasureSpec.getSize(heightMeasureSpec) - paddingBottom).coerceAtLeast(0)
+        body.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(room, MeasureSpec.getMode(heightMeasureSpec)))
         val w = body.measuredWidth
         val h = body.measuredHeight
         panel?.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
-        setMeasuredDimension(w, h)
+        setMeasuredDimension(w, resolveSize(h + paddingBottom, heightMeasureSpec))
     }
 
     fun configure(policy: Field, options: Options) {
@@ -205,6 +229,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
     }
 
     override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= 35) viewTreeObserver.removeOnGlobalLayoutListener(navigation)
         clearSuggestions()
         super.onDetachedFromWindow()
     }
