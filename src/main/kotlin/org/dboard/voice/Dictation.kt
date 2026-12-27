@@ -16,6 +16,7 @@ internal interface AudioStream : AutoCloseable {
 }
 
 internal interface VoiceEvents {
+    fun using(pack: Pack) = Unit
     fun listening()
     fun level(volume: Float)
     fun draft(text: String, final: Boolean)
@@ -45,9 +46,14 @@ internal class Dictation(
 
     val active get() = current != null
 
-    fun start(pack: Pack, silence: Int, keepSeconds: Int, events: VoiceEvents, previews: Boolean = true) {
+    fun start(
+        pack: Pack, silence: Int, keepSeconds: Int, events: VoiceEvents, previews: Boolean = true,
+        alternatives: List<Pack> = emptyList(),
+    ) {
+        require(pack.isSpeech)
         cancel()
-        val job = Recording(pack, silence, keepSeconds, events, previews)
+        val models = (listOf(pack) + alternatives.filter { it.isSpeech }).distinct()
+        val job = Recording(models, silence, keepSeconds, events, previews)
         current = job
         inference.execute { job.prepare() }
         capture.execute { job.listen() }
@@ -95,12 +101,13 @@ internal class Dictation(
     }
 
     private inner class Recording(
-        val pack: Pack, val silence: Int, val keepSeconds: Int, val events: VoiceEvents,
+        val models: List<Pack>, val silence: Int, val keepSeconds: Int, val events: VoiceEvents,
         val previews: Boolean,
     ) {
         @Volatile var stopped = false
         @Volatile private var input: AudioStream? = null
         @Volatile private var engine: Decoder? = null
+        @Volatile private var pack = models.first()
         @Volatile private var tryPreview = previews
         private val pending = AtomicInteger()
         private val failed = AtomicBoolean()
@@ -110,10 +117,27 @@ internal class Dictation(
 
         fun prepare() = protect("Could not open model. Check the installation.") {
             expiry?.cancel(false)
-            if (cachedPack != pack) unload()
-            val decoder = cached ?: open(pack).also { cached = it; cachedPack = pack }
-            decoder.reset()
-            engine = decoder
+            // Capture runs independently. Its queued windows can use the
+            // next installed model without starting another recording.
+            // Never switch decoders after a window has been consumed.
+            for ((index, choice) in models.withIndex()) {
+                if (!live || failed.get()) return@protect
+                if (cachedPack != choice) unload()
+                val decoder = try {
+                    val candidate = cached ?: open(choice).also { cached = it; cachedPack = choice }
+                    candidate.reset()
+                    candidate
+                } catch (error: Throwable) {
+                    if (index == models.lastIndex || error is SecurityException || error is InterruptedException ||
+                        error !is Exception && error !is LinkageError) throw error
+                    unload()
+                    continue
+                }
+                pack = choice
+                engine = decoder
+                emit { using(choice) }
+                return@protect
+            }
         }
 
         fun listen() = protect("Microphone unavailable. Check permission or other recorders.") {
@@ -139,16 +163,16 @@ internal class Dictation(
                                 emit { level(volume) }
                             }
                             val segment = parts.append(frame, vad.speech(frame))
-                            if (segment != null) enqueue(segment, true, parts.atPause || pack.resetOnCut)
+                            if (segment != null) enqueue(segment, true, parts.atPause)
                             if (parts.shouldStop) break
                             if (tryPreview && engine != null && pending.get() == 0) {
-                                parts.preview(fast = !pack.isWhisper)?.let { enqueue(it, false, false) }
+                                parts.preview(fast = !pack.isWhisper)?.let { enqueue(it, false) }
                             }
                         }
                     }
                 }
                 if (live && !failed.get()) {
-                    parts.finish()?.let { enqueue(it, true, false) }
+                    parts.finish()?.let { enqueue(it, true) }
                     finish()
                 }
             } finally {
@@ -172,7 +196,7 @@ internal class Dictation(
             confirmed.clear()
         }
 
-        private fun enqueue(audio: FloatArray, final: Boolean, reset: Boolean) {
+        private fun enqueue(audio: FloatArray, final: Boolean, atPause: Boolean? = null) {
             if (!live || pending.incrementAndGet() > 16) {
                 audio.fill(0f)
                 if (live) fail("Speech is falling behind. Try a smaller model.")
@@ -192,7 +216,8 @@ internal class Dictation(
                             tryPreview = false
                             return@protect
                         }
-                        if (reset && live) decoder.reset()
+                        // A cut can be queued before the chosen model opens.
+                        if (atPause != null && (atPause || pack.resetOnCut) && live) decoder.reset()
                         val gap = if (confirmed.isEmpty() || text.isEmpty() || text.first() in punctuation) "" else " "
                         val part = gap + text
                         if (final) confirmed.append(part)

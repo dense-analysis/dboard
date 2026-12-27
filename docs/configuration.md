@@ -74,6 +74,8 @@ explains the limits.
   Choose any installed speech model. Automatic checks Parakeet Ultra,
   Parakeet-TDT 0.6B v3, Whisper small.en, base.en and tiny.en in
   that order. Removing the preferred engine selects an installed one.
+  If a model cannot start, DBoard tries the remaining installed models
+  in this order without changing the preference.
 - **Stop after silence** defaults to 4 seconds. Choose 2, 4, 8 or 15
   seconds, or Manual stop. Automatic modes also stop after 15 seconds
   with no initial speech.

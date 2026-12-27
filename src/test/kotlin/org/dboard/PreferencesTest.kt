@@ -154,6 +154,9 @@ class PreferencesTest {
         assertEquals(Pack.ULTRA, Options().engine(Pack.entries.toSet()))
         assertEquals(Pack.SMALL, Options().engine(setOf(Pack.BASE, Pack.SMALL, Pack.TINY)))
         assertEquals(Pack.SMALL, Options(speech = Pack.SMALL).engine(Pack.entries.toSet()))
+        assertEquals(listOf(Pack.SMALL, Pack.PARAKEET), Options(speech = Pack.SMALL).voiceModels(several))
+        assertEquals(listOf(Pack.PARAKEET, Pack.SMALL), Options(speech = Pack.BASE).voiceModels(several))
+        assertTrue(Options().voiceModels(setOf(Pack.SWIPE)).isEmpty())
     }
 
     @Test fun wordsAndVetoesHaveDifferentLifetimes() {

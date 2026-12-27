@@ -76,6 +76,14 @@ committing. Android does not offer a conditional atomic commit.
 [compose]:
 https://developer.android.com/reference/android/view/inputmethod/InputConnection
 
+Before processing any window, try the preferred model, then other
+installed speech packs. Discard a failed handle before trying another.
+Capture continues during startup. Decide whether to reset at a cut on
+the inference thread once the actual pack is known. Never switch
+mid-transcript or retry a permission denial. The memory check may
+select a smaller installed pack. An actual allocation failure ends
+the recording.
+
 A completed model can remain warm for the [chosen interval][prefs].
 Cancellation, memory pressure, settings changes and teardown can free
 it earlier. Recording waits for neither network nor another app.

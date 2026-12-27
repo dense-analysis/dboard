@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard
 
+import org.dboard.models.BadModel
 import org.dboard.models.Pack
 import org.dboard.voice.*
 import org.junit.Assert.*
@@ -103,8 +104,10 @@ class VoiceTest {
         var result = ""
         var failures = 0
         var drafts = 0
+        var selected: Pack? = null
         val interim = CountDownLatch(1)
         val stable = StringBuilder()
+        override fun using(pack: Pack) { selected = pack }
         override fun listening() = ready.countDown()
         override fun level(volume: Float) = Unit
         override fun transcribing() = Unit
@@ -280,6 +283,72 @@ class VoiceTest {
                 assertEquals(if (spoken) 1 else 0, events.complete)
                 assertEquals(if (spoken) 0 else 1, events.failures)
                 assertEquals(0, events.drafts)
+            }
+        }
+    }
+
+    @Test fun queuedAudioUsesTheWorkingLocalPackWithoutRestartingTheRecorder() {
+        requireNative()
+        val loaded = mutableListOf<Pack>()
+        val recorded = CountDownLatch(1)
+        val streams = AtomicInteger()
+        val events = Events()
+        val decoder = object : Decoder {
+            var count = 0
+            override fun reset() { count = 0 }
+            override fun decode(audio: FloatArray, finalSegment: Boolean) = (++count).toString()
+            override fun cancel() = Unit
+            override fun close() = Unit
+        }
+        Dictation({ pack ->
+            loaded.add(pack)
+            check(recorded.await(4, TimeUnit.SECONDS))
+            when (pack) {
+                Pack.ULTRA -> throw BadModel()
+                Pack.SMALL -> throw MemoryShortage()
+                Pack.PARAKEET -> decoder
+                else -> error("Unexpected pack")
+            }
+        }, {
+            streams.incrementAndGet()
+            val source = ReferenceAudio(7)
+            object : AudioStream by source {
+                override fun close() { source.close(); recorded.countDown() }
+            }
+        }, { it() }).use { session ->
+            val alternatives = listOf(Pack.SWIPE, Pack.ULTRA, Pack.SMALL, Pack.SMALL, Pack.PARAKEET)
+            session.start(Pack.ULTRA, 2, 0, events, alternatives = alternatives)
+            assertTrue(events.terminal.await(6, TimeUnit.SECONDS))
+            assertEquals(listOf(Pack.ULTRA, Pack.SMALL, Pack.PARAKEET), loaded)
+            assertEquals(1, streams.get())
+            assertEquals(Pack.PARAKEET, events.selected)
+            assertEquals("1 1", events.result) // v3 resets across the continuous cut.
+            assertEquals(1, events.complete)
+            assertEquals(0, events.failures)
+        }
+    }
+
+    @Test fun fallbackIsLimitedToModelStartup() {
+        requireNative()
+        for (duringOpen in listOf(true, false)) {
+            val calls = AtomicInteger()
+            val events = Events()
+            val decoder = object : Decoder {
+                override fun reset() = Unit
+                override fun decode(audio: FloatArray, finalSegment: Boolean): String = error("Decoder failed")
+                override fun cancel() = Unit
+                override fun close() = Unit
+            }
+            Dictation({
+                calls.incrementAndGet()
+                if (duringOpen) throw SecurityException()
+                decoder
+            }, { ReferenceAudio(1) }, { it() }).use { session ->
+                session.start(Pack.ULTRA, 2, 0, events, previews = false, alternatives = listOf(Pack.TINY))
+                assertTrue(events.terminal.await(4, TimeUnit.SECONDS))
+                assertEquals(1, events.failures)
+                assertEquals(1, calls.get())
+                assertEquals(0, events.complete)
             }
         }
     }

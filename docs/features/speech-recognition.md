@@ -36,6 +36,11 @@ microphone again to start a new recording.
 Under Voice input, Automatic prefers Parakeet Ultra. The downloads
 screen also offers Whisper small.en. Manual choices take priority.
 Previously installed Parakeet v3 and Whisper tiny.en or base.en work.
+If the preferred model cannot open, DBoard tries the remaining
+installed voice models in Automatic order for this recording. Look
+under the Stop button to see which model opened. The saved choice
+does not change. There is no download or second microphone session.
+
 The model provides punctuation and capitalisation. Check the result
 for missed words, punctuation and names. See
 [benchmarks](../benchmarks.md) for CPU results.
@@ -71,11 +76,19 @@ hardware testing. See [testing](../testing.md).
 
 ## Live input checks
 
-On the host, the 75 TypingTest and 12 VoiceTest cases passed. A gated
+On the host, 92 TypingTest and 15 VoiceTest cases passed. A gated
 audio stream required both Parakeet v3 and Ultra to deliver a provisional
 result before capture finished. The final windows rejoined exactly once.
 Whisper small.en also decoded the recorded sample. Both ONNX graph
 checks, debug builds, APK audit and lint passed with four lint warnings.
 The editor tests simulate app edits, lost access, long recordings and
-a terminal. These are separate from a physical microphone test or an
-end-to-end test with a particular browser, YouTube or Termux release.
+a terminal. See the [remote editor checks][test] for results in
+Termux and a WebView browser. YouTube and a physical microphone
+remain untested.
+
+An injected startup failure tried one damaged model and one that
+failed the memory check before Parakeet v3 processed both queued
+windows. Capture ran once. Tests for denial and a failure after
+startup confirmed that neither triggered a second engine.
+
+[test]: ../testing.md#remote-speech-input-27-december-2026

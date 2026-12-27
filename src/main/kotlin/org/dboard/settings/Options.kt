@@ -28,8 +28,12 @@ data class Options(
     val imagePreviews: Boolean = true,
     val recentEmoji: Boolean = true,
 ) {
-    fun engine(installed: Set<Pack>): Pack? = speech?.takeIf { it.isSpeech && it in installed }
-        ?: engines.firstOrNull { it in installed }
+    fun engine(installed: Set<Pack>): Pack? = voiceModels(installed).firstOrNull()
+
+    internal fun voiceModels(installed: Set<Pack>): List<Pack> = buildList {
+        if (speech != null && speech.isSpeech && speech in installed) add(speech)
+        engines.filterTo(this) { it != speech && it in installed }
+    }
 
     fun values() = mapOf(
         "language" to language.name,

@@ -207,7 +207,7 @@ class Board : InputMethodService(), BoardActions {
         if (!app.ready) return
         clips.configure(field.privateMode)
         val pack = speechPack
-        if (pack != null && (pack !in app.installed || pack != app.options.engine(app.installed) ||
+        if (pack != null && (pack !in app.installed || configuration?.speech != app.options.speech ||
             configuration?.keepSeconds != app.options.keepSeconds)) {
             speechPack = null
             if (voice.active) {
@@ -497,8 +497,14 @@ class Board : InputMethodService(), BoardActions {
         val panel = VoicePanel(this, view.colours, pack.title, ::closePanel, voice::stop)
         panel.mode(input.live)
         view.show(panel)
-        speechPack = pack
+        // The inventory may flag a damaged first choice while the
+        // inference worker is opening a different local pack.
+        speechPack = null
         voice.start(pack, app.options.silenceSeconds, app.options.keepSeconds, object : VoiceEvents {
+            override fun using(pack: Pack) {
+                speechPack = pack
+                panel.using(pack.title)
+            }
             override fun listening() = panel.listen()
             override fun transcribing() = panel.working()
             override fun level(volume: Float) = panel.meter(volume)
@@ -517,6 +523,6 @@ class Board : InputMethodService(), BoardActions {
                 closePanel()
                 view.message(message)
             }
-        }, previews = input.live)
+        }, previews = input.live, alternatives = app.options.voiceModels(app.installed))
     }
 }

@@ -48,6 +48,12 @@ internal class VoicePanel(
         }
     }
     private val finish = SymbolButton(context, Icon.STOP, "Stop and insert", colours, true, 27, stop)
+    private val model = TextView(context).apply {
+        text = engine
+        textSize = 13f
+        setTextColor(colours.muted)
+        gravity = Gravity.CENTER
+    }
 
     init {
         orientation = VERTICAL
@@ -63,13 +69,10 @@ internal class VoicePanel(
         addView(status, -1, dp(24))
         val size = if (resources.configuration.screenHeightDp < 430) 48 else 62
         addView(finish, LayoutParams(dp(size), dp(size)).apply { setMargins(0, dp(6), 0, dp(6)) })
-        addView(TextView(context).apply {
-            text = engine
-            textSize = 13f
-            setTextColor(colours.muted)
-            gravity = Gravity.CENTER
-        }, -1, dp(28))
+        addView(model, -1, dp(28))
     }
+
+    fun using(engine: String) { model.text = engine }
 
     fun listen() {
         if (finish.isEnabled) title.setText(R.string.listening)
