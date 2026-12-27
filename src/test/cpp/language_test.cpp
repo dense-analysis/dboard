@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -40,6 +41,18 @@ int main() {
     CHECK(small.swipePrior("feed", "my", "car") == 0.f);
     CHECK(small.swipePrior("feed", "my", "cat") > 0.f);
     CHECK(small.swipePrior("", "my", "cap") == 0.f);
+    const std::vector<std::string> proposals = {"cap", "car", "CAR", "cat"};
+    const std::vector<float> scores = {20.f, 8.f, 7.f, 4.f};
+    const auto rankOnly = small.suggest("", "feed", "my", {}, false, proposals).choices;
+    CHECK(rankOnly.front() == "cat");
+    CHECK(small.suggest("", "feed", "my", {}, false, proposals, scores).choices.front() == "car");
+    CHECK(small.suggest("", "fix", "my", {}, false, {"cat", "car"}, {4.f, 0.f}).choices.front() == "car");
+    const auto nan = std::numeric_limits<float>::quiet_NaN();
+    for (auto invalid : std::vector<std::vector<float>>{{1.f}, {0, 0, 0, 0}, {1, 2, 3, 4}, {1, nan, 2, 1}}) {
+        CHECK(small.suggest("", "feed", "my", {}, false, proposals, invalid).choices == rankOnly);
+    }
+    CHECK(small.suggest("ca", "feed", "my", {}, false, proposals, scores).choices ==
+          small.suggest("ca", "feed", "my", {}, false, proposals).choices);
     dboard::Lexicon forms;
     forms.load(" word=shell,f=124\n word=she'll,f=100\n word=shells,f=88\n word=shelter,f=96\n"
                " word=muted,f=0,originalFreq=0,possibly_offensive=true\n"

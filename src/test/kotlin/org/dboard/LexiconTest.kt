@@ -3,6 +3,7 @@ package org.dboard
 
 import org.dboard.language.Lexicon
 import org.dboard.language.Membership
+import org.dboard.language.NextWords
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -11,11 +12,30 @@ import java.io.File
 import java.util.zip.GZIPOutputStream
 
 class LexiconTest {
+    private fun gzip(text: String) = ByteArrayOutputStream().apply {
+        GZIPOutputStream(this).use { it.write(text.toByteArray()) }
+    }.toByteArray()
+
+    @Test fun logitsStayAlignedWhenJniFiltersDuplicatesAndExcludedWords() {
+        assumeTrue(File("build/host/libdboard_language.so").isFile)
+        val dictionary = gzip(" word=car,f=140\n word=cat,f=110\n word=cap,f=0\n")
+        val entries = arrayOf("cap", "car", "CAR", "cat")
+        assertThrows(IllegalArgumentException::class.java) { NextWords(entries, FloatArray(2)) }
+        Lexicon(dictionary, gzip("my\tcat\t50\nfeed my\tcat\t21\n")).use { engine ->
+            fun best(previous: String, scores: FloatArray?) = engine.suggest(
+                "", listOf(previous, "my"), floatArrayOf(), false, NextWords(entries, scores)
+            ).words
+            val scores = floatArrayOf(100f, 8f, 7f, 4f)
+            assertEquals(listOf("cat", "car"), best("near", null))
+            assertEquals(listOf("car", "cat"), best("near", scores))
+            assertEquals(listOf("cat", "car"), best("feed", scores))
+            assertEquals(best("near", scores), best("near", FloatArray(4) { scores[it] - 1000 }))
+            assertEquals(best("near", null), best("near", floatArrayOf(100f, Float.NaN, 7f, 4f)))
+        }
+    }
+
     @Test fun fastLookupDistinguishesMissingAndExcludedWords() {
         assumeTrue(File("build/host/libdboard_language.so").isFile)
-        fun gzip(text: String) = ByteArrayOutputStream().apply {
-            GZIPOutputStream(this).use { it.write(text.toByteArray()) }
-        }.toByteArray()
         val dictionary = gzip(" word=word,f=140\n word=hidden,f=0\n")
         Lexicon(dictionary, gzip("word\tword\t5\n")).use { engine ->
             for ((word, status) in mapOf(
@@ -41,7 +61,8 @@ class LexiconTest {
             assertEquals(1, it.withTries(true, "Vexloria") { tries -> tries.size })
             assertEquals("the", it.suggest("teh", emptyList(), none, true).replacement)
             assertEquals("you", it.suggest("", listOf("thank"), none, false).words.first())
-            val fused = it.suggest("", listOf("thank"), none, false, arrayOf("404", "the", "you", "YOU"))
+            val fused = it.suggest("", listOf("thank"), none, false,
+                NextWords(arrayOf("404", "the", "you", "YOU")))
             assertEquals("you", fused.words.first())
             assertEquals(1, fused.words.count { word -> word == "you" })
             assertFalse("404" in fused.words)

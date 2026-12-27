@@ -68,8 +68,8 @@ if the old answer arrives last, the current suggestions remain
 selectable. A recognised spelling normally appears in the centre.
 With a proposed replacement, the original stays on the left.
 
-With both Swipe typing and Next-word suggestions enabled, the local
-swipe model can help rank a partly typed word. It supplies likely
+With Next-word suggestions enabled, the installed English swipe
+model can help rank a partly typed word. It supplies likely
 spellings once per context. DBoard still requires a plausible match
 to the keys before suggesting a correction. Native tests check
 context-dependent order, filtering, duplicate and known words.

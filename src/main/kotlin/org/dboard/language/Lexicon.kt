@@ -5,6 +5,11 @@ import java.io.Closeable
 
 enum class Membership { MISSING, INDEXED, EXCLUDED }
 
+/** One neural pass for the current preceding words, in model order. */
+class NextWords(val words: Array<String>, val logits: FloatArray? = null) {
+    init { require(logits == null || logits.size == words.size) }
+}
+
 data class Candidates(
     val known: Boolean = false,
     val replacement: String = "",
@@ -51,12 +56,13 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
 
     fun suggest(
         word: String, history: List<String>, taps: FloatArray, usePersonal: Boolean,
-        neural: Array<String>? = null,
+        neural: NextWords? = null,
     ): Candidates {
         check(handle != 0L)
         val prior = history.getOrNull(history.size - 2).orEmpty()
         val last = history.lastOrNull().orEmpty()
-        val values = rank(handle, word.replace('’', '\''), prior, last, taps, usePersonal, neural)
+        val values = rank(handle, word.replace('’', '\''), prior, last, taps, usePersonal, neural?.words,
+            if (word.isEmpty()) neural?.logits else null)
         return Candidates(values[0] != "0", values[1], values.drop(2), values[0] == "2")
     }
 
@@ -84,7 +90,7 @@ class Lexicon(dictionary: ByteArray, context: ByteArray) : Closeable {
     private external fun priors(handle: Long, prior: String, last: String, words: Array<String>): FloatArray
     private external fun rank(
         handle: Long, word: String, prior: String, last: String, taps: FloatArray, personal: Boolean,
-        neural: Array<String>?,
+        neural: Array<String>?, logits: FloatArray?,
     ): Array<String>
     private external fun destroy(handle: Long)
 

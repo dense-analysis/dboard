@@ -56,19 +56,30 @@ See tools/train.cpp and tools/tap_bench.cpp.
 
 ## Optional neural prediction
 
-With Swipe typing enabled and the English pack ready, the same
-context model also proposes likely next words. It considers up to
-eight preceding words when Next-word suggestions is enabled.
-Candidate spelling comes from the active
-English dictionary. Exclusions and unknown entries are filtered out.
+With **Next-word suggestions** on and the English pack installed,
+the local neural model considers up to eight preceding words. This
+also works with **Swipe typing** off. The active English dictionary
+supplies spellings and filters exclusions and unknown entries.
 
-An equal-weight sum of reciprocal ranks combines up to 12 neural
-results with six local count results. A word ranked first by one
-source and second by the other scores 1 + 1/2. A tie preserves neural
-order. The three leading words are displayed. This keeps the two
-sources comparable without assuming their scores mean the same thing.
-See the [comparison](../benchmarks.md). Without the model, during
-loading or if inference fails, local counts remain available.
+Combine up to 12 neural results with six local count results.
+Both lists contribute the reciprocal of each word's rank. When
+the model returns usable scores, add two confidence terms.
+
+- For a neural candidate, add the exponential of its score minus
+  the leading allowed score. The leader gets one. A word one
+  unit below it gets about 0.37.
+- For a match after two words, add five times its count divided
+  by the sum of the row's counts plus eight. This gives sparse
+  phrases less influence. At the second word of a sentence the
+  start marker stands in for the earlier word.
+
+Ties preserve neural order. The [personal counts](personalisation.md)
+can then move one word. The three leading words are displayed.
+If the scores are missing, flat, nonfinite or unordered, use ranks
+alone. Without the model, during loading or if inference fails, local
+counts remain available. See the [comparison][results].
+
+[results]: ../benchmarks.md#prediction-comparison
 
 Swipe.kt uses the separately licensed FUTO Swipe Model. LanguageWorker
 runs inferences serially and drops stale results. Native language.cpp

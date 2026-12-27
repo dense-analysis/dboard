@@ -60,8 +60,9 @@ internal class Swipe(folder: File) : AutoCloseable {
         }
     }
 
-    fun predict(history: List<String>): Array<String> = withHistory(history) {
-        decoder.predictNext(12).map { it.word }.toTypedArray()
+    fun predict(history: List<String>): NextWords = withHistory(history) {
+        val results = decoder.predictNext(12)
+        NextWords(Array(results.size) { results[it].word }, FloatArray(results.size) { results[it].score })
     }
 
     private inline fun <T> withHistory(history: List<String>, query: () -> T): T {

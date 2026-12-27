@@ -43,23 +43,23 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
     val openingSwipe get() = reopenDecoder.get() || rebuildDictionary.get() || decoder?.isDone != true
     private var misses = 0
     private var previousContext: List<String> = emptyList()
-    private var predictions: Array<String>? = null
+    private var predictions: NextWords? = null
 
     fun prepare(language: English, personal: Boolean) {
         val refresh = rebuildDictionary.getAndSet(false) || language != desired
         val vocabulary = if (personal) app.vocabulary.version else -1L
-        val swipe = app.ready && app.options.swipe && Pack.SWIPE in app.installed
-        val reload = reopenDecoder.getAndSet(false) || refresh || swipe != enabled
+        val useModel = app.ready && (app.options.swipe || app.options.predict) && Pack.SWIPE in app.installed
+        val reload = reopenDecoder.getAndSet(false) || refresh || useModel != enabled
         if (!reload && words == vocabulary) return
         val update = refresh || words != vocabulary
         val additions = if (personal) app.vocabulary.words else emptyList()
         words = vocabulary
-        enabled = swipe
+        enabled = useModel
         desired = language
         worker.execute {
             if (reload) releaseDecoder()
             if (refresh) releaseDictionary()
-            if (swipe && decoder == null) {
+            if (useModel && decoder == null) {
                 decoder = CompletableFuture.supplyAsync({
                     safely { app.models.open(Pack.SWIPE, ::Swipe) }.also { if (it == null) reopenDecoder.set(true) }
                 }, loader)
@@ -88,7 +88,7 @@ class LanguageWorker(private val app: DBoardApp) : WordSource, AutoCloseable {
         }
     }
 
-    private fun predictOnce(history: List<String>): Array<String>? {
+    private fun predictOnce(history: List<String>): NextWords? {
         if (previousContext == history) return predictions
         // A model still opening must never hold up ordinary suggestions.
         val result = safely { decoder?.getNow(null)?.predict(history) } ?: return null

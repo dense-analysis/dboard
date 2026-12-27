@@ -183,7 +183,8 @@ class IntegrationTest {
             app.models.open(Pack.SWIPE, ::Swipe).use { engine ->
                 modelMs = (elapsedRealtimeNanos() - start) / 1_000_000L - dictionaryMs
                 val next = engine.predict(listOf("thank"))
-                assertTrue(next.isNotEmpty())
+                assertTrue(next.words.isNotEmpty())
+                assertTrue(next.logits!!.all { it.isFinite() })
                 assertTrue("you" in words.suggest("", listOf("thank"), floatArrayOf(), false, next).words)
                 for (line in samples) {
                     val parts = line.split('\t')

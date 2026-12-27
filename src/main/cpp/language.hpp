@@ -24,7 +24,8 @@ public:
     Suggestions suggest(const std::string& input, const std::string& prior,
                         const std::string& last, const std::vector<float>& offsets,
                         bool usePersonal = true,
-                        const std::vector<std::string>& neural = {}) const;
+                        const std::vector<std::string>& neural = {},
+                        const std::vector<float>& logits = {}) const;
 
 private:
     struct Next {
@@ -33,6 +34,6 @@ private:
     };
     std::unordered_map<std::string, std::vector<Next>> context;
     std::vector<std::pair<std::string, float>> predictions(
-        const std::string& prior, const std::string& last) const;
+        const std::string& prior, const std::string& last, bool nextWord) const;
 };
 }

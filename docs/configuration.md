@@ -25,10 +25,10 @@ See [features](features.md) for verification status.
   disables gesture decoding and its trail.
 - **Auto-correction** is on. Turn it off to keep suggestions without
   automatic replacements when typing a separator.
-- **Next-word suggestions** is on. Off suppresses predictions between
-  words. With both switches on, the swipe pack also helps rank typed
-  spellings. With prediction off, spelling suggestions still use the
-  built-in dictionary and context counts.
+- **Next-word suggestions** is on. If installed, the local English
+  pack helps rank predictions and typed spellings even with Swipe
+  typing off. Turning predictions off hides next words. Spelling
+  suggestions still use the built-in dictionary and context counts.
 - **Automatic capitalisation** is on. It respects text field policy
   and sentence or word boundaries.
 - **Double-space full stop** is on. Two spaces within 700 ms after a

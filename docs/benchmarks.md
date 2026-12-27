@@ -248,6 +248,32 @@ Use the optional third argument for a limit on the number of predictions.
     cmake --build build/host --target predict_bench
     build/host/predict_bench "$MODEL_DIR" held-out.tsv
 
+### Confidence scores, 27 December 2026
+
+With the current [corpus recipe](features/predictions.md), the GB
+dictionary and the pinned FP32 model, compare the two rankings in
+one process. Use the same preceding text, model output and dictionary
+filter for each pair. Personal preferences are empty. The SHA-256 of
+the local held-out.tsv used here was
+`73413ae94bf5fbbc9365f49350938198cf52ce0ed0fdb83ae0af1ea47bd1303e`.
+
+| Method | Targets | First | In three |
+| --- | ---: | ---: | ---: |
+| Counts | 49,885 | 7,718 | 11,938 |
+| Neural | 49,885 | 8,824 | 13,862 |
+| Rank only | 49,885 | 8,952 | 14,595 |
+| Ranks and confidence | 49,885 | 9,322 | 14,738 |
+
+The new order gained 1,020 first choices and lost 650. Median lookup
+and filtering took 0.66 ms on the Linux host, 0.88 ms at p95. This
+excludes editor, rendering and scheduling costs. Both public gesture
+prompts and this text set informed the scoring choices. The held-out
+sentences were excluded from the bundled counts. They could overlap
+with the neural training set. These figures measure word availability
+and ordering, without a claim about typing speed or competing keyboards.
+
+### Earlier rank-only comparison
+
 The harness uses the preceding eight reference tokens at most,
 skips sentence starts, filters the neural top 12 through the GB
 dictionary and combines these with up to six count results. Each

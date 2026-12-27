@@ -246,43 +246,56 @@ float Language::swipePrior(const std::string& prior, const std::string& last, co
     return std::min(1.4f, std::max(.16f * strength(lower(last)), .35f * strength(phrase)));
 }
 
-Hints Language::predictions(const std::string& prior, const std::string& last) const {
+Hints Language::predictions(const std::string& prior, const std::string& last, bool nextWord) const {
     Hints result;
-    auto append = [&](const std::string& key, float boost) {
+    auto append = [&](const std::string& key, bool phrase) {
         auto found = context.find(key);
         if (found == context.end()) return;
+        // Discount sparse two-word rows. Eight extra observations keep a
+        // single rare successor from getting all the probability mass.
+        float total = 8.f;
+        if (nextWord && phrase) {
+            for (auto next : found->second) total += next.count;
+        }
         for (auto next : found->second) {
             const auto* word = dictionary.text(next.word);
             if (word[0] >= 'A' && word[0] <= 'Z' && word[0] != 'I') continue;
             if (std::none_of(result.begin(), result.end(), [&](const auto& item) { return item.first == word; })) {
-                const auto strength = boost + std::log1p(static_cast<float>(next.count));
-                result.emplace_back(word, std::min(1.4f, .18f * strength));
+                if (nextWord) {
+                    result.emplace_back(word, phrase ? next.count / total : 0.f);
+                } else {
+                    const auto strength = (phrase ? 2.f : 0.f) + std::log1p(static_cast<float>(next.count));
+                    result.emplace_back(word, std::min(1.4f, .18f * strength));
+                }
             }
             if (result.size() >= 24) break;
         }
     };
-    if (!last.empty()) append((prior.empty() ? "^" : prior) + " " + last, 2.f);
-    append(last.empty() ? "^" : last, 0.f);
+    if (!last.empty()) append((prior.empty() ? "^" : prior) + " " + last, true);
+    append(last.empty() ? "^" : last, false);
     return result;
 }
 
-static std::vector<std::string> allowed(const Lexicon& dictionary, const std::vector<std::string>& neural) {
-    std::vector<std::string> result;
-    for (const auto& raw : neural) {
-        const auto key = lower(raw);
+static Hints allowed(const Lexicon& dictionary, const std::vector<std::string>& neural,
+                     const std::vector<float>& logits) {
+    Hints result;
+    for (size_t i = 0; i < neural.size(); ++i) {
+        const auto key = lower(neural[i]);
         const auto form = dictionary.match(key);
         if (!form || dictionary.excluded(key)) continue;
         const auto word = dictionary.text(form);
-        if (std::find(result.begin(), result.end(), word) == result.end()) result.emplace_back(word);
+        if (std::none_of(result.begin(), result.end(), [&](const auto& item) { return item.first == word; })) {
+            result.emplace_back(word, logits.size() == neural.size() ? logits[i] : 0.f);
+        }
     }
     return result;
 }
 
 // The language model is queried once per context. A likely next token
 // can also disambiguate nearby spellings of a partially typed word.
-static void extendHints(Hints& hints, const std::vector<std::string>& neural) {
+static void extendHints(Hints& hints, const Hints& neural) {
     for (size_t i = 0; i < neural.size(); ++i) {
-        const auto& word = neural[i];
+        const auto& word = neural[i].first;
         const auto boost = 1.25f / (1.f + .20f * i);
         auto hit = std::find_if(hints.begin(), hints.end(), [&](const auto& item) { return item.first == word; });
         if (hit == hints.end()) hints.emplace_back(word, boost);
@@ -290,19 +303,26 @@ static void extendHints(Hints& hints, const std::vector<std::string>& neural) {
     }
 }
 
-// The two sources have different score scales. Sum reciprocal ranks and
-// keep neural order on ties. Work only with words accepted by the GB/US trie.
-static std::vector<std::string> combine(const Hints& local, const std::vector<std::string>& neural) {
+// FUTO returns logits. Use the likelihood relative to the leading
+// allowed word, never the absolute score. Keep reciprocal ranks as a
+// fallback if the model provided no usable score differences.
+static std::vector<std::string> combine(const Hints& local, const Hints& neural) {
+    const bool scored = neural.size() >= 2 && neural.front().second > neural.back().second &&
+        std::all_of(neural.begin(), neural.end(), [](const auto& x) { return std::isfinite(x.second); }) &&
+        std::is_sorted(neural.begin(), neural.end(), [](const auto& a, const auto& b) {
+            return a.second > b.second;
+        });
     Hints scores;
     auto find = [&](const std::string& word) {
         return std::find_if(scores.begin(), scores.end(), [&](const auto& pair) { return pair.first == word; });
     };
-    for (const auto& word : neural) {
-        scores.emplace_back(word, 1.f / (scores.size() + 1));
+    for (const auto& [word, logit] : neural) {
+        const auto relative = scored ? std::exp(logit - neural.front().second) : 0.f;
+        scores.emplace_back(word, 1.f / (scores.size() + 1) + relative);
     }
     for (size_t i = 0; i < std::min<size_t>(local.size(), 6); ++i) {
         const auto& word = local[i].first;
-        const float rank = 1.f / (i + 1);
+        const float rank = 1.f / (i + 1) + (scored ? 5.f * local[i].second : 0.f);
         auto entry = find(word);
         if (entry != scores.end()) entry->second += rank;
         else scores.emplace_back(word, rank);
@@ -315,11 +335,12 @@ static std::vector<std::string> combine(const Hints& local, const std::vector<st
 
 Suggestions Language::suggest(const std::string& input, const std::string& prior,
                               const std::string& last, const std::vector<float>& offsets,
-                              bool usePersonal, const std::vector<std::string>& neural) const {
+                              bool usePersonal, const std::vector<std::string>& neural,
+                              const std::vector<float>& logits) const {
     Suggestions result;
     if (input.size() > MaxLetters) return result;
-    auto hints = predictions(lower(prior), lower(last));
-    const auto filtered = allowed(dictionary, neural);
+    auto hints = predictions(lower(prior), lower(last), input.empty());
+    const auto filtered = allowed(dictionary, neural, logits);
     if (input.empty()) {
         result.choices = combine(hints, filtered);
         return result;

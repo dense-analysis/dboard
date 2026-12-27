@@ -221,7 +221,10 @@ class Settings : Activity() {
         }
         section("Suggestions")
         toggle("Auto-correction", options.correct) { app.configure(options.copy(correct = it)) }
-        toggle("Next-word suggestions", options.predict) { app.configure(options.copy(predict = it)) }
+        toggle("Next-word suggestions", options.predict, if (Pack.SWIPE in app.installed)
+            "Uses the offline English model even with Swipe typing off." else "") {
+            app.configure(options.copy(predict = it))
+        }
         toggle("Automatic capitalisation", options.capitalise) { app.configure(options.copy(capitalise = it)) }
         toggle("Double-space full stop", options.fullStop) { app.configure(options.copy(fullStop = it)) }
         toggle("Learn from typing", options.learn, "Learn names and word choices on this device. " +

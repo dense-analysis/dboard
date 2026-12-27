@@ -134,7 +134,7 @@ Java_org_dboard_language_Lexicon_priors(JNIEnv* env, jobject, jlong handle, jstr
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_dboard_language_Lexicon_rank(JNIEnv* env, jobject, jlong handle, jstring input,
                                       jstring prior, jstring last, jfloatArray taps, jboolean personal,
-                                      jobjectArray predictions) {
+                                      jobjectArray predictions, jfloatArray logits) {
     try {
         std::vector<std::string> neural;
         const auto count = predictions ? env->GetArrayLength(predictions) : 0;
@@ -146,8 +146,13 @@ Java_org_dboard_language_Lexicon_rank(JNIEnv* env, jobject, jlong handle, jstrin
         }
         std::vector<float> offsets(env->GetArrayLength(taps));
         if (!offsets.empty()) env->GetFloatArrayRegion(taps, 0, offsets.size(), offsets.data());
+        std::vector<float> scores;
+        if (logits && count > 0 && env->GetArrayLength(logits) == count) {
+            scores.resize(count);
+            env->GetFloatArrayRegion(logits, 0, count, scores.data());
+        }
         auto result = model(handle).suggest(text(env, input), text(env, prior), text(env, last),
-                                            offsets, personal, neural);
+                                            offsets, personal, neural, scores);
         auto array = env->NewObjectArray(result.choices.size() + 2, env->FindClass("java/lang/String"), nullptr);
         if (!array) return nullptr;
         int i = 0;
