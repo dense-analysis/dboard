@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.fixture
 
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -18,6 +19,31 @@ class SwipeComparisonTest : KeyboardFixture() {
     private class Point(val x: Float, val y: Float, val time: Long)
     private class Sample(val word: String, val before: String, val path: List<Point>)
     private val english = Regex("[A-Za-z]+(?:['-][A-Za-z]+)*")
+    private var singleLetters = 0
+
+    // Some keyboards draw their keys in a single accessibility node.
+    // Opt in with Q, P and M centres from this device in screen pixels.
+    private val measured = args.getString("compareKeys")?.let { coordinates ->
+        val values = coordinates.split(',').map(String::toInt)
+        require(values.size == 6)
+        values.chunked(2).map { (x, y) -> Rect(x - 1, y - 1, x + 1, y + 1) }
+    }
+
+    private fun keys(): List<Rect> {
+        val keys = measured ?: return listOf(bounds("q"), bounds("p"), bounds("m"))
+        val area = Rect()
+        waitFor("measured keyboard in the selected IME") {
+            val root = keyboardRoot() ?: return@waitFor false
+            root.getBoundsInScreen(area)
+            root.isVisibleToUser && keys.all(area::contains)
+        }
+        val pitch = (keys[1].exactCenterX() - keys[0].exactCenterX()) / 9f
+        require(pitch in area.width() * .09f..area.width() * .11f)
+        require(keys[0].exactCenterX() - area.left in 1f..pitch)
+        require(area.right - keys[1].exactCenterX() in 1f..pitch)
+        require(keys[2].exactCenterY() - keys[0].exactCenterY() in pitch..4 * pitch)
+        return keys
+    }
 
     // Use the same filtering before looking at either keyboard's answer.
     private fun sample(row: String, context: Boolean): Sample? {
@@ -62,9 +88,7 @@ class SwipeComparisonTest : KeyboardFixture() {
             manager.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
         }
         automation.waitForIdle(150, 10_000)
-        val q = bounds("q")
-        val p = bounds("p")
-        val m = bounds("m")
+        val (q, p, m) = keys()
         val width = (p.exactCenterX() - q.exactCenterX()) / 9f
         val height = (m.exactCenterY() - q.exactCenterY()) / 2f
         check(width > 0 && height > 0 && abs(p.exactCenterY() - q.exactCenterY()) < .2f * height)
@@ -97,6 +121,10 @@ class SwipeComparisonTest : KeyboardFixture() {
                 changed = now
             }
             if (actual != sample.before && now - changed >= 500) {
+                // A keyboard without glide support can type just the key
+                // under the lift point. Count this without logging text.
+                if (actual.startsWith(sample.before, ignoreCase = true) &&
+                    actual.substring(sample.before.length).trim().length == 1) singleLetters++
                 return if (actual.trimEnd().equals(sample.before + sample.word, ignoreCase = true)) '1' else '0'
             }
             SystemClock.sleep(80)
@@ -117,11 +145,14 @@ class SwipeComparisonTest : KeyboardFixture() {
         input.bufferedReader().useLines { rows ->
             rows.mapNotNull { sample(it, context) }.take(count).forEach { sample ->
                 scores.append(replay(sample, scores.isEmpty()))
+                if (scores.length == 1 || scores.length % 8 == 0) {
+                    runner.sendStatus(0, Bundle().apply { putString("stream", "replayed=${scores.length}\n") })
+                }
             }
         }
         assertTrue("No eligible gestures", scores.isNotEmpty())
         val summary = "strokes=${scores.length} first=${scores.count { it == '1' }} " +
-            "timeout=${scores.count { it == '-' }} paired=$scores\n"
+            "timeout=${scores.count { it == '-' }} single=$singleLetters paired=$scores\n"
         runner.sendStatus(0, Bundle().apply { putString("stream", summary) })
     }
 }

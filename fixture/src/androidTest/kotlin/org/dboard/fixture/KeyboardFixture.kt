@@ -41,10 +41,13 @@ abstract class KeyboardFixture {
         fail("Timed out waiting for $reason")
     }
 
-    protected fun node(label: String): AccessibilityNodeInfo? {
+    protected fun keyboardRoot(): AccessibilityNodeInfo? {
         val window = automation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        val root = window?.root ?: return null
-        if (root.packageName != packageName) return null
+        return window?.root?.takeIf { it.packageName == packageName }
+    }
+
+    protected fun node(label: String): AccessibilityNodeInfo? {
+        val root = keyboardRoot() ?: return null
         return root.findAccessibilityNodeInfosByText(label).firstOrNull {
             it.isVisibleToUser && (label.equals(it.contentDescription?.toString(), ignoreCase = true) ||
                 label.equals(it.text?.toString(), ignoreCase = true))

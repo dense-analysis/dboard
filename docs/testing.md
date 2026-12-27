@@ -35,6 +35,19 @@ limit, orientation and device for both keyboards. Select the second
 keyboard manually. Repeat the command with its package name in place
 of org.dboard. The test does not switch keyboards.
 
+Some keyboards show the letters but expose no matching accessibility
+labels. Take a screenshot on the test profile and measure the centre
+of Q, P and M on the full-width alphabetic layout. Pass six integers
+in physical screen pixels, with X then Y for each key. For example,
+on one 720 × 1440 emulator we used the following extra arguments.
+
+    -e compareKeys 39,986,680,986,572,1188
+
+Measure again for each keyboard and device. The test still checks
+the selected package, visible keyboard bounds, key spacing and
+editor focus before injecting. Watch a short trial to confirm that
+the layout stays in place and glide typing is active.
+
 Only the preceding reference words enter the editor before each
 stroke. The fixture scales positions from key centres and replays
 the original timing. It checks the full field after a half-second

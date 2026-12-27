@@ -130,7 +130,7 @@ class EditorActivity : Activity() {
                     else InputType.TYPE_TEXT_VARIATION_URI
                 editor.privateImeOptions = "nm,org.dboard.fixture.noMicrophoneKey"
                 editor.imeOptions = if (search) EditorInfo.IME_ACTION_SEARCH else EditorInfo.IME_ACTION_GO
-                editor.setText("old query")
+                editor.text.append("old query")
                 editor.selectAll()
             }
             "raw" -> editor.privateImeOptions = "nm"
