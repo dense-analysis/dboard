@@ -10,12 +10,17 @@ import android.provider.MediaStore
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.BaseInputConnection
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
-import org.dboard.language.WordPreferences
+import org.dboard.editor.AndroidEditor
+import org.dboard.editor.Document
+import org.dboard.editor.Field
+import org.dboard.editor.Typing
+import org.dboard.language.*
 import org.dboard.language.WordPreferences.Signal
 import org.dboard.models.Pack
 import org.dboard.models.VerificationState
@@ -254,6 +259,39 @@ class SettingsViewTest {
         assertEquals(before, app.vocabulary.words)
     }
 
+    // Keep the alternatives and gesture scores fixed across APKs. Only
+    // the preferences written by the earlier process can break the tie.
+    private fun exercisePick(before: String, choice: String, seed: Boolean, privateMode: Boolean = false) {
+        val connection = BaseInputConnection(View(app), true)
+        val field = Field(privateMode = privateMode)
+        val doc = Document(AndroidEditor(connection) { true }, field, 0, 0)
+        assertTrue(doc.put(before))
+        val source = object : WordSource {
+            override fun suggest(
+                typed: String, history: List<String>, taps: FloatArray, personal: Boolean, done: (Candidates) -> Unit,
+            ) = done(Candidates(words = listOf("town", "work", "home")))
+            override fun lookup(word: String, done: (Membership) -> Unit) = done(Membership.INDEXED)
+            override fun swipe(
+                path: Gesture, history: List<String>, personal: Boolean, hint: String?,
+                done: (List<SwipeCandidate>) -> Unit,
+            ) {
+                assertEquals(if (privateMode) null else choice, hint)
+                done(listOf(SwipeCandidate("town", 4f, 1f, 3f),
+                    SwipeCandidate("work", 2f, 2f, 1f), SwipeCandidate("home", 2f, 2f, 1f)))
+            }
+        }
+        val session = Typing(doc, field, app.options, app.vocabulary, source) {}
+        session.start()
+        if (seed) {
+            session.choose(choice)
+        } else {
+            val path = Gesture(floatArrayOf(.1f, .7f), floatArrayOf(.3f, .3f), floatArrayOf(0f, 70f))
+            session.wordSwipe(path) { assertTrue(it) }
+        }
+        assertEquals(before + if (privateMode) "town" else choice, connection.editable.toString())
+        session.close()
+    }
+
     /** Run seed and verify as separate instrumentation processes on an empty profile. */
     @Test fun learningAcrossRestarts() {
         val mode = InstrumentationRegistry.getArguments().getString("learning")
@@ -263,12 +301,19 @@ class SettingsViewTest {
             val vocabulary = app.vocabulary
             val memory = vocabulary.preferences
             assertTrue(vocabulary.words.isEmpty())
+            val phrases = mapOf("walk back to " to "home", "drive back to " to "work")
             if (mode == "seed") {
                 assertEquals("", memory.snapshot().encode())
                 vocabulary.remove("Discarded")
                 repeat(2) { vocabulary.observe("Swanland", memory.context("in")!!) }
                 memory.record(memory.context("arrive in"), "London", Signal.CORRECTED, "Linden")
+                for ((before, choice) in phrases) repeat(2) { exercisePick(before, choice, seed = true) }
+                app.savePendingChoices()
             } else {
+                for ((before, choice) in phrases) {
+                    exercisePick(before, choice, seed = false)
+                    exercisePick(before, choice, seed = false, privateMode = true)
+                }
                 assertTrue(memory.excludes("discarded"))
                 assertEquals("London", memory.swipeHint(memory.context("arrive in")!!))
                 assertEquals(listOf("London"), memory.rank(memory.context("arrive in"), emptyList(), ""))
@@ -288,7 +333,9 @@ class SettingsViewTest {
         while (true) {
             val restored = WordPreferences.load(disk.getString("successors", null))
             val ranked = restored.rank(restored.context("arrive in"), emptyList(), "")
-            if (mode == "seed" && ranked == listOf("London")) break
+            if (mode == "seed" && ranked == listOf("London") &&
+                restored.swipeHint(restored.context("walk back to")!!) == "home" &&
+                restored.swipeHint(restored.context("drive back to")!!) == "work") break
             if (mode == "verify" && restored.excludes("Swanland") && ranked.isEmpty() &&
                 disk.getStringSet("words", null)?.isEmpty() == true && disk.getBoolean("learn", false)) break
             assertTrue("Learning did not reach storage", SystemClock.elapsedRealtime() < deadline)

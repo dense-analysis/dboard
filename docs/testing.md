@@ -373,10 +373,12 @@ The reported failure did not recur. No physical phone was available.
 The test waits up to 30 seconds per swipe, bypasses touch dispatch and
 does not reproduce a permanently blocked native call.
 
-For a persistence check use a fresh, disposable profile. Run each phase
-in a new process. The first stores two name observations, a contextual
-correction and a hidden word. The second checks all three, completes
-the name, toggles learning and removes the name.
+For a persistence check use a fresh, disposable profile with learning,
+swiping and next-word predictions on. Run each phase in a new process.
+The first stores two name observations, a contextual correction and a
+hidden word. It also accepts two predictions twice each and closes
+the editor immediately after each pick. The second checks the names,
+toggles learning and tries the same gesture in both contexts.
 
     test=org.dboard.SettingsViewTest#learningAcrossRestarts
     for phase in seed verify
@@ -384,6 +386,14 @@ the name, toggles learning and removes the name.
         adb shell am instrument -w -e learning "$phase" \
             -e class "$test" org.dboard.test/$runner
     done
+
+To check an update, run the commands separately. Install the same-key
+replacement APK and matching tests between the two phases. The fixture
+uses an Android input connection and controlled candidate scores.
+Expect “walk back to home” and “drive back to work”. Both private
+editors must keep the original “town” and supply no personal hint.
+An additional check with the actual FUTO model appears in the
+[recording replay](technical/typing-evidence.md).
 
 Both phases passed in separate app processes on a clean Android 11
 emulator. The strip controls, inline cancellation and real input
