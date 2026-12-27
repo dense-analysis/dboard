@@ -128,24 +128,31 @@ class ModelStore(
     private fun folder(pack: Pack) = File(root, pack.name)
     private fun staging(pack: Pack) = File(root, ".install-${pack.name}")
 
-    private fun complete(pack: Pack, dir: File) = catalog[pack].all { part ->
-        File(dir, part.path).let { it.isFile && it.length() == part.bytes }
+    // A repair can be interrupted while moving verified components
+    // from the damaged generation into the completed download.
+    private fun component(dir: File, part: Part, reuse: File?): File {
+        val file = File(dir, part.path)
+        return if (reuse != null && !file.exists()) File(reuse, part.path) else file
     }
 
-    private fun verify(pack: Pack, dir: File) {
+    private fun complete(pack: Pack, dir: File, reuse: File? = null) = catalog[pack].all { part ->
+        component(dir, part, reuse).let { it.isFile && it.length() == part.bytes }
+    }
+
+    private fun verify(pack: Pack, dir: File, reuse: File? = null) {
         for (part in catalog[pack]) {
-            File(dir, part.path).inputStream().use { it.verify(part) }
+            component(dir, part, reuse).inputStream().use { it.verify(part) }
         }
     }
 
-    private fun valid(pack: Pack, dir: File): Boolean {
-        if (!complete(pack, dir)) return false
+    private fun valid(pack: Pack, dir: File, reuse: File? = null): Boolean {
+        if (!complete(pack, dir, reuse)) return false
         val allowed = catalog[pack].map { it.path }.toSet()
         if (dir.walkTopDown().any { it.isFile && it.relativeTo(dir).invariantSeparatorsPath !in allowed }) {
             return false
         }
         return try {
-            verify(pack, dir)
+            verify(pack, dir, reuse)
             true
         } catch (_: BadModel) {
             false
@@ -160,16 +167,24 @@ class ModelStore(
         val old = backup(pack)
         val legacy = staging(pack)
         val saved = partial(pack)
-        if (!old.exists() && !legacy.exists() && !complete(pack, saved)) return
+        val assembled = saved.isDirectory && catalog[pack].any { File(saved, it.path).isFile } &&
+            complete(pack, saved, target)
+        if (!old.exists() && !legacy.exists() && !assembled) return
         if (!valid(pack, target)) {
-            val replacement = listOf(old, legacy, saved).firstOrNull { valid(pack, it) } ?: return
-            if (target.exists() && !target.deleteRecursively()) throw IOException("Cannot recover model")
-            move(replacement, target)
+            val replacement = listOf(old, legacy).firstOrNull { valid(pack, it) }
+            if (replacement != null) {
+                if (target.exists() && !target.deleteRecursively()) throw IOException("Cannot recover model")
+                move(replacement, target)
+            } else if (assembled && valid(pack, saved, target)) {
+                val reuse = catalog[pack].filterNot { File(saved, it.path).exists() }
+                activate(pack, saved, reuse)
+            } else return
         }
         old.deleteRecursively()
         legacy.deleteRecursively()
-        // Only a verified active pack makes a finished transfer redundant.
-        if (complete(pack, saved)) saved.deleteRecursively()
+        // A verified active pack makes a whole transfer or a completed
+        // sidecar repair redundant. Avoid rehashing both on every launch.
+        if (assembled) saved.deleteRecursively()
     }
 
     private fun move(from: File, to: File) {
@@ -247,18 +262,20 @@ class ModelStore(
         val parts = catalog[pack].associateBy { it.path }
         for (file in tmp.walkTopDown().filter { it.isFile }) {
             val part = parts[file.relativeTo(tmp).invariantSeparatorsPath]
-            if ((part == null || file.length() > part.bytes) && !file.delete()) throw BadModel()
+            if (part == null || file.length() > part.bytes) {
+                if (!file.delete()) throw BadModel()
+            }
         }
         val total = catalog.size(pack)
         val margin = 16L * 1024 * 1024
         var saved = downloaded(pack)
-        if (available() < total - saved + margin) throw NoSpace()
         fun checkActive() {
             if (cancelled()) throw InterruptedIOException()
         }
-        // A catalogue change or a missing sidecar need not cost a second
-        // encoder download. Seed repairs only from individually verified files.
-        // Copying keeps a resumed or discarded transfer independent of the IME.
+        // Android may disallow hard links even within one private folder.
+        // Leave verified components where they are until all other files
+        // have passed verification. Never take parts from a working pack.
+        val reuse = mutableSetOf<Part>()
         if (!installed(pack)) {
             for (part in parts.values) {
                 checkActive()
@@ -272,12 +289,15 @@ class ModelStore(
                     continue
                 }
                 val oldSize = file.length()
-                local.copyTo(file, overwrite = true, bufferSize = 128 * 1024)
+                if (file.exists() && !file.delete()) throw IOException("Cannot replace partial component")
+                reuse.add(part)
                 saved += part.bytes - oldSize
             }
         }
+        if (available() < total - saved + margin) throw NoSpace()
         for (part in parts.values) {
             checkActive()
+            if (part in reuse) continue
             val file = File(tmp, part.path)
             val offset = file.length()
             try {
@@ -298,16 +318,26 @@ class ModelStore(
                 throw e
             }
         }
+        for (part in reuse) {
+            checkActive()
+            progress(saved, true)
+            File(folder(pack), part.path).inputStream().use { it.verify(part, ::checkActive) }
+        }
         synchronized(slots.getValue(pack)) {
             checkActive()
-            activate(pack, tmp)
+            activate(pack, tmp, reuse)
         }
     }
 
-    private fun activate(pack: Pack, tmp: File) {
+    private fun activate(pack: Pack, tmp: File, reuse: Collection<Part> = emptyList()) {
         val target = folder(pack)
         val old = backup(pack)
         if (old.exists() && !old.deleteRecursively()) throw IOException("Cannot replace model")
+        for (part in reuse) {
+            val file = File(tmp, part.path)
+            file.parentFile!!.mkdirs()
+            move(File(target, part.path), file)
+        }
         if (target.exists()) move(target, old)
         try {
             move(tmp, target)

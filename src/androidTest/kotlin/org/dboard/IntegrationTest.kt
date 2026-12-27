@@ -17,17 +17,45 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.dboard.clipboard.plain
 import org.dboard.editor.*
 import org.dboard.language.*
+import org.dboard.models.Body
+import org.dboard.models.Catalog
+import org.dboard.models.ModelStore
 import org.dboard.models.Pack
 import org.dboard.voice.VoiceDetector
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
 
 class IntegrationTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as DBoardApp
     private fun data(name: String) = app.assets.open("dictionaries/$name.gzip").use { it.readBytes() }
+
+    @Test fun repairReusesVerifiedFilesInPrivateAndroidStorage() {
+        val root = Files.createTempDirectory(app.noBackupFilesDir.toPath(), "repair-test").toFile()
+        try {
+            val sha = "e3e4aec3737242616e0b3dd3a6c7eaaf3fe42746de7209e880dae8db335799cd"
+            val catalog = Catalog("SWIPE\tmodel\t9\t$sha\nSWIPE\tmeta\t9\t$sha".byteInputStream())
+            val existing = root.resolve("SWIPE/model")
+            existing.parentFile!!.mkdirs()
+            existing.writeText("validated")
+            val inode = android.system.Os.stat(existing.path).st_ino
+            val store = ModelStore(root, catalog) { 16L * 1024 * 1024 + 9 }
+            store.download(Pack.SWIPE, { _, part, offset ->
+                assertEquals("meta", part.path)
+                assertEquals(0L, offset)
+                assertEquals("validated", existing.readText())
+                assertFalse(root.resolve(".download-SWIPE/model").exists())
+                Body(0, "validated".byteInputStream())
+            })
+            store.open(Pack.SWIPE) { assertEquals("validated", it.resolve("model").readText()) }
+            assertEquals(inode, android.system.Os.stat(existing.path).st_ino)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun clipboardFormatAndSensitivity() {
         val uri = "https://youtu.be/a?si=1"

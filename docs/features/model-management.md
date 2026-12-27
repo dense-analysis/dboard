@@ -102,8 +102,9 @@ If progress is hidden, check Android's notification settings for DBoard
 and the Model downloads channel. Local models always shows progress.
 Android and some battery savers may interrupt long transfers.
 
-Free the listed storage plus 16 MiB. A partial file counts towards
-the total. Check connectivity if an operation stalls. If Android
+For a new pack, free the listed storage plus 16 MiB. A partial file
+counts towards the total. A repair can need much less space. Check
+connectivity if an operation stalls. If Android
 cannot verify the HTTPS connection, check the clock and try another
 network. Retry with the same button. An invalid file is rejected and
 must be fetched again. If the provider removes the pinned version, an
@@ -125,11 +126,19 @@ passed to the native decoder. See [tests](../testing.md).
 
 Each model opens only after another full hash check. The inventory
 normally checks sizes for speed. For a damaged pack, tap Download.
-DBoard copies matching files into private staging, so a missing small
-file need not trigger another large encoder transfer. Allow space for
-the replacement until it passes verification. For an older pack no
+DBoard checks which files in the damaged pack it can reuse. A missing
+small file need not trigger another large encoder transfer. Allow
+space for the missing bytes plus the reserve. For an older pack no
 longer offered, choose another model. Locks are per pack so a speech
 transfer cannot delay opening swipe.
+
+Verified components stay in place during the transfer. Pausing or
+discarding the repair leaves them untouched. When all missing files
+are ready, DBoard rechecks the retained files and moves them into
+the new pack before publication. This works on Android devices that
+deny hard links. If Android stops the process between moves, DBoard
+can check both folders together and finish the repair offline. It
+prefers a complete, verified installation or rollback copy.
 
 ## Model sources and licences
 
@@ -149,11 +158,14 @@ transfer cannot delay opening swipe.
 
 ## Upgrade checks
 
-All 18 ModelStoreTest cases passed on the host. Tests replace a catalogue,
+All 25 ModelStoreTest cases passed on the host. Tests replace a catalogue,
 recover over a same-size corrupt target, interrupt publication, reuse a
 verified component and preserve a paused transfer. Other cases restore
 into empty storage, omit unrelated files, interrupt copying, simulate
-low space and reject altered or truncated copies. The debug build and
+low space and reject altered or truncated copies. A repair with room
+for only the missing component and the reserve passed. The tests also
+change a file's length after a pause, interrupt the final moves and
+reject a component altered during repair. The debug build and
 APK audit passed. Android 11 instrumentation saved and restored both
 FUTO and Parakeet Ultra through a local MediaStore document. It
 intercepted the picker result, checked the request flags and opened

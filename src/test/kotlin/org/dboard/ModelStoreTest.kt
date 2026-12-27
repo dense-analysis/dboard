@@ -251,6 +251,131 @@ class ModelStoreTest {
         assertFalse(ModelStore(root, catalog).installed(Pack.SWIPE))
     }
 
+    @Test fun aMissingSidecarNeedsSpaceOnlyForItsOwnBytes() {
+        val margin = 16L * 1024 * 1024
+        ModelStore(root, catalog).download(Pack.SWIPE, source)
+        val local = root.resolve("SWIPE/a/b")
+        val pending = root.resolve(".download-SWIPE/a/b")
+        assertTrue(root.resolve("SWIPE/c").delete())
+        val tight = ModelStore(root, catalog) { margin + 8 }
+        assertThrows(NoSpace::class.java) {
+            tight.download(Pack.SWIPE, { _, _, _ -> error("No room for a download") })
+        }
+        assertFalse(pending.exists())
+        tight.discard(Pack.SWIPE)
+        assertEquals(good, local.readText())
+        val repaired = ModelStore(root, catalog) { margin + 9 }
+        repaired.download(Pack.SWIPE, { pack, part, offset ->
+            assertEquals("c", part.path)
+            assertEquals(good, local.readText())
+            assertFalse(pending.exists())
+            source.open(pack, part, offset)
+        })
+        repaired.open(Pack.SWIPE) { assertEquals(good, it.resolve("c").readText()) }
+        assertFalse(pending.exists())
+        assertEquals(good, local.readText())
+    }
+
+    @Test fun aLongerComponentAfterAPausedRepairNeverAppendsToTheInstalledFile() {
+        ModelStore(root, catalog).download(Pack.SWIPE, source)
+        assertTrue(root.resolve("SWIPE/c").delete())
+        assertThrows(IOException::class.java) {
+            ModelStore(root, catalog).download(Pack.SWIPE, { _, _, _ -> throw IOException() })
+        }
+        val local = root.resolve("SWIPE/a/b")
+        val saved = root.resolve(".download-SWIPE/a/b")
+        assertFalse(saved.exists())
+        val next = Catalog("SWIPE\ta/b\t13\t$sha".byteInputStream())
+        val updated = ModelStore(root, next)
+        assertThrows(IOException::class.java) {
+            updated.download(Pack.SWIPE, { _, _, offset ->
+                assertEquals(0, offset)
+                Body(0, "new".byteInputStream())
+            })
+        }
+        assertEquals(good, local.readText())
+        assertEquals("new", saved.readText())
+        updated.remove(Pack.SWIPE)
+        assertEquals("new", saved.readText())
+    }
+
+    @Test fun removalDuringAPausedRepairAlsoReleasesReusedFiles() {
+        val store = ModelStore(root, catalog)
+        store.download(Pack.SWIPE, source)
+        assertTrue(root.resolve("SWIPE/c").delete())
+        assertThrows(IOException::class.java) {
+            store.download(Pack.SWIPE, { _, _, offset -> Body(offset, "val".byteInputStream()) })
+        }
+        store.remove(Pack.SWIPE)
+        assertFalse(root.resolve(".download-SWIPE/a/b").exists())
+        assertEquals("val", root.resolve(".download-SWIPE/c").readText())
+        assertEquals(3L, store.downloaded(Pack.SWIPE))
+    }
+
+    @Test fun interruptedRepairResumesOnlyWhenBothFoldersVerify() {
+        val next = Catalog(
+            "SWIPE\ta/b\t9\t$sha\nSWIPE\tc\t9\t$sha\nSWIPE\td\t9\t$sha".byteInputStream()
+        )
+        // Metadata d arrived and a/b moved. The process died before moving c.
+        val pending = root.resolve(".download-SWIPE")
+        pending.resolve("a").mkdirs()
+        pending.resolve("a/b").writeText(good)
+        pending.resolve("d").writeText(good)
+        val last = root.resolve("SWIPE/c")
+        last.parentFile!!.mkdirs()
+        last.writeText("tampering")
+        assertFalse(ModelStore(root, next).installed(Pack.SWIPE))
+        assertEquals(good, pending.resolve("a/b").readText())
+        last.writeText(good)
+        pending.resolve("d").writeText("tampering")
+        assertFalse(ModelStore(root, next).installed(Pack.SWIPE))
+        assertEquals(good, last.readText())
+        pending.resolve("d").writeText(good)
+        val restored = ModelStore(root, next)
+        assertTrue(restored.installed(Pack.SWIPE))
+        restored.open(Pack.SWIPE) { assertEquals(good, it.resolve("c").readText()) }
+        assertFalse(pending.exists())
+    }
+
+    @Test fun aFileChangedDuringRepairCannotBePublished() {
+        val store = ModelStore(root, catalog)
+        store.download(Pack.SWIPE, source)
+        val original = root.resolve("SWIPE/a/b")
+        assertTrue(root.resolve("SWIPE/c").delete())
+        assertThrows(BadModel::class.java) {
+            store.download(Pack.SWIPE, { pack, part, offset ->
+                original.writeText("tampering")
+                source.open(pack, part, offset)
+            })
+        }
+        assertFalse(ModelStore(root, catalog).installed(Pack.SWIPE))
+        assertEquals(good, root.resolve(".download-SWIPE/c").readText())
+        original.writeText(good)
+        ModelStore(root, catalog).open(Pack.SWIPE) {}
+    }
+
+    @Test fun aFinishedSidecarRepairsSameSizeDamageOnRestart() {
+        ModelStore(root, catalog).download(Pack.SWIPE, source)
+        val pending = root.resolve(".download-SWIPE").apply { mkdirs() }
+        root.resolve("SWIPE/c").writeText("tampering")
+        pending.resolve("c").writeText(good)
+        val stale = pending.resolve("other").apply { writeText("old") }
+        assertThrows(BadModel::class.java) {
+            ModelStore(root, catalog).open(Pack.SWIPE) { fail() }
+        }
+        assertTrue(stale.delete())
+        ModelStore(root, catalog).open(Pack.SWIPE) { assertEquals(good, it.resolve("c").readText()) }
+        assertFalse(pending.exists())
+    }
+
+    @Test fun anIntactPackMakesCompletedRepairFilesRedundant() {
+        ModelStore(root, catalog).download(Pack.SWIPE, source)
+        val pending = root.resolve(".download-SWIPE").apply { mkdirs() }
+        pending.resolve("c").writeText("tampering")
+        ModelStore(root, catalog).open(Pack.SWIPE) { assertEquals(good, it.resolve("c").readText()) }
+        assertFalse(pending.exists())
+    }
+
     @Test fun replacingOnlyTheCatalogueReusesTheLargeUnchangedPart() {
         ModelStore(root, catalog).download(Pack.SWIPE, source)
         val next = Catalog("SWIPE\ta/b\t9\t$sha\nSWIPE\tmetadata\t9\t$sha".byteInputStream())
