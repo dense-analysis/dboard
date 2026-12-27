@@ -31,20 +31,38 @@ class SwipeComparisonTest : KeyboardFixture() {
         values.chunked(2).map { (x, y) -> Rect(x - 1, y - 1, x + 1, y + 1) }
     }
 
-    private fun keys(): List<Rect> {
-        val keys = measured ?: return listOf(bounds("q"), bounds("p"), bounds("m"))
-        val area = Rect()
-        waitFor("measured keyboard in the selected IME") {
-            val root = keyboardRoot() ?: return@waitFor false
-            root.getBoundsInScreen(area)
-            root.isVisibleToUser && keys.all(area::contains)
+    private data class Layout(val area: Rect, val keys: List<Rect>)
+
+    private fun layout(): Layout? {
+        val root = keyboardRoot()?.takeIf { it.isVisibleToUser } ?: return null
+        val area = Rect().also(root::getBoundsInScreen)
+        val keys = measured ?: listOf("q", "p", "m").map { label ->
+            val key = node(label) ?: return null
+            Rect().also(key::getBoundsInScreen)
         }
-        val pitch = (keys[1].exactCenterX() - keys[0].exactCenterX()) / 9f
-        require(pitch in area.width() * .09f..area.width() * .11f)
-        require(keys[0].exactCenterX() - area.left in 1f..pitch)
-        require(area.right - keys[1].exactCenterX() in 1f..pitch)
-        require(keys[2].exactCenterY() - keys[0].exactCenterY() in pitch..4 * pitch)
-        return keys
+        if (keys.any { it.isEmpty || !area.contains(it) }) return null
+        val (q, p, m) = keys
+        val width = (p.exactCenterX() - q.exactCenterX()) / 9f
+        val height = (m.exactCenterY() - q.exactCenterY()) / 2f
+        if (width <= 0 || height <= 0 || abs(p.exactCenterY() - q.exactCenterY()) >= .2f * height ||
+            abs(m.exactCenterX() - q.exactCenterX() - 7.5f * width) >= .5f * width) return null
+        if (measured != null && (width !in area.width() * .09f..area.width() * .11f ||
+                q.exactCenterX() - area.left !in 1f..width || area.right - p.exactCenterX() !in 1f..width ||
+                height * 2 !in width..4 * width)) return null
+        return Layout(area, keys)
+    }
+
+    private fun keys(first: Boolean): List<Rect> {
+        // A keyboard switch can move the window between reading Q and P.
+        // Wait for two matching layouts before starting the first clock.
+        var previous: Layout? = null
+        waitFor("aligned Q, P and M in the selected IME") {
+            val current = layout()
+            val ready = current != null && (!first || current == previous)
+            previous = current
+            ready
+        }
+        return checkNotNull(previous).keys
     }
 
     // Use the same filtering before looking at either keyboard's answer.
@@ -90,11 +108,9 @@ class SwipeComparisonTest : KeyboardFixture() {
             manager.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
         }
         automation.waitForIdle(150, 10_000)
-        val (q, p, m) = keys()
+        val (q, p, m) = keys(first)
         val width = (p.exactCenterX() - q.exactCenterX()) / 9f
         val height = (m.exactCenterY() - q.exactCenterY()) / 2f
-        check(width > 0 && height > 0 && abs(p.exactCenterY() - q.exactCenterY()) < .2f * height)
-        check(abs(m.exactCenterX() - q.exactCenterX() - 7.5f * width) < .5f * width)
         check(main { activity.hasWindowFocus() && activity.editor.hasFocus() })
         val down = SystemClock.uptimeMillis()
         var latest = 0L
