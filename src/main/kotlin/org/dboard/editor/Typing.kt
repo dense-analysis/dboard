@@ -211,7 +211,11 @@ class Typing(
 
     private fun nextSpace(): String {
         val last = doc.before.lastOrNull() ?: return ""
-        return if (field.words && !doc.selection && (last.isLetterOrDigit() || last in ".,?!:;)]”")) " " else ""
+        if (doc.selection) return ""
+        // In app-managed search, separate terms only at the end of
+        // the query. Leave edits inside a term and search operators alone.
+        if (field.literalSearch && doc.after.isEmpty() && last.isLetterOrDigit()) return " "
+        return if (field.words && (last.isLetterOrDigit() || last in ".,?!:;)]”")) " " else ""
     }
 
     fun type(value: String, time: Long, x: Float = 0f, y: Float = 0f, held: Boolean = shiftHeld) {
@@ -578,7 +582,8 @@ class Typing(
     fun wordSwipe(gesture: Gesture, held: Boolean = shiftHeld, complete: (Boolean) -> Unit) {
         if (!active || !field.recognition || !options.swipe) { complete(false); return }
         if (!doc.hasContext) doc.refresh()
-        val gap = if (field.kind == Kind.LITERAL && accepted?.swipe == true) " " else nextSpace()
+        val gap = if (field.kind == Kind.LITERAL && !field.literalSearch && accepted?.swipe == true)
+            " " else nextSpace()
         val fix = boundaryFix(gap)
         val original = if (fix.isEmpty()) "" else typed
         val preceding = if (fix.isEmpty()) doc.before else doc.before.dropLast(original.length) + fix
@@ -666,7 +671,7 @@ class Typing(
                 if (gap.isNotEmpty() || separated) previous?.let(::learn)
                 reset()
                 // Dictated text provides context, never a vote for itself.
-                if (field.words && doc.hasContext) accepted = Accepted("", "")
+                if ((field.words || field.literalSearch) && doc.hasContext) accepted = Accepted("", "")
                 predict()
             }
             changed()

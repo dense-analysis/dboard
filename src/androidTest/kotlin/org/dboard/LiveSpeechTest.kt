@@ -182,9 +182,10 @@ class LiveSpeechTest {
                     waitFor("final edit in $mode, cancel=$cancel") {
                         !view.showingPanel && service.contents() == expected
                     }
-                    if (live && !cancel) {
+                    if ((live || mode == "search" || mode == "address") && !cancel) {
                         ui { service.key(Key("s"), 0f, 0f, SystemClock.uptimeMillis()) }
-                        waitFor("typing after speech") { service.contents() == "The short film s" }
+                        val suffix = if (mode == "address") "s" else " s"
+                        waitFor("typing after speech in $mode") { service.contents() == expected + suffix }
                     }
                 }
             }

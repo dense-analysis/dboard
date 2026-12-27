@@ -38,8 +38,11 @@ permanently, use the [removal control](personalisation.md).
 
 Swipe works on the letter keys in every field, even when the app
 provides its own suggestions. The result replaces any selected text.
-In search fields that disable suggestions, successive swipes insert
-separate words. Email, URL and password fields add no spaces.
+At the end of a search query you can tap, swipe and dictate successive
+words. Even when the search app handles suggestions, DBoard supplies
+the space after a word. You can still type operators such as `site:`
+or edit the middle of a term. Email, URL and password fields add no
+spaces.
 Number, PIN, phone and date keypads omit swipe typing.
 
 Without surrounding text, DBoard inserts the best match directly.

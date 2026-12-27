@@ -18,6 +18,11 @@ Termux, private fields, selected text and editors without readable
 context. It avoids sending repeated partial commands or triggering app
 searches on every revision. DBoard never presses Enter for you.
 
+Try typing `how`, dictating `to make` and swiping `pizza` at the end
+of a search. With a readable query and the Android Search action,
+DBoard inserts the spaces even when the app disables suggestions.
+For addresses and shell commands, enter spaces yourself.
+
 Continue with a swipe, a prediction or a tap. In ordinary text DBoard
 adds a space before the next word. A previous choice can be confirmed
 by successful dictation. Speech guesses themselves do not teach words.

@@ -21,6 +21,9 @@ data class Field(
 ) {
     val words get() = kind == Kind.TEXT && !sensitive
     val personal get() = words && !privateMode
+    // Some search apps own the suggestions but still accept a phrase.
+    val literalSearch get() = kind == Kind.LITERAL && action == EditorInfo.IME_ACTION_SEARCH &&
+        !terminal && !keyEvents && !sensitive
     val digits get() = kind == Kind.NUMBER || kind == Kind.DATE || kind == Kind.PHONE
     val recognition get() = !digits
     // Search and address bars often replace selections or restart input

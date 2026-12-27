@@ -986,6 +986,48 @@ class TypingTest {
         assertTrue(source.private)
     }
 
+    @Test fun changingInputMethodAtTheEndOfASearchSeparatesTermsWithoutLearning() {
+        for (flag in listOf(TYPE_TEXT_FLAG_NO_SUGGESTIONS, TYPE_TEXT_FLAG_AUTO_COMPLETE,
+            TYPE_TEXT_VARIATION_FILTER)) {
+            editor.text = ""
+            editor.select(0, 0)
+            val typing = open(Field.of(TYPE_CLASS_TEXT or flag, EditorInfo.IME_ACTION_SEARCH, "nm"))
+            typing.typeAll("how")
+            assertTrue(typing.beginSpeech().finish("to"))
+            typing.swipe("make")
+            typing.typeAll("a")
+            typing.swipe("short")
+            assertTrue(typing.beginSpeech().finish("film"))
+            typing.typeAll("at ")
+            assertTrue(typing.beginSpeech().finish("home"))
+            assertEquals("how to make a short film at home", editor.text)
+            assertTrue(typing.choices.isEmpty())
+            assertEquals(-1, editor.action)
+        }
+        assertTrue(source.private)
+        assertTrue(source.requests.isEmpty())
+        assertEquals("", vocabulary.preferences.snapshot().encode())
+    }
+
+    @Test fun searchOperatorsAndOtherLiteralFieldsKeepTheirExactSpacing() {
+        val search = open(Field.of(TYPE_CLASS_TEXT or TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            EditorInfo.IME_ACTION_SEARCH))
+        search.typeAll("site:")
+        search.swipe("example")
+        search.typeAll(".com")
+        assertEquals("site:example.com", editor.text)
+        for (variant in listOf(TYPE_TEXT_VARIATION_URI, TYPE_TEXT_VARIATION_EMAIL_ADDRESS)) {
+            editor.text = ""
+            editor.select(0, 0)
+            val address = open(Field.of(TYPE_CLASS_TEXT or variant, EditorInfo.IME_ACTION_SEARCH))
+            address.typeAll("open")
+            assertTrue(address.beginSpeech().finish("source"))
+            address.swipe("code")
+            address.typeAll("base")
+            assertEquals("opensourcecodebase", editor.text)
+        }
+    }
+
     @Test fun passwordsAndKeyOnlyEditorsAcceptRecognitionWithoutReadingOrLearning() {
         val types = listOf(TYPE_NULL, TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_PASSWORD,
             TYPE_CLASS_TEXT or TYPE_TEXT_VARIATION_WEB_PASSWORD,
