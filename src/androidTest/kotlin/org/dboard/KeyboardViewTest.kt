@@ -24,7 +24,7 @@ import org.dboard.language.*
 import org.dboard.settings.Feedback
 import org.dboard.settings.Options
 import org.dboard.settings.Theme
-import org.dboard.voice.VoicePanel
+import org.dboard.voice.VoiceStrip
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.FutureTask
@@ -95,20 +95,85 @@ class KeyboardViewTest {
         board.arrange()
         assertEquals(original + 96, board.height)
         assertEquals(keys, board.keys.height)
-        val voice = VoicePanel(board.context, board.colours, "Whisper tiny.en", {}, {})
-        board.show(voice)
+        val voice = VoiceStrip(board.context, board.colours, "Whisper tiny.en", {}, {})
+        board.show(voice, inStrip = true)
         board.arrange()
-        assertEquals(original, voice.height)
-        assertEquals(board.height - 96, voice.bottom)
+        assertEquals(original - keys, voice.height)
+        assertEquals(View.VISIBLE, board.keys.visibility)
+        assertEquals(board.keys.top, voice.bottom)
+        assertEquals(board.height - 96, board.keys.bottom)
         board.fitNavigation(96, 32)
         board.arrange()
         assertEquals(original + 64, board.height)
         board.arrange(220)
-        assertEquals(board.height - 64, voice.bottom)
+        assertEquals(board.height - 64, board.keys.bottom)
+        assertEquals(board.keys.top, voice.bottom)
         board.fitNavigation(96, 96)
         board.arrange()
         assertEquals(original, board.height)
         board.closePanel()
+    }
+
+    @Test fun voiceControlsFitAboveTheKeysAndRemainAccessible() = onMain {
+        for (context in listOf(screen(320, 568, 320, 1.5f), screen(360, 720, 320), screen(640, 360, 240))) {
+            val actions = Actions()
+            val board = Keyboard(context, actions)
+            board.configure(Field(), options)
+            board.arrange()
+            val height = board.height
+            val top = board.keys.top
+            var stopped = false
+            var cancelled = false
+            val voice = VoiceStrip(context, board.colours, "Parakeet Ultra",
+                cancel = { cancelled = true }, stop = { stopped = true })
+            board.show(voice, inStrip = true)
+            fun checkLabel(name: String) {
+                board.arrange()
+                assertEquals(height, board.height)
+                assertEquals(top, board.keys.top)
+                val hits = ArrayList<View>()
+                voice.findViewsWithText(hits, name, View.FIND_VIEWS_WITH_TEXT)
+                val label = hits.filterIsInstance<TextView>().single { it.text == name }
+                assertEquals(name, 0, label.layout.getEllipsisCount(0))
+                assertTrue(name, label.layout.height <= label.height)
+            }
+            fun button(name: String): View {
+                val hits = ArrayList<View>()
+                voice.findViewsWithText(hits, name, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                val button = hits.single()
+                assertTrue(button.isFocusable)
+                assertEquals(voice.height, button.height)
+                assertTrue(button.width >= voice.height)
+                return button
+            }
+            fun tapKey(letter: String) {
+                val tile = board.keys.tiles.single { it.key.label == letter }
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(now, now, action, tile.centreX, top + tile.centreY, 0)
+                    try { assertTrue(board.dispatchTouchEvent(event)) } finally { event.recycle() }
+                }
+            }
+            voice.listen()
+            voice.using("Parakeet Ultra")
+            checkLabel("Listening…")
+            checkLabel("Parakeet Ultra")
+            tapKey("t")
+            assertEquals(listOf("t"), actions.pressed)
+            voice.mode(false)
+            checkLabel("Listening · Text on stop")
+            val stop = button("Stop dictation")
+            assertTrue(stop.performClick())
+            assertTrue(stopped)
+            voice.working()
+            checkLabel("Finishing…")
+            tapKey("o")
+            assertEquals(listOf("t", "o"), actions.pressed)
+            assertFalse(stop.isEnabled)
+            assertTrue(button("Cancel dictation").performClick())
+            assertTrue(cancelled)
+            board.closePanel()
+        }
     }
 
     @Test fun suggestionsSettleAfterTypingAndClearImmediately() {

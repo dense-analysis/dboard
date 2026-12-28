@@ -59,6 +59,15 @@ remaining portion of the tap's 350 ms budget. An expiry invalidates
 the gesture before replaying later work. Cursor changes invalidate
 both the ordered edits and the recogniser callback.
 
+A microphone tap waits for an earlier swipe. During dictation the
+keys remain active under the recording controls. A tap or swipe asks
+for Stop once. InputOrder holds that edit and any following edits
+until speech has finished writing to the same field. Cancel also
+releases waiting input if its original destination still matches.
+A swipe followed by a tap gets its 350 ms budget once speech has
+finished. All swipes ahead of that tap still share one budget.
+A cursor or session change discards the queue.
+
 Each queued swipe checks readiness when it starts. A model deadline,
 a failed recognition call or three consecutive empty results request
 a fresh decoder on the next attempt. Yielding to a tap does not. After
@@ -78,6 +87,9 @@ has a known offset, check the absolute cursor too. This prevents a
 late voice or swipe result from jumping to an identical passage even
 before Android reports a selection change. Earlier systems and editors
 returning an unknown offset rely on callbacks and nearby text.
+If a repeated phrase fills the read window, an insertion can leave
+both sides looking unchanged. When the app also hides the absolute
+cursor, stop without retrying that ambiguous edit.
 
 If text retrieval fails, suppress learning, suggestions and automatic
 sentence case. Otherwise an inaccessible field looks like the start
@@ -94,6 +106,12 @@ disables dictation or swipe. The swipe decoder uses available preceding
 words locally. Personal ranking and learning still require an eligible
 field with readable context.
 
+An ordinary text editor requesting no suggestions can still receive
+each word as it arrives. Keep word spacing independent of suggestions
+and learning so a tap, swipe or second recording can follow speech.
+Auto-complete, filter and search inputs get one result on Stop so
+partial queries cannot trigger repeated actions.
+
 Both inputs can replace the initial selection. The session, document
 version and reported cursor changes guard delayed results. When possible,
 DBoard rechecks the surrounding text and up to 512 UTF-16 units of the
@@ -106,7 +124,7 @@ Password and key-only fields never read the editor. They and
 other editors without readable context use direct
 writes. DBoard cannot detect unreported changes in those fields.
 
-Dictation uses [live composing text](speech-inference.md) where possible.
+Dictation uses [live edits](speech-inference.md) in ordinary text fields.
 [Termux][terminal] accepts commitText even in TYPE_NULL mode and clears
 its buffer on commit. Treat its terminal as write-only even when it
 requests a normal text editor. Send one Unicode transcript. Replace
@@ -115,9 +133,8 @@ single-line fields. Only fall back to virtual keys on explicit rejection
 by a raw editor. DBoard never submits a command or a search on stop.
 
 TypingTest covers swiping through a pending typo, undoing the implied
-space, cancelled speech, a hidden address selection and composition
-lost during recording. All 97 cases passed with the 15 VoiceTest
-cases on Linux on 27 December. See the [remote editor checks][remote]
+space, cancelled speech, a hidden address selection and edits ignored
+by the app. See the [remote editor checks][remote]
 for Android results in Termux, DuckDuckGo, the WebView test browser
 and YouTube's offline search.
 

@@ -198,8 +198,130 @@ No spelling equivalence, case or punctuation credit. Real-time factor
 indicates faster than real time in this offline replay. First and final
 are upper median milliseconds per clip from the start of processing
 to the first non-empty preview or result and to completion. Empty
-results use completion time. The benchmark attempts previews up to
-the first result only. Live draft frequency and listening time differ.
+results use completion time. This benchmark stops requesting previews
+after the first result. Live dictation keeps updating the editor.
+
+### Live replay
+
+Use the files prepared under [English speech](#english-speech).
+This optional probe checks the production capture and inference
+queues with a warm local model. Each recording runs twice. Decode
+once without previews, then supply 20 ms frames at microphone speed
+with previews enabled. Apply the edits to an in-memory editor with
+the same read limits as the keyboard. Fail if the two final strings
+or the editor contents differ, including case, spaces and punctuation.
+Completion must cause no further write. No transcript is printed.
+
+    for engine in ULTRA PARAKEET
+    do
+        ./gradlew :testDebugUnitTest --tests '*SpeechBenchmark*' \
+            -PtestModels="$MODEL_DIR" -PspeechData="$DATA_ROOT/pcm" \
+            -Pengine="$engine" -Plimit=40 -Pprobe=live --info
+    done
+
+Use `-Plimit=1` for a first check with one recording per group.
+The output gives times in milliseconds. `first` is time to the first
+non-empty result, including any silence at the start of the file.
+`visible` counts distinct successive text changes before the end of
+input. `gaps` lists the time between them. `stop` measures the
+remaining time from the last frame to completion. `words` counts
+the finished words. `remaining` is the word edit distance from the
+last text in the field before input ended to the finished result.
+It ignores case and punctuation. The test excludes Android input
+calls and drawing.
+
+On OpenJDK, `cpuMs` counts process CPU time across all threads during
+the paced run, including native inference. This excludes model load
+and the separate decode without previews. Divide total `samples` by
+16,000 for seconds of audio. Divide total `cpuMs` by 1,000, then by
+the minutes of audio to get CPU seconds per minute. This can exceed
+60 when several cores work at once. It does not measure battery use.
+If the host JVM lacks the process counter, `cpuMs` is `null` and
+the timing and transcript checks still run.
+
+On 28 December 2026 the comparison used 40 clips per group, 120 per
+model, with OpenJDK 21 on the Linux AMD EPYC host. For the previous
+version, run the same probe against the classes from `acfe407` with
+an adapter for its draft and completion callbacks. The old editor
+accepted composing spans. A change to a composing span counts as a
+visible edit too. Compare final strings in recording order, including
+punctuation and spacing.
+
+The first run gave each build its own three logical CPUs, swapping
+sets for the second model. It used ordinary text before a follow-up
+spacing fix for specialised fields.
+
+Times are in ms. First and Stop are medians. Gap gives the median
+and 95th percentile of all intervals between changes. Edits are
+all visible changes before the last frame.
+
+| Model | Editor | First | Gap | Stop | Edits |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Ultra | Previous | 1,348 | 1,427 / 2,458 | 1,039 | 499 |
+| Ultra | Inline | 1,269 | 531 / 1,369 | 763 | 1,037 |
+| v3 | Previous | 1,548 | 1,511 / 2,483 | 758 | 431 |
+| v3 | Inline | 1,319 | 509 / 1,309 | 536 | 1,064 |
+
+The final strings matched across builds for all 240 comparisons.
+Ultra showed text during all 120 recordings in both builds. For v3
+that count rose from 116 to 119. The total word edits remaining at
+the last frame fell from 388 to 278 for Ultra and from 384 to 191
+for v3. This measures how much of the result is already in the app.
+It does not measure accuracy against the reference or phone latency.
+
+The repeat used the final build and ran all four processes together
+on separate sets of three logical CPUs. CPU gives processor seconds
+per minute of audio. The recordings total 868.53 seconds per row.
+
+| Model | Editor | First | Gap | Stop | Edits | CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Ultra | Previous | 1,374 | 1,426 / 2,411 | 1,016 | 501 | 91.2 |
+| Ultra | Inline | 1,295 | 534 / 1,427 | 751 | 1,041 | 139.7 |
+| v3 | Previous | 1,550 | 1,478 / 2,489 | 775 | 427 | 55.6 |
+| v3 | Inline | 1,298 | 542 / 1,348 | 577 | 1,023 | 102.5 |
+
+All 240 final strings again matched the previous build. Both models
+showed text during all 120 recordings with inline editing. Ultra
+made more visible changes on 118 clips and v3 on 115. The other clips
+tied. Stop finished sooner on 78 clips with Ultra and 85 with v3.
+It took longer on 35 clips with Ultra and 24 with v3.
+
+The median interval between changes fell by about 63% with each
+model. This required 53% more CPU time for Ultra and 84% more for v3.
+The separate reference decodes stayed within 1% of the original CPU
+time for each model. Check [sustained use on a phone][phone] before
+drawing conclusions about battery life or heat.
+
+[phone]: testing.md#phone-checks-still-needed
+
+In a separate check with `-Pengine=SMALL -Plimit=1`, Whisper small.en
+matched its reference decode on all three clips. None showed text
+before the last frame on this host. The live editor supports both
+engines, but the time to the first update depends on the decoder.
+
+For longer speech, join consecutive utterances from one chapter
+per reader, with no added silence. The sample builder skips the
+two shorter samples and stops after at least a minute of speech.
+
+    build/host/speech_data "$DATA_ROOT" 12 --chapters
+
+Repeat the live probe with `-PspeechData="$DATA_ROOT/pcm-chapters"`
+and `-Plimit=12`. This covers repeated pauses and continuous cuts in
+a single recording, including text longer than the editor lookback.
+
+In a stress run both Parakeet models finished all 12 joined recordings
+(786 seconds per model). Ultra made 572 visible changes during capture
+and v3 made 690. All 24 results matched the corresponding decode without
+previews. Even the least frequently updated recording changed 24 times.
+Under concurrent builds and emulation some gaps lasted several seconds.
+Fast updates depend on the CPU keeping up with the speech.
+
+Repeating those 12 recordings with three logical CPUs per model on
+the final build also gave 24 exact matches. Ultra made 678 changes
+and v3 made 780. Median gaps were 997 ms and 819 ms respectively.
+The 95th percentiles were 2,408 ms and 2,080 ms. The longest gaps
+were 5.0 s and 8.2 s. These intervals include pauses in the audio
+as well as time spent decoding.
 
 ### Measured results
 

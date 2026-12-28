@@ -19,9 +19,11 @@ internal interface VoiceEvents {
     fun using(pack: Pack) = Unit
     fun listening()
     fun level(volume: Float)
-    fun draft(text: String, final: Boolean)
+    /** A final closes this window. Words already seen beyond a continuous
+     * cut can remain visible as the first partial of the next window. */
+    fun segment(text: String, final: Boolean, following: String)
     fun transcribing()
-    fun complete(text: String)
+    fun complete()
     fun problem(message: String)
 }
 
@@ -33,6 +35,9 @@ internal class Dictation(
     private val stream: () -> AudioStream,
     private val dispatch: (() -> Unit) -> Unit,
 ) : AutoCloseable {
+    private enum class Pass { PREVIEW, PAUSE, CUT, STOP }
+    private data class Preview(val samples: Int, val text: String)
+
     private val capture = Executors.newSingleThreadExecutor()
     private val inference = ScheduledThreadPoolExecutor(1).apply {
         setExecuteExistingDelayedTasksAfterShutdownPolicy(false)
@@ -66,6 +71,10 @@ internal class Dictation(
             it.events.transcribing()
             stopping.execute { it.stopInput() }
         }
+    }
+
+    fun stopPreviews() {
+        current?.tryPreview = false
     }
 
     fun cancel() {
@@ -102,16 +111,17 @@ internal class Dictation(
 
     private inner class Recording(
         val models: List<Pack>, val silence: Int, val keepSeconds: Int, val events: VoiceEvents,
-        val previews: Boolean,
+        previews: Boolean,
     ) {
         @Volatile var stopped = false
         @Volatile private var input: AudioStream? = null
         @Volatile private var engine: Decoder? = null
         @Volatile private var pack = models.first()
-        @Volatile private var tryPreview = previews
+        @Volatile var tryPreview = previews
         private val pending = AtomicInteger()
         private val failed = AtomicBoolean()
-        private val confirmed = StringBuilder()
+        private var hasText = false
+        @Volatile private var preview: Preview? = null
         private val live get() = current === this
         private fun emit(block: VoiceEvents.() -> Unit) = dispatch { if (live && !failed.get()) events.block() }
 
@@ -143,8 +153,9 @@ internal class Dictation(
         fun listen() = protect("Microphone unavailable. Check permission or other recorders.") {
             val parts = Segments(silence)
             val frame = ShortArray(Segments.FRAME)
+            var lastPreviewSize = 0
             try {
-                if (stopped) { finish(); return@protect }
+                if (stopped) { finish(hasSpeech = false); return@protect }
                 VoiceDetector().use { vad ->
                     stream().use { microphone ->
                         input = microphone
@@ -163,17 +174,30 @@ internal class Dictation(
                                 emit { level(volume) }
                             }
                             val segment = parts.append(frame, vad.speech(frame))
-                            if (segment != null) enqueue(segment, true, parts.atPause)
+                            if (segment != null) {
+                                lastPreviewSize = 0
+                                enqueue(segment, if (parts.atPause) Pass.PAUSE else Pass.CUT)
+                            }
                             if (parts.shouldStop) break
                             if (tryPreview && engine != null && pending.get() == 0) {
-                                parts.preview(fast = !pack.isWhisper)?.let { enqueue(it, false) }
+                                parts.preview(fast = !pack.isWhisper, retryBlank = preview?.text == "")?.let {
+                                    lastPreviewSize = it.size
+                                    enqueue(it, Pass.PREVIEW)
+                                }
                             }
                         }
                     }
                 }
                 if (live && !failed.get()) {
-                    parts.finish()?.let { enqueue(it, true) }
-                    finish()
+                    parts.finish()?.let {
+                        // Don't make Stop wait for an obsolete preview and
+                        // then a second pass over the rest of the audio.
+                        if (lastPreviewSize != 0 && lastPreviewSize != it.size && pending.get() > 0) {
+                            runCatching { engine?.interruptPreview() }
+                        }
+                        enqueue(it, Pass.STOP)
+                    }
+                    finish(parts.hasSpeech)
                 }
             } finally {
                 input = null
@@ -193,10 +217,10 @@ internal class Dictation(
 
         fun forget() {
             engine = null
-            confirmed.clear()
+            preview = null
         }
 
-        private fun enqueue(audio: FloatArray, final: Boolean, atPause: Boolean? = null) {
+        private fun enqueue(audio: FloatArray, pass: Pass) {
             if (!live || pending.incrementAndGet() > 16) {
                 audio.fill(0f)
                 if (live) fail("Speech is falling behind. Try a smaller model.")
@@ -204,11 +228,20 @@ internal class Dictation(
             }
             inference.execute {
                 try {
-                    protect("Transcription failed. Try again.") {
-                        if (!final && (stopped || pending.get() > 1)) return@protect
+                    protect("Recognition failed. Check the text.") {
+                        val final = pass != Pass.PREVIEW
+                        if (!final && (!tryPreview || stopped || pending.get() > 1)) return@protect
                         val decoder = checkNotNull(engine)
+                        // Samples only append inside one window. A pause or
+                        // Stop resets the engine, so an identical full pass
+                        // needs no second decode to advance its state.
+                        val prior = preview
+                        val reuse = prior?.takeIf {
+                            (pass == Pass.PAUSE || pass == Pass.STOP) && it.samples == audio.size
+                        }
+                        preview = null
                         val text = try {
-                            decoder.decode(audio, final).trim()
+                            reuse?.text ?: decoder.decode(audio, final).trim()
                         } catch (error: Exception) {
                             if (final) throw error
                             // Speculative decoding never advances engine state.
@@ -217,13 +250,16 @@ internal class Dictation(
                             return@protect
                         }
                         // A cut can be queued before the chosen model opens.
-                        if (atPause != null && (atPause || pack.resetOnCut) && live) decoder.reset()
-                        val gap = if (confirmed.isEmpty() || text.isEmpty() || text.first() in punctuation) "" else " "
-                        val part = gap + text
-                        if (final) confirmed.append(part)
-                        // Send only the new window. No truncated transcript
-                        // is ever treated as the start of a new recording.
-                        if (previews) emit { draft(part, final) }
+                        if (live && (pass == Pass.PAUSE || pass == Pass.CUT && pack.resetOnCut)) decoder.reset()
+                        if (!final && decoder.reusablePreview) preview = Preview(audio.size, text)
+                        if (!final && (stopped || text.isEmpty() || !tryPreview)) return@protect
+                        val part = if (hasText && text.isNotEmpty() && text.first() !in punctuation) " $text" else text
+                        if (final && text.isNotEmpty()) hasText = true
+                        val following = if (pass == Pass.CUT && prior != null && prior.samples > audio.size)
+                            afterCut(prior.text, text) else ""
+                        // Publish in decoder order. The editor owns the words
+                        // already sent. Stop must never replay a transcript.
+                        emit { segment(part, final, following) }
                     }
                 } finally {
                     audio.fill(0f)
@@ -232,12 +268,16 @@ internal class Dictation(
             }
         }
 
-        private fun finish() {
-            stopped = true
-            emit { transcribing() }
+        private fun finish(hasSpeech: Boolean) {
+            // A tap immediately after the microphone may have interrupted
+            // model loading before anyone spoke. Release queued keys now.
+            if (!hasSpeech && engine == null) return fail("No speech detected.")
+            if (!stopped) {
+                stopped = true
+                emit { transcribing() }
+            }
             inference.execute {
                 protect("Could not finish dictation.") {
-                    val text = confirmed.toString().trim()
                     engine?.reset()
                     forget()
                     if (keepSeconds == 0) unload() else {
@@ -246,7 +286,7 @@ internal class Dictation(
                     dispatch {
                         if (!live || failed.get()) return@dispatch
                         current = null
-                        if (text.isEmpty()) events.problem("No speech detected.") else events.complete(text)
+                        if (hasText) events.complete() else events.problem("No speech detected.")
                     }
                 }
             }
@@ -285,3 +325,24 @@ internal class Dictation(
 
     private val punctuation = setOf('.', ',', ':', ';', '!', '?', '’', '\'')
 }
+
+/** A quiet split can precede the end of the last preview by several
+ * words. Keep them provisional only if the whole confirmed prefix agrees,
+ * allowing changes in case and punctuation. Never guess at a repeated word. */
+internal fun afterCut(preview: String, confirmed: String): String {
+    val words = word.findAll(preview).iterator()
+    var end = 0
+    for (match in word.findAll(confirmed)) {
+        if (!words.hasNext()) return ""
+        val previous = words.next()
+        if (!previous.value.equals(match.value, ignoreCase = true)) return ""
+        end = previous.range.last + 1
+    }
+    if (end == 0 || !words.hasNext()) return ""
+    // Never skip a word fragment to reach the next space, for example
+    // if the decoder split "ice-cream" after "ice".
+    val start = preview.indexOf(' ', end)
+    return if (start in end until words.next().range.first) preview.substring(start) else ""
+}
+
+private val word = Regex("[\\p{L}\\p{M}\\p{N}'’]+")

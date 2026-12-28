@@ -48,8 +48,9 @@ Swiping the next word can also provide the space. For “teh” followed
 by a swipe for “cat”, DBoard can predict after “the” and write “the
 cat” in one edit. A failed gesture leaves the typo alone. Backspace
 through the swipe and once more to undo the correction. In live
-dictation a ready fix waits for the first confirmed speech commit.
-Cancelling a draft before that point leaves the typo as typed.
+dictation the first spoken words appear beside the typo. DBoard
+applies a ready correction when it confirms the first phrase.
+Cancelling before that point leaves the typo as typed.
 
 Place the cursor on a word to see alternatives. Choosing one replaces
 the whole word, including letters after the cursor. Hold a suggestion

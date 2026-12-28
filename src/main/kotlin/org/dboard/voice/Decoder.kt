@@ -5,6 +5,11 @@ import org.dboard.models.Pack
 import java.io.File
 
 internal interface Decoder : AutoCloseable {
+    /** A complete preview can also supply the final text for identical
+     * audio when the next operation resets the model's state. */
+    val reusablePreview: Boolean get() = false
+    /** May race with a speculative pass. Leave final inference intact. */
+    fun interruptPreview() = Unit
     /** Clear the model's context without discarding the transcript. */
     fun reset()
     fun decode(audio: FloatArray, finalSegment: Boolean = true): String

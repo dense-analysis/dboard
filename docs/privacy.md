@@ -46,7 +46,8 @@ hides the notification. See [Android permissions][network] and
 - The active Android editor receives keys, selection changes, text and
   requested editor actions. Its app controls what it does with the text.
   This includes pasted clips and dictated text. In ordinary fields the
-  app sees provisional speech as it changes, even if you later cancel.
+  app receives committed words as you speak. It can observe and keep
+  earlier versions even when DBoard revises or removes them.
   Private fields, passwords, search and terminal inputs receive only
   the final result. No recording goes to the editor. DBoard does not
   send audio, transcripts or learned preferences to a network service.
@@ -84,7 +85,8 @@ hides the notification. See [Android permissions][network] and
 | Average tap offset | Open dictionary in memory | Disable learning |
 | Swipe height totals | Open dictionary in memory | Disable learning |
 | Audio | Active capture and bounded work queue | Stop or cancel |
-| Speech drafts | Current job and compatible editor | Cancel or leave editor |
+| Speech in the app | Controlled by the receiving app | Edit in that app |
+| Speech in DBoard | Current recording and editor context | Leave editor |
 
 Saving or restoring an [offline model copy][copy] opens the Android
 [document picker][picker] with the [local-only flag][local]. Choose
@@ -136,10 +138,11 @@ device transfer. The dictionary screen requests secure window mode.
 
 You can dictate and swipe in every text field. Private input, including
 Android's no-personalised-learning flag, excludes personal vocabulary,
-learning, recent emoji and clipboard tools. Passwords also disable
-surrounding-text reads, suggestions, the swipe trail and the speech
-draft. People nearby can still hear you speak. An editor that mislabels
-a password field as ordinary text bypasses those signals.
+learning, recent emoji and clipboard tools. Private fields get only
+the finished transcript. Passwords also disable surrounding-text
+reads, suggestions and the swipe trail. People nearby can still
+hear you speak. An editor that mislabels a password field as ordinary
+text bypasses those signals.
 See [editor sessions](technical/input-method.md).
 
 Marked sensitive clips and unsupported formats are skipped. Automatic

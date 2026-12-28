@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.editor
 
-/** A tap normally runs inline. Only work following an unfinished swipe has to wait. */
+private const val TAP_WAIT_MS = 350L
+
+/** Keep edits in order across swipes and the last words of a recording. */
 class InputOrder(
     private val setTimeout: (Long, () -> Unit) -> Unit,
     private val stopTimer: () -> Unit,
@@ -11,19 +13,39 @@ class InputOrder(
     private var generation = 0L
     private var waiting = false
     private var expire: (() -> Unit)? = null
+    private var stopRecording: (() -> Unit)? = null
     private val tapDeadlines = ArrayDeque<Long>()
+
+    /** The first manual edit requests Stop. Give captured audio the same
+     * chance to finish as an explicit Stop, including during model load. */
+    fun speech(stop: () -> Unit) {
+        check(!waiting)
+        generation++
+        waiting = true
+        stopRecording = stop
+        if (pending.isNotEmpty()) stop()
+    }
+
+    fun finishSpeech() {
+        if (stopRecording == null) return
+        // Swipes could not start until now. Give them one shared
+        // budget before yielding to any taps queued behind them.
+        tapDeadlines.fill(millis() + TAP_WAIT_MS)
+        finish(generation)
+    }
 
     fun tap(edit: () -> Unit) {
         if (!waiting) {
             edit()
             return
         }
-        tapDeadlines.addLast(millis() + 350)
+        tapDeadlines.addLast(millis() + TAP_WAIT_MS)
         pending.addLast {
             tapDeadlines.removeFirst()
             edit()
         }
-        if (tapDeadlines.size == 1) expire?.let { setTimeout(350, it) }
+        if (tapDeadlines.size == 1) expire?.let { setTimeout(TAP_WAIT_MS, it) }
+        if (pending.size == 1) stopRecording?.invoke()
     }
 
     fun swipe(
@@ -33,6 +55,7 @@ class InputOrder(
     ) {
         if (waiting) {
             pending.addLast { swipe(start, timedOut, loading) }
+            if (pending.size == 1) stopRecording?.invoke()
             return
         }
         waiting = true
@@ -58,6 +81,7 @@ class InputOrder(
         stopTimer()
         waiting = false
         expire = null
+        stopRecording = null
         while (pending.isNotEmpty() && !waiting) pending.removeFirst().invoke()
     }
 
@@ -67,6 +91,7 @@ class InputOrder(
         waiting = false
         tapDeadlines.clear()
         expire = null
+        stopRecording = null
         stopTimer()
     }
 }

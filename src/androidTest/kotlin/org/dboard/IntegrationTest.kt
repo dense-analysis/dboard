@@ -5,6 +5,7 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.os.SystemClock.elapsedRealtimeNanos
@@ -13,6 +14,8 @@ import android.text.style.StyleSpan
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.SurroundingText
+import android.view.inputmethod.TextAttribute
 import androidx.test.platform.app.InstrumentationRegistry
 import org.dboard.clipboard.plain
 import org.dboard.editor.*
@@ -144,7 +147,7 @@ class IntegrationTest {
         }
     }
 
-    @Test fun realComposingSpansAndTerminalCommits() {
+    @Test fun directSpeechEditsAndTerminalCommits() {
         instrumentation.runOnMainSync {
             val connection = BaseInputConnection(View(app), true)
             val editor = AndroidEditor(connection) { true }
@@ -155,11 +158,12 @@ class IntegrationTest {
             assertTrue(speech.segment("tea", false))
             val editable = checkNotNull(connection.editable)
             assertEquals("Keep tea", editable.toString())
-            assertEquals(4, BaseInputConnection.getComposingSpanStart(editable))
+            assertEquals(-1, BaseInputConnection.getComposingSpanStart(editable))
             connection.finishComposingText()
             assertTrue(speech.segment("typing", true))
             assertTrue(speech.segment(" now", false))
-            assertTrue(speech.finish("typing now."))
+            assertTrue(speech.segment(" now.", true))
+            assertTrue(speech.finish())
             assertEquals("Keep typing now.", editable.toString())
             assertEquals(-1, BaseInputConnection.getComposingSpanStart(editable))
             val cancel = recording()
@@ -172,7 +176,8 @@ class IntegrationTest {
             val correction = SpeechInput(doc, Field(), " ", false, { true }, SpellingChange("Teh", "The")) {}
             assertTrue(correction.segment("cot", false))
             assertEquals("Keep typing now. Teh cot", editable.toString())
-            assertTrue(correction.finish("cat"))
+            assertTrue(correction.segment("cat", true))
+            assertTrue(correction.finish())
             assertEquals("Keep typing now. The cat", editable.toString())
             assertEquals(-1, BaseInputConnection.getComposingSpanStart(editable))
 
@@ -183,8 +188,10 @@ class IntegrationTest {
             val draft = SpeechInput(other, Field(), "", false, { true }) {}
             assertTrue(draft.segment("their", false))
             assertTrue(draft.segment("there", false))
-            assertFalse(draft.live)
-            assertTrue(draft.finish("they're here"))
+            assertTrue(draft.live)
+            assertEquals("there", limited.editable.toString())
+            assertTrue(draft.segment("they're here", true))
+            assertTrue(draft.finish())
             assertEquals("they're here", limited.editable.toString())
 
             val writes = mutableListOf<String>()
@@ -201,8 +208,57 @@ class IntegrationTest {
             val terminalInput = SpeechInput(Document(raw, field, -1, -1), field, "", false, { true }) {}
             val text = "A long line with punctuation, café and Unicode 🦉"
             assertTrue(terminalInput.segment("do not send", false))
-            assertTrue(terminalInput.finish(text))
+            assertTrue(terminalInput.segment(text, true))
+            assertTrue(writes.isEmpty())
+            assertTrue(terminalInput.finish())
             assertEquals(listOf(text), writes)
+        }
+    }
+
+    @android.annotation.TargetApi(34)
+    @Test fun speechUsesAnAbsoluteRangeOnlyWhenTheEditorReportsOne() {
+        assumeTrue(Build.VERSION.SDK_INT >= 34)
+        instrumentation.runOnMainSync {
+            val prefix = "Earlier ".repeat(80)
+            val connection = object : BaseInputConnection(View(app), true) {
+                var offsetKnown = true
+                val ranges = mutableListOf<Triple<Int, Int, String>>()
+                var deletes = 0
+                override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText {
+                    val content = checkNotNull(editable)
+                    val cursor = Selection.getSelectionEnd(content)
+                    val start = (cursor - beforeLength).coerceAtLeast(0)
+                    val end = (cursor + afterLength).coerceAtMost(content.length)
+                    return SurroundingText(content.subSequence(start, end), cursor - start,
+                        cursor - start, if (offsetKnown) start else -1)
+                }
+                override fun replaceText(start: Int, end: Int, text: CharSequence, newCursorPosition: Int,
+                                         textAttribute: TextAttribute?): Boolean {
+                    ranges += Triple(start, end, text.toString())
+                    return super.replaceText(start, end, text, newCursorPosition, textAttribute)
+                }
+                override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                    deletes++
+                    return super.deleteSurroundingText(beforeLength, afterLength)
+                }
+            }
+            assertTrue(connection.commitText(prefix + "end", 1))
+            assertTrue(connection.setSelection(prefix.length, prefix.length))
+            val field = Field()
+            val doc = Document(AndroidEditor(connection) { true }, field, prefix.length, prefix.length)
+            val speech = SpeechInput(doc, field, "", false, { true }) {}
+            assertTrue(speech.segment("their", false))
+            assertTrue(speech.segment("there", false))
+            assertEquals(listOf(Triple(prefix.length + 3, prefix.length + 6, "re ")), connection.ranges)
+            assertEquals(0, connection.deletes)
+            assertEquals(prefix + "there end", connection.editable.toString())
+            connection.offsetKnown = false
+            assertTrue(speech.segment("they", true))
+            assertTrue(speech.finish())
+            assertEquals(1, connection.ranges.size)
+            assertEquals(1, connection.deletes)
+            assertEquals(prefix + "they end", connection.editable.toString())
+            assertEquals(prefix.length + 4, Selection.getSelectionEnd(connection.editable))
         }
     }
 

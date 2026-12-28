@@ -1,5 +1,239 @@
 # Testing
 
+## Live dictation, 28 December 2026
+
+### Host checks
+
+Build the [host audio library](building.md) and use the model
+directories from [English speech](benchmarks.md#english-speech).
+
+    ./gradlew --offline --no-watch-fs :testDebugUnitTest \
+        --tests '*TypingTest' --tests '*LayoutTest' \
+        --tests '*VoiceTest' --tests '*CaptureTest' \
+        --tests '*OnnxModelsTest' -PtestModels="$MODEL_DIR"
+
+All 155 focused tests passed with the local models. Repeating with
+`:testOfflineUnitTest` and `:testReleaseUnitTest` also passed all
+155 in each variant without skips. They checked individual editor
+calls, including appends, corrections, punctuation, combining
+characters, selected text and cancellation. A delayed read must
+not cause a duplicate write.
+
+After a mid-sentence edit, the cursor should sit before the inserted
+space. Replacing `old` and both spaces in `one old four` in a private
+field used to lose the leading space and leave the cursor too far
+right. The test now checks the words, both spaces and the next tap.
+If the app ignores a write, leave the cursor alone. If it ignores
+a move, discard any waiting keys.
+
+In an editor with suggestions off, switching between speaking,
+tapping and swiping produced `meet me at the train station` without
+adding anything to the vocabulary.
+
+Interrupting recognition leaves visible words in place. A change early
+in a long phrase must prevent further revisions, even at the same
+cursor. Ignoring the final edit must not confirm a previous choice.
+
+The input order tests cover keys and swipes waiting for the last
+spoken words. In one test a 1.2 s delay used up the entire 350 ms
+swipe budget before either swipe started. The budget now starts
+when speech releases the queue. A separate check blocks model loading
+until a recording with no speech has released the waiting input.
+
+A local stress run applied 210,020 updates in 20,000 simulated
+recordings with long fields, Unicode, selections and cancellation.
+With a known cursor all 10,000 recordings reached the expected
+outcome. With the cursor offset hidden, eight changes left identical
+bounded text around the cursor. The keyboard stopped in each case
+without repeating the edit or changing unrelated text.
+
+Another local run passed 10,240 combinations of field, selection
+and editor behaviour. It included 513-character selections, a
+missing selection read, ignored first edits and typing immediately
+after a replacement. Cancel had to preserve the original text and
+both selection endpoints.
+
+The recorded sample required at least two distinct partials from
+Parakeet Ultra and v3 before capture ended. On a warm v3 decoder,
+the first pass was empty and two subsequent passes repeated the
+same words.
+A test feeding audio in bursts could outrun the worker just as it
+finished a pass. Pace subsequent frames at 20 ms and keep capture
+open until the second distinct edit arrives. Whisper small.en also
+recognised the sample. The [live replay](benchmarks.md#live-replay)
+compares complete results on longer recordings.
+
+### Build and regression checks
+
+The native host suite passed. With all local inputs supplied, the
+offline variant passed all 271 tests without skips. This included
+the live Ultra replay with one clip per group and all 11 swipe
+checks. The public sample still ranked 44,935 of 48,517 strokes
+correctly on the first choice. To repeat, use the files from
+[swipe evaluation](technical/typing-evidence.md).
+
+    ./gradlew --offline --no-watch-fs :testOfflineUnitTest \
+        -PtestModels="$MODEL_DIR" -PswipeModels="$MODEL_DIR/swipe" \
+        -PswipeStrokes="$WORDS" -PswipeTransfer="$WORDS" \
+        -PswipeSentences="$SENTENCES" -PswipeProfiles="$PEOPLE" \
+        -PspeechData="$DATA_ROOT/pcm" -Pengine=ULTRA -Pprobe=live -Plimit=1
+
+Without these inputs, the normal checks passed 256 offline tests,
+skipping 15 optional tests. Debug and release each passed 260 and
+skipped 16, including the opt-in network download test.
+
+The fixture and all three app variants built and passed their checks.
+Lint reported zero errors and the existing warnings about dependency
+versions, usable space, launcher icons and fixture backup settings.
+
+After adding the CPU counter, the standard checks passed again.
+The Android test compiler lacks the OpenJDK management classes, so
+the probe looks up the optional counter on the host. Replaying one
+clip per group reported CPU time for all nine clips across debug
+Ultra, offline v3 and release Whisper small.en. Each model's final
+text matched its decode without previews. The release run combined
+the probe with the 155 focused tests above. All 156 passed.
+
+### Android editor checks
+
+Use the [remote speech setup][remote-speech] on a dedicated profile.
+For a full run use an emulator with host microphone input disabled,
+English swipe installed and Parakeet v3 selected. Grant microphone
+permission to DBoard. The same command passed all 11 speech tests
+on Android 11 and 15.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    adb shell am instrument -w -r -e class org.dboard.LiveSpeechTest \
+        -e liveSpeech true -e mixedEntry true -e liveRecorder true \
+        -e liveParakeet PARAKEET -e timeoutMinutes 20 org.dboard.test/$runner
+
+The instrumented service talks to the fixture through the real
+Android input connection. Each launch gets its own field name so
+two launches of the same mode cannot share the previous connection.
+
+On Android 11 and 15 in aeroplane mode, the controlled decoder passed 14
+field modes. These included replacing a backwards selection containing
+spaces, typing between words and leaving auto-complete, private and
+search fields unchanged until Stop. In a private field the selection
+included `old` and both spaces in `keep old going`. Stop produced
+`keep short film going`. Typing `night` then gave
+`keep short film night going`.
+
+The first tap during dictation stopped capture.
+Three waiting keys followed a delayed correction in the receiving app.
+Moving the cursor preserved the visible words and dropped those keys.
+Opening a new field left it empty until the next keypress.
+
+A separate test started with 608 characters, beyond the lookback.
+The editor received the same sentence twice across two pauses.
+Cancel removed only the next unfinished phrase. When the app
+replaced `Their` with `Other` without moving the cursor, the late
+result and waiting keys left `Other` intact. Both tests passed on
+Android 11 and 15. On both emulators pressing system Back during
+listening restored the original text and left the keys visible.
+The Back check used the emulator controls, as the test process
+could not send a key to a separate app.
+
+A recognition failure kept the words and queued keys. Cancel during
+the same delay removed only the unconfirmed speech. Both recorder
+cycles passed with host microphone input disabled. The installed
+swipe model worked during and after dictation. One Android 11 run
+timed out waiting for a specific swipe result on a profile with a
+previous choice of “Three”. A clean run passed with the result
+“The short film starts. Three years.” The test now checks for an
+insertion before comparing the word, so a different ranking reports
+the word it actually received. The rerun on the existing Android 15
+profile also passed. The cause of the earlier timeout is uncertain.
+
+An additional local check used Android 15 Contacts in aeroplane mode.
+In the blank first name field the controlled decoder entered `Mary`.
+Cancel restored the empty field. The next recording revised `Mary`
+to `Marion Reed` and a tap continued in the same field. No contact
+was saved. This checked a second editor implementation. The regular
+test APK uses the fixture so it does not require Contacts.
+
+On Android 11 in aeroplane mode Parakeet Ultra wrote `Alexander`,
+then `Alexander did not read.` while the recorder was still open.
+Stop revised the field to `Alexander did not sit down,` exactly once.
+The model supplied the trailing comma. On Android 11 and 15,
+Parakeet v3 also made two distinct edits before Stop. The second
+used all the available audio. Stop kept those words without another
+decoder pass. Both models used one inference thread. The test paused
+delivery of the sample to let the software CPU catch up. Elapsed
+times do not predict phone latency.
+
+In another Android 11 run, three taps interrupted a v3 preview of
+71 frames while 95 frames were available. The interrupted ONNX call
+exited, the full recording completed in one final pass and the three
+letters appeared once after the corrected speech. This local check
+used the real model and a gated input stream. The regular suite uses
+a controlled decoder for repeatable taps during a delayed final pass.
+
+The keyboard view, integration, emoji and clipboard image suites
+passed 31 tests on Android 15. On Android 11, 30 passed and the
+Android 14 range test was skipped. With the installed swipe model
+both runs ranked 28 of 32 gestures first and 30 in the first four.
+The view tests checked portrait and landscape, including a 320 dp
+screen with 1.5× text. Stop and Cancel remained accessible above the
+keys. The direct Android connection test found no composing span during
+edits. The terminal test received one Unicode commit.
+
+On Android 15 a revision after a 640-character prefix replaced only
+the changed range. With the absolute offset hidden, the same test
+switched to a relative deletion and insertion, preserving the word
+after the cursor.
+
+### Offline APK
+
+The [offline variant](building.md#apk-without-internet-permission)
+was signed for testing with the local debug key. Signature and
+16 KiB alignment checks passed. The signed APK requests only
+`RECORD_AUDIO`. It contains both arm64-v8a and x86_64 libraries.
+Both test builds contain VoiceStrip and Parakeet. Neither packages
+the old VoicePanel, the replay harness or its recorded speech.
+
+On both emulators an [in-place update][install] from the debug
+build kept the installed Parakeet v3 files. The offline build
+offered local restore and rejected a download request. In the
+other app, `Alexander did not.` became `Alexander did not sit down.`
+before Stop. No extra pass or duplicate text appeared.
+
+To repeat, keep the debug test APK and fixture installed. Use the
+same test key for both app variants on the dedicated profile.
+
+    runner=androidx.test.runner.AndroidJUnitRunner
+    integration=org.dboard.IntegrationTest
+    checks=$integration#packagedPermissions
+    checks=$checks,$integration#directSpeechEditsAndTerminalCommits
+    settings=offlineBuildOffersLocalModelSetupAndRejectsDownloadRequests
+    checks=$checks,org.dboard.SettingsViewTest#$settings
+    voice=recordedParakeetRevisesTheRemoteEditor
+    checks=$checks,org.dboard.LiveSpeechTest#$voice
+    adb shell am instrument -w -r -e class "$checks" -e offline true \
+        -e liveParakeet PARAKEET -e timeoutMinutes 15 org.dboard.test/$runner
+
+### Phone checks still needed
+
+Use a disposable local note and an installed Parakeet model in
+aeroplane mode. Start once after the model has unloaded, then repeat
+while it is warm. Note the device, selected model and microphone.
+
+1. Speak a sentence for ten seconds. Watch for words before Stop.
+   Record the delay to the first words, any stalls during speech
+   and the delay between Stop and the return of suggestions.
+2. Repeat and tap a letter while speaking the last word. Check that
+   the word finishes and the letter follows it exactly once.
+3. Say a short phrase, pause for two seconds, then say another phrase.
+   Cancel while the second phrase is changing. Check that the first
+   phrase stays.
+4. Move the cursor to a different line during dictation. The words
+   already visible should stay put and the new line should stay empty.
+5. Repeat longer passages while the phone warms up. Check battery
+   use, recording interruptions and changes in update frequency.
+
+[install]: installation.md#keep-models-when-updating
+[remote-speech]: #remote-speech-input-27-december-2026
+
 ## 0.3.0 alpha, 28 December 2026
 
 DBoard 0.3.0 uses Android version code 9, up from 8 in 0.2.2.
@@ -359,13 +593,16 @@ isolated rerun passed. Separately, DictationTest processed recorded
 audio with the real Parakeet Ultra decoder. Neither check measures
 microphone quality or latency on a phone.
 
-The fixture also has an editor that acknowledges composing text
-without inserting it. The check waits for the status to switch to
-insertion on Stop, then looks for a single finished transcript.
+The current fixture also has an editor that ignores composing text
+and another that ignores the first commit. The former should receive
+live words. The latter should switch to **Text on stop** and receive
+a single finished transcript.
 
 To continue in the same editor, install English swipe and turn on
 swipe typing and next-word suggestions. Add `-e mixedEntry true` to
 the command before the test package. Use a clean test profile.
+The alternative you select can influence later runs of the same
+gesture. Do not clear your own app data to reset this test.
 The test types the rest of “starts.” after the first tap, replays a
 recorded swipe for “The” through the installed model, selects a
 visible alternative and accepts a following prediction. It checks
@@ -376,18 +613,23 @@ actual buttons so the two choices can change across dictionaries.
 
 To exercise a real decoder across the same connection, install the
 matching Parakeet pack. Use the recorded test clip in place of the
-recorder. The test holds capture open until a real draft appears
-in the other app, presses Stop, then checks the final transcript.
+recorder. The current test holds capture open until two distinct
+results appear in the other app with the keys still visible. It then
+presses Stop and checks the final transcript.
 
     adb shell am instrument -w -e class org.dboard.LiveSpeechTest \
-        -e liveParakeet ULTRA -e timeoutMinutes 45 org.dboard.test/$runner
+        -e liveParakeet ULTRA -e timeoutMinutes 90 org.dboard.test/$runner
 
-The timeout allows for software CPU emulation. Use PARAKEET for v3.
-Both tests require the same isolated profile and microphone permission.
-They are skipped by default.
+The timeout allows for software CPU emulation. Select the same model
+in DBoard. Use `PARAKEET` for v3. Ultra starts with the first frame.
+For v3 the test lets 60 frames accumulate while the model opens, then
+holds back the last frame until the first edit reaches the app. The
+last preview and Stop then have identical audio. The test checks that
+Stop makes no extra decoder call. Both checks require the same isolated
+profile and microphone permission. They are skipped by default.
 
-The Ultra run passed on Android 11 in aeroplane mode. The separate
-editor showed “Alexander” while the recording was still open. After
+The earlier single-update Ultra test passed on Android 11 in aeroplane
+mode. The editor showed “Alexander” with recording still open. After
 Stop, the test observed the final decoded text once and checked it
 against the recording. It took 53 minutes in software CPU emulation.
 The clip replaced microphone input. Recognition and the remote input
@@ -479,12 +721,14 @@ prompt. Install both packs, grant microphone access and use aeroplane
 mode. Start with a cold keyboard. Repeat after opening another app.
 
 1. Type `Teh` in a new note with autocorrection enabled. Dictate a few
-   words without pausing. Check for a draft before Stop. Cancel a short
-   draft and check that the original three letters are still there.
-   Repeat and finish. Check the correction, spaces and final words.
-2. Swipe another word, choose an alternative and tap a prediction.
-   Add a full stop. Move the cursor during a new recording. Check that
-   the last draft cannot arrive at the new cursor or in the next app.
+   words without pausing. Watch the words change in the note while
+   the keys stay visible. Cancel that first phrase and check that the
+   original three letters remain. Repeat and finish. Check spelling,
+   spaces and the absence of duplicate words after Stop.
+2. Start typing during speech. Check that the keys follow the last
+   spoken words. Repeat with a swipe, choose an alternative and tap
+   a prediction. Move the cursor during a new recording. Check that
+   no delayed text appears at the new cursor or in the next app.
 3. In Termux dictate “short film” and stop. Check the prompt for one
    insertion and no Enter. Erase the text without running it.
 4. Replace a selected address and a YouTube query. Check for a single
@@ -495,7 +739,7 @@ mode. Start with a cold keyboard. Repeat after opening another app.
    Check cancellation, recorder release and ordinary taps after each.
 
 Record the app and OS versions, selected pack, input type, time to
-the first draft and time from Stop to the final words. Distinguish
+the first visible word and time from Stop to completion. Distinguish
 an unavailable recorder from speech errors and rejected editor writes.
 Keep audio, typed contents and private screenshots out of reports.
 

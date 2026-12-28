@@ -211,13 +211,13 @@ class Typing(
         shiftAt = -1
     }
 
-    private fun nextSpace(): String {
+    private fun nextSpace(replacingWords: Boolean = false): String {
         val last = doc.before.lastOrNull() ?: return ""
-        if (doc.selection) return ""
+        if (doc.selection && !replacingWords) return ""
         // In app-managed search, separate terms only at the end of
         // the query. Leave edits inside a term and search operators alone.
         if (field.literalSearch && doc.after.isEmpty() && last.isLetterOrDigit()) return " "
-        return if (field.words && (last.isLetterOrDigit() || last in ".,?!:;)]”")) " " else ""
+        return if (field.wordSpacing && (last.isLetterOrDigit() || last in ".,?!:;)]”")) " " else ""
     }
 
     fun type(value: String, time: Long, x: Float = 0f, y: Float = 0f, held: Boolean = shiftHeld) {
@@ -666,20 +666,25 @@ class Typing(
             reset()
             doc.refresh()
         }
-        val gap = nextSpace()
+        // A selection can include the space after the preceding word.
+        // Separate spoken words on both sides of the replacement.
+        val gap = nextSpace(replacingWords = field.wordSpacing)
         val fix = boundaryFix(gap).takeIf { it.isNotEmpty() }?.let { SpellingChange(typed, it) }
         val previous = if (fix == null) pending?.observation ?: observation() else null
         val separated = pending?.separator?.isBlank() == true
-        // Freeze late corrections while the editor owns a composing span.
+        // A late suggestion must not replace words entered by dictation.
         pending = null
         val token = ++version
         val capital = shiftHeld || capitalAfter(doc.before + gap)
-        return SpeechInput(doc, field, gap, capital, { active && version == token && field.recognition }, fix) { inserted ->
-            if (inserted) {
-                if (gap.isNotEmpty() || separated) previous?.let(::learn)
+        return SpeechInput(doc, field, gap, capital, { active && version == token && field.recognition }, fix) { result ->
+            if (result == SpeechEnd.CHANGED) {
+                learningRevision++
+                reset()
+            } else if (result == SpeechEnd.INSERTED || result == SpeechEnd.PARTIAL) {
+                if (result == SpeechEnd.INSERTED && (gap.isNotEmpty() || separated)) previous?.let(::learn)
                 reset()
                 // Dictated text provides context, never a vote for itself.
-                if ((field.words || field.literalSearch) && doc.hasContext) accepted = Accepted("", "")
+                if ((field.wordSpacing || field.literalSearch) && doc.hasContext) accepted = Accepted("", "")
                 predict()
             }
             changed()
@@ -688,7 +693,8 @@ class Typing(
 
     fun dictation(text: String, anchor: Long): Boolean {
         if (text.isBlank() || !canInsertRecognition(anchor)) return false
-        return beginSpeech().finish(text.trim())
+        val input = beginSpeech()
+        return input.segment(text.trim(), final = true) && input.finish()
     }
 
     fun move(steps: Int, select: Boolean) {

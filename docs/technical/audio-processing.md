@@ -47,12 +47,29 @@ the retained audio and caused a negative allocation. VoiceTest
 reproduced the failure with 570 speech frames followed by a fading
 pause. It checks the fix and all 1–34 frame hesitations at the limit.
 
-Only the current window can be previewed. Parakeet first tries after
-41 frames (820 ms of buffered audio), then backs off as the window
-grows. Whisper waits for 135 additional frames. These are eligibility
-times. Loading and inference add latency. A busy worker skips previews.
-A rejected provisional decode disables further previews for this
-recording. Editors using a single final commit skip preview inference.
+Parakeet can start after 36 frames (720 ms including pre-roll) and
+try again after 20 more frames (400 ms). If it returned no words,
+try after 14 more frames (280 ms). At 240 ms of quiet it can also
+try the trimmed audio that would be used if the pause continues.
+Whisper waits for 135 frames between attempts. These are eligibility
+times. Model loading, inference and editor calls add latency.
+
+An onset check used 120 development clips and the Android sample.
+It checked whether the first output began with the letters of the
+first reference word, ignoring case, spaces and punctuation. At
+36 frames Ultra matched on 92 of 121 clips and v3 on 58. At 33
+frames the counts fell to 78 and 47. See the
+[live replay](../benchmarks.md#live-replay) for the complete recording.
+
+Only the newest audio in the open window is eligible. A busy worker
+skips previews. A rejected provisional decode disables further
+previews for this recording. Editors using a single final commit skip
+preview inference.
+
+When Stop arrives during model startup with no speech detected, the
+keyboard can resume typing immediately. Any audio already recognised
+as speech still gets its final pass, even if the model is loading.
+
 Final segments are never intentionally dropped to catch up. More than
 16 outstanding segments cancels the session with a visible error.
 Once submitted, a window is immutable until the inference worker

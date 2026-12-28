@@ -11,8 +11,9 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
-/** CPU NeMo TDT, one worker. Only cancel may race with decode. */
+/** CPU NeMo TDT, one worker. Only cancellation may race with decode. */
 internal class Parakeet(folder: File, threads: Int) : Decoder {
+    override val reusablePreview = true
     private val env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL)
     private val tokens = File(folder, "vocab.txt").readLines().mapIndexed { index, line ->
         check(line.substringAfterLast(' ').toInt() == index)
@@ -22,6 +23,7 @@ internal class Parakeet(folder: File, threads: Int) : Decoder {
     private fun <T : AutoCloseable> T.own() = also { handles += it }
 
     private val runOptions = OrtSession.RunOptions().own()
+    private val previewOptions = OrtSession.RunOptions().own()
     private val preprocessor: OrtSession
     private val encoder: OrtSession
     private val joint: OrtSession
@@ -55,10 +57,16 @@ internal class Parakeet(folder: File, threads: Int) : Decoder {
 
     override fun reset() {
         runOptions.setTerminate(false)
+        previewOptions.setTerminate(false)
         previous = State()
     }
 
+    @Synchronized override fun interruptPreview() {
+        if (handles.isNotEmpty()) previewOptions.setTerminate(true)
+    }
+
     @Synchronized override fun cancel() {
+        interruptPreview()
         if (handles.isNotEmpty()) runOptions.setTerminate(true)
     }
 
@@ -70,18 +78,19 @@ internal class Parakeet(folder: File, threads: Int) : Decoder {
 
     override fun decode(audio: FloatArray, finalSegment: Boolean): String {
         require(audio.size in 1..480000)
+        val options = if (finalSegment) runOptions else previewOptions
         val size = audio.size.toLong()
         OnnxTensor.createTensor(env, FloatBuffer.wrap(audio), longArrayOf(1, size)).use { waveform ->
             OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(size)), longArrayOf(1)).use { length ->
                 val input = mapOf("waveforms" to waveform, "waveforms_lens" to length)
-                preprocessor.run(input, runOptions).use { features ->
+                preprocessor.run(input, options).use { features ->
                     val signal = mapOf(
                         "audio_signal" to features.tensor("features"),
                         "length" to features.tensor("features_lens")
                     )
-                    encoder.run(signal, runOptions).use { encoded ->
+                    encoder.run(signal, options).use { encoded ->
                         val frames = encoded.tensor("encoded_lengths").longBuffer[0].toInt()
-                        return decoder.read(encoded.tensor("outputs"), frames, finalSegment)
+                        return decoder.read(encoded.tensor("outputs"), frames, finalSegment, options)
                     }
                 }
             }
@@ -120,7 +129,7 @@ internal class Parakeet(folder: File, threads: Int) : Decoder {
             "output_states_2" to OnnxTensor.createTensor(env, nextC, stateShape).own(),
         )
 
-        fun read(encoded: OnnxTensor, count: Int, finalSegment: Boolean): String {
+        fun read(encoded: OnnxTensor, count: Int, finalSegment: Boolean, options: OrtSession.RunOptions): String {
             val stride = encoded.info.shape.last().toInt()
             check(count in 1..stride)
             val channels = encoded.floatBuffer
@@ -135,7 +144,7 @@ internal class Parakeet(folder: File, threads: Int) : Decoder {
             while (position < count) {
                 for (i in 0 until CHANNELS) frame.put(i, channels[i * stride + position])
                 target.put(0, token)
-                joint.run(inputs, emptySet(), outputs, runOptions).close()
+                joint.run(inputs, emptySet(), outputs, options).close()
                 val label = argmax(0, BLANK + 1)
                 val duration = argmax(BLANK + 1, logits.capacity()) - BLANK - 1
                 if (label != BLANK) {

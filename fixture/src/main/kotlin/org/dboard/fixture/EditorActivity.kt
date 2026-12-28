@@ -27,14 +27,23 @@ class EditorActivity : Activity() {
         container.setBackgroundColor(Color.WHITE)
         var images = intent.getBooleanExtra("images", false)
         val voice = intent.getStringExtra("voice")
+        var ignoreFirstCommit = voice == "reject"
         editor = object : EditText(this) {
             override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
                 val target = super.onCreateInputConnection(info) ?: return null
+                if (voice != null) info.fieldName = intent.getStringExtra("voiceField")
                 // Keep a real editable connection while asking the IME for
                 // raw key events, as terminal-style applications do.
                 if (voice == "raw") info.inputType = InputType.TYPE_NULL
                 if (voice == "ignore") return object : InputConnectionWrapper(target, false) {
                     override fun setComposingText(text: CharSequence?, newCursorPosition: Int) = true
+                }
+                if (voice == "reject") return object : InputConnectionWrapper(target, false) {
+                    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                        if (!ignoreFirstCommit) return super.commitText(text, newCursorPosition)
+                        ignoreFirstCommit = false
+                        return true
+                    }
                 }
                 if (!images) return target
                 info.contentMimeTypes = arrayOf("image/*")
@@ -134,7 +143,23 @@ class EditorActivity : Activity() {
                 editor.selectAll()
             }
             "raw" -> editor.privateImeOptions = "nm"
+            "plain" -> editor.inputType = normal or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            "autocomplete" -> editor.inputType = normal or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE
+            "private" -> editor.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             "number" -> editor.inputType = InputType.TYPE_CLASS_NUMBER
+            "selection" -> {
+                editor.text.append("old text")
+                editor.setSelection(0, 3)
+            }
+            "spaced", "privateSpaced" -> {
+                if (voice == "privateSpaced") editor.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                editor.text.append("keep old going")
+                editor.setSelection(9, 4)
+            }
+            "middle" -> {
+                editor.text.append("keep going")
+                editor.setSelection(5)
+            }
         }
         setContentView(container)
         editor.requestFocus()

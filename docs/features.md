@@ -78,7 +78,7 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   and drag it to the bin to remove it.
 - **Implemented** — [Private fields](privacy.md). Private input disables
   personal data and clipboard tools. Passwords also skip surrounding
-  text and hide speech drafts and swipe trails.
+  text and hide swipe trails. Private fields get one final transcript.
 
 ## Recognition
 
@@ -93,16 +93,17 @@ for all selectable values and [checklist](checklist.md) for acceptance.
   can time out when taps follow. See [measurements](benchmarks.md)
   and [alpha checks](testing.md).
 - **Implemented** — [Local dictation](features/speech-recognition.md).
-  Tap the microphone in any text field. Dictation appears in place in
-  ordinary editors. Search and terminal fields receive a finished result.
+  Tap the microphone in any text field. In ordinary editors, words go
+  straight into the app as you speak. The keys stay available. A tap or
+  swipe ends recording. Search and terminal fields get one finished result.
   Numeric keypads omit both recognition controls.
   Requires RECORD_AUDIO and one speech pack.
 - **Implemented** — [Speech engines](features/speech-recognition.md).
   Automatic mode prefers Parakeet Ultra. Whisper small.en is the
   alternative download. Select any installed model under Voice input,
   including existing Parakeet v3 and Whisper tiny.en or base.en.
-- **Implemented** — [Silence and drafts](features/speech-recognition.md).
-  Speech detection, preview and segmentation run during dictation.
+- **Implemented** — [Silence and revisions](features/speech-recognition.md).
+  Speech detection, recognition and segmentation run during dictation.
   Stop after silence defaults to 4 seconds in Voice input. Parakeet
   v3 resets its decoder between windows while keeping the transcript.
 - **Implemented** — [Model retention](features/speech-recognition.md).

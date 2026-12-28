@@ -23,6 +23,11 @@ Clipboard for Settings. When clipboard access is disabled, tap Settings
 on the left. Number, PIN, phone and date keypads omit both dictation
 and swipe typing.
 
+During [dictation](speech-recognition.md) Cancel, the recording
+status, microphone level and Stop replace the suggestion row.
+The letter keys stay in place. A tap or swipe finishes the recording
+before entering the next edit.
+
 In Keys.kt each row occupies ten letter widths including side insets.
 KeyGrid.kt measures the grid from the available screen height. The
 optional number row takes 84% of a letter row. Landscape disables the

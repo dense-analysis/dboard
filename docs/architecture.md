@@ -20,7 +20,7 @@ flowchart TD
     IME --> Voice[Dictation]
     Audio[AudioRecord and WebRTC VAD] --> Voice
     Voice --> Engines[Parakeet or Whisper]
-    Voice -->|Drafts and final text| Session
+    Voice -->|Current and final windows| Session
     Settings --> App[DBoardApp]
     Settings -->|Download or Resume| Transfer[DownloadService]
     Transfer -->|Foreground| Job[ModelJobs]
@@ -56,9 +56,10 @@ filesystem access or model inference. The strip updates separately.
   the next suggestion request has started. See the
   [ranking and feedback rules](technical/typing-plan.md).
 - Capture, speech inference and recorder stop use distinct workers.
-  Recording starts while a model opens. Progress returns to the main
-  thread. [Dictation](technical/speech-inference.md) has its own
-  cancellation and destination checks.
+  Recording starts while a model opens. [Dictation][voice] sends
+  each new result to the main thread. The current editor owns the
+  words already entered. SpeechInput revises the open window and
+  InputOrder queues manual edits behind the last spoken words.
 - The [clipboard worker](technical/clipboard.md) validates and cleans
   text. A per-configuration generation rejects old operations. History
   uses a short synchronised section for expiry and deduplication.
@@ -77,6 +78,8 @@ filesystem access or model inference. The strip updates separately.
   files in private storage without holding the model lock. Only
   verified packs enter the publication step. The keyboard never
   initiates a transfer.
+
+[voice]: technical/speech-inference.md
 
 ## Offline model copies
 

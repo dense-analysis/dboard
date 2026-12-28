@@ -241,15 +241,17 @@ not imply hardware validation. Use [installation](installation.md) and
 ## Dictation
 
 - [x] Integrate local microphone start and stop directly in the IME.
-- [x] Parakeet-TDT 0.6B v3, preferred when installed.
-- [x] Parakeet Ultra with selectable local quantised inference.
+- [x] Parakeet-TDT 0.6B v3 with existing installations.
+- [x] Parakeet Ultra as the preferred local model in Automatic mode.
 - [x] Whisper through whisper.cpp with compatible external weights.
 - [x] CPU first. Adopt acceleration only after measured gains.
 - [x] Local VAD, silence detection and configurable automatic stop.
 - [ ] Preserve pauses, hesitations and conversational speech.
-- [ ] Progressive text, punctuation, capitals and sentence continuity.
-- [ ] Long recordings with bounded segment processing and no full replay.
-- [x] Cancel without insertion and return to typing promptly.
+- [x] Enter words at the cursor and revise punctuation and case live.
+- [ ] Check sentence continuity in conversation on physical phones.
+- [x] Long recordings with bounded segment processing and no full replay.
+- [x] Cancel the open phrase and preserve earlier confirmed words.
+- [x] Keep the keyboard available and queue edits behind final speech.
 - [x] Guard against duplicate, stale and unrelated edits across focus changes.
 - [x] Recording and processing states and visible recoverable errors.
 - [ ] Handle permission denial, recorder contention and inference failure.

@@ -211,7 +211,7 @@ class Board : InputMethodService(), BoardActions {
             configuration?.keepSeconds != app.options.keepSeconds)) {
             speechPack = null
             if (voice.active) {
-                closePanel()
+                closePanel(discardSpeech = false)
                 keyboard?.message("Check voice model") { open("models") }
             }
             voice.release()
@@ -226,9 +226,10 @@ class Board : InputMethodService(), BoardActions {
 
     private fun stopSession(detached: Boolean = false) {
         microphoneRequested = false
-        if (!detached) speechInput?.cancel()
+        // Leaving a field ends capture without undoing words already
+        // entered or consulting a possibly different input connection.
+        typing?.close(keepChoice = !detached && speechInput == null && app.options.learn)
         speechInput = null
-        typing?.close(keepChoice = !detached && app.options.learn)
         typing = null
         app.savePendingChoices()
         generation++
@@ -285,7 +286,7 @@ class Board : InputMethodService(), BoardActions {
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             clips.dismissImage()
             if (voice.active && level == TRIM_MEMORY_RUNNING_CRITICAL) {
-                closePanel()
+                closePanel(discardSpeech = false)
                 keyboard?.message("Not enough memory for dictation")
             }
             if (!voice.active) voice.release()
@@ -401,14 +402,15 @@ class Board : InputMethodService(), BoardActions {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
 
-    private fun closePanel() {
+    private fun closePanel(discardSpeech: Boolean = true) {
         panelVersion++
         microphoneRequested = false
         clips.dismiss()
         voice.cancel()
-        speechInput?.cancel()
+        val resume = speechInput?.cancel(discardSpeech)
         speechInput = null
         keyboard?.closePanel()
+        if (resume == true) order.finishSpeech() else if (resume == false) order.clear()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -422,6 +424,10 @@ class Board : InputMethodService(), BoardActions {
     }
 
     override fun emoji() {
+        if (speechInput != null) {
+            order.tap { emoji() }
+            return
+        }
         val view = keyboard ?: return
         val session = typing ?: return
         if (session.field.sensitive) return
@@ -494,9 +500,11 @@ class Board : InputMethodService(), BoardActions {
         clips.dismissImage()
         val input = session.beginSpeech()
         speechInput = input
-        val panel = VoicePanel(this, view.colours, pack.title, ::closePanel, voice::stop)
+        val stop = { if (speechInput === input) voice.stop() }
+        val panel = VoiceStrip(this, view.colours, pack.title,
+            cancel = { if (speechInput === input) closePanel() }, stop = stop)
         panel.mode(input.live)
-        view.show(panel)
+        view.show(panel, inStrip = true)
         // The inventory may flag a damaged first choice while the
         // inference worker is opening a different local pack.
         speechPack = null
@@ -508,21 +516,27 @@ class Board : InputMethodService(), BoardActions {
             override fun listening() = panel.listen()
             override fun transcribing() = panel.working()
             override fun level(volume: Float) = panel.meter(volume)
-            override fun draft(text: String, final: Boolean) {
-                if (!input.segment(text, final)) problem("Text changed. Dictation stopped.")
-                else if (!input.live) panel.mode(false)
+            override fun segment(text: String, final: Boolean, following: String) {
+                if (!input.segment(text, final, following)) return problem("Dictation stopped. Check the text.")
+                if (input.live) view.keys.case(session.upper, session.locked)
+                else if (!final) {
+                    voice.stopPreviews()
+                    panel.mode(false)
+                }
             }
-            override fun complete(text: String) {
+            override fun complete() {
                 if (typing !== session || speechInput !== input) return
-                if (!input.finish(text)) return problem("Couldn’t insert here. Try again.")
+                if (!input.finish()) return problem("Check the text and cursor.")
                 speechInput = null
                 view.closePanel()
+                order.finishSpeech()
             }
             override fun problem(message: String) {
                 if (speechInput !== input) return
-                closePanel()
+                closePanel(discardSpeech = false)
                 view.message(message)
             }
         }, previews = input.live, alternatives = app.options.voiceModels(app.installed))
+        order.speech(stop)
     }
 }

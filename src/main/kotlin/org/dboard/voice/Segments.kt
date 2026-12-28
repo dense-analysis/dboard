@@ -47,15 +47,23 @@ internal class Segments(private val silenceSeconds: Int, windowSeconds: Int = 12
         }
     }
 
-    /** Only the current unfinished segment can be previewed. */
-    fun preview(fast: Boolean = false): FloatArray? {
-        // Parakeet re-encodes this unfinished window. Start promptly, then
-        // space requests further apart as the window grows. The caller also
-        // requires an idle inference thread before copying samples.
-        val interval = if (fast) (35 + size / 6).coerceAtMost(110) else 135
-        if (!speaking || size > maximum || size - previewed < interval) return null
-        previewed = size
-        return floats(size)
+    /** Sample the latest audio only when the decoder is idle. Near a
+     * pause, offer the exact trimmed window once, ahead of the endpoint. */
+    fun preview(fast: Boolean = false, retryBlank: Boolean = false): FloatArray? {
+        if (!speaking || size > maximum) return null
+        val atEnd = fast && silentFrames >= TRAILING
+        val available = if (atEnd) size - silentFrames + TRAILING else size
+        val interval = when {
+            !fast -> 135
+            atEnd -> 1
+            previewed == 0 -> 36
+            // Parakeet can need more context before its first word.
+            retryBlank -> 14
+            else -> 20
+        }
+        if (available - previewed < interval) return null
+        previewed = available
+        return floats(available)
     }
 
     fun clear() {
@@ -66,7 +74,7 @@ internal class Segments(private val silenceSeconds: Int, windowSeconds: Int = 12
     }
 
     fun finish(): FloatArray? {
-        val result = if (speaking) floats(minOf(maximum, size, size - silentFrames + 12)) else null
+        val result = if (speaking) floats(minOf(maximum, size, size - silentFrames + TRAILING)) else null
         size = 0
         previewed = 0
         spokenFrames = 0
@@ -104,6 +112,7 @@ internal class Segments(private val silenceSeconds: Int, windowSeconds: Int = 12
 
     companion object {
         const val FRAME = 320
+        private const val TRAILING = 12
         private const val PAUSE = 35
     }
 }

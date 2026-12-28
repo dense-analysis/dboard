@@ -136,4 +136,63 @@ class LayoutTest {
         assertTrue(opening)
         assertEquals(30_000L, delay)
     }
+
+    @Test fun typingWhileListeningStopsOnceAndFollowsTheFinalWords() {
+        val events = mutableListOf<String>()
+        val order = InputOrder({ _, _ -> fail("Speech must not use a swipe timeout") }, {})
+        order.speech { events += "stop" }
+        assertTrue(events.isEmpty())
+        order.tap { events += "a" }
+        order.tap { events += "b" }
+        assertEquals(listOf("stop"), events)
+        events += "final"
+        order.finishSpeech()
+        order.finishSpeech()
+        assertEquals(listOf("stop", "final", "a", "b"), events)
+    }
+
+    @Test fun timeWaitingForSpeechDoesNotExpireASwipeBeforeItStarts() {
+        var now = 0L
+        var delay = -1L
+        val order = InputOrder({ ms, _ -> delay = ms }, {}, { now })
+        val events = mutableListOf<String>()
+        var release = {}
+        order.speech { events += "stop" }
+        order.swipe({ events += "one"; release = it }, { fail() })
+        order.swipe({ events += "two"; release = it }, { fail() })
+        order.tap { events += "!" }
+        now = 1_200
+        assertEquals(-1L, delay)
+        order.finishSpeech()
+        assertEquals(350L, delay)
+        now += 200
+        release()
+        assertEquals(150L, delay)
+        release()
+        assertEquals(listOf("stop", "one", "two", "!"), events)
+    }
+
+    @Test fun speechAndSwipesRespectFocusChangesAndLateCallbacks() {
+        val events = mutableListOf<String>()
+        val order = InputOrder({ _, _ -> }, {})
+        var prior = {}
+        order.swipe({ prior = it }, { fail() })
+        order.tap { order.speech { events += "stop" } }
+        order.tap { events += "tap" }
+        prior()
+        prior()
+        assertEquals(listOf("stop"), events)
+        order.clear()
+        order.finishSpeech()
+        order.speech { events += "stop again" }
+        var finish = {}
+        order.swipe({ events += "swipe"; finish = it }, { fail() })
+        order.tap { events += "after swipe" }
+        assertEquals(listOf("stop", "stop again"), events)
+        order.finishSpeech()
+        order.finishSpeech()
+        assertEquals("swipe", events.last())
+        finish()
+        assertEquals(listOf("stop", "stop again", "swipe", "after swipe"), events)
+    }
 }

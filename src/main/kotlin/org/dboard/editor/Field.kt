@@ -18,6 +18,7 @@ data class Field(
     val multiline: Boolean = false,
     val keyEvents: Boolean = false,
     val terminal: Boolean = false,
+    private val noSuggestionsOnly: Boolean = false,
 ) {
     val words get() = kind == Kind.TEXT && !sensitive
     val personal get() = words && !privateMode
@@ -26,9 +27,11 @@ data class Field(
         !terminal && !keyEvents && !sensitive
     val digits get() = kind == Kind.NUMBER || kind == Kind.DATE || kind == Kind.PHONE
     val recognition get() = !digits
-    // Search and address bars often replace selections or restart input
-    // as each character arrives. Give them a single finished query.
-    val liveSpeech get() = personal && !keyEvents && !terminal && action != EditorInfo.IME_ACTION_SEARCH
+    // An ordinary editor can turn off suggestions without asking for
+    // words to run together. Keep search operators and terminals literal.
+    private val ordinaryText get() = !sensitive && !keyEvents && !terminal && action != EditorInfo.IME_ACTION_SEARCH
+    internal val wordSpacing get() = words || (noSuggestionsOnly && ordinaryText)
+    val liveSpeech get() = ordinaryText && !privateMode && (words || noSuggestionsOnly)
     val canMove get() = !sensitive && !keyEvents
     val clipboard get() = !privateMode && !sensitive
 
@@ -64,7 +67,9 @@ data class Field(
                 signed = kind == Kind.NUMBER && type and TYPE_NUMBER_FLAG_SIGNED != 0,
                 decimal = kind == Kind.NUMBER && type and TYPE_NUMBER_FLAG_DECIMAL != 0,
                 multiline = category == TYPE_CLASS_TEXT && type and TYPE_TEXT_FLAG_MULTI_LINE != 0,
-                keyEvents = type == TYPE_NULL, terminal = terminal)
+                keyEvents = type == TYPE_NULL, terminal = terminal,
+                noSuggestionsOnly = category == TYPE_CLASS_TEXT && type and TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0 &&
+                    textKind(type and TYPE_TEXT_FLAG_NO_SUGGESTIONS.inv(), variant) == Kind.TEXT)
         }
 
         private fun textKind(type: Int, variant: Int): Kind = when (variant) {

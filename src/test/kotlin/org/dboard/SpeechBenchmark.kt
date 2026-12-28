@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard
 
+import org.dboard.editor.Document
+import org.dboard.editor.Field
+import org.dboard.editor.SpeechInput
 import org.dboard.models.*
 import org.dboard.voice.*
 import org.junit.Assert.*
@@ -11,6 +14,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.Random
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.LockSupport
 import kotlin.math.sqrt
 import kotlin.system.measureNanoTime
 
@@ -65,7 +71,7 @@ class SpeechBenchmark {
             val labels = data.resolve("labels.tsv").readLines().map { it.split('\t') }.groupBy { it.first() }
             val probe = System.getProperty("dboard.probe").orEmpty()
             if ("chapters" in labels) {
-                assertEquals("windows", probe)
+                assertTrue(probe == "windows" || probe == "live")
                 assertEquals(setOf("chapters"), labels.keys)
             } else assertEquals(3, labels.size)
             if (probe == "context") {
@@ -75,6 +81,10 @@ class SpeechBenchmark {
             }
             if (probe == "windows") {
                 windows(it, labels.values.flatMap { group -> group.take(limit) })
+                return@use
+            }
+            if (probe == "live") {
+                live(pack, it, labels.values.flatMap { group -> group.take(limit) })
                 return@use
             }
             if (probe.isNotEmpty()) {
@@ -110,6 +120,105 @@ class SpeechBenchmark {
             stats.print("long")
             println(File("/proc/self/status").readLines().first { row -> row.startsWith("VmHWM:") })
         }
+    }
+
+    // Unit tests compile against Android stubs. Look up the optional
+    // OpenJDK process counter on the host to include native workers.
+    private fun cpuNanos() = runCatching {
+        val os = Class.forName("java.lang.management.ManagementFactory")
+            .getMethod("getOperatingSystemMXBean").invoke(null)
+        Class.forName("com.sun.management.OperatingSystemMXBean")
+            .getMethod("getProcessCpuTime").invoke(os) as Long
+    }.getOrDefault(-1L)
+
+    /** Compare the production scheduler at microphone speed with the
+     * same recording decoded once, without provisional passes. */
+    private fun live(pack: Pack, decoder: Decoder, clips: List<List<String>>) {
+        val borrowed = object : Decoder by decoder { override fun close() = Unit }
+        fun run(samples: FloatArray, paced: Boolean): Replay {
+            val replay = Replay(samples, paced)
+            Dictation({ borrowed }, { replay }, { it() }).use {
+                it.start(pack, 0, 0, replay, previews = paced)
+                check(replay.done.await(120, TimeUnit.SECONDS))
+                check(replay.problem == null) { replay.problem.orEmpty() }
+            }
+            return replay
+        }
+        for ((index, clip) in clips.withIndex()) {
+            val samples = audio(clip[1])
+            val expected = run(samples, false).text
+            val start = cpuNanos()
+            val actual = run(samples, true)
+            val end = cpuNanos()
+            val cpuMs = if (start >= 0 && end >= start) (end - start) / 1_000_000 else null
+            check(expected == actual.text) { "Final text changed on clip $index" }
+            actual.checkEditor(index)
+            val live = actual.changes.filter { it < actual.end }
+            val gaps = live.zipWithNext { a, b -> b - a }
+            val finalWords = words(actual.text)
+            val remaining = distance(words(actual.beforeStop), finalWords)
+            println("clip=$index end=${actual.end} first=${actual.changes.firstOrNull()} " +
+                "visible=${live.size} stop=${actual.finish - actual.end} " +
+                "samples=${samples.size} cpuMs=$cpuMs " +
+                "words=${finalWords.size} remaining=$remaining gaps=${gaps.joinToString(",")}")
+        }
+    }
+
+    private class Replay(val samples: FloatArray, val paced: Boolean) : AudioStream, VoiceEvents {
+        private val editor = MemoryEditor()
+        private val field = Field(multiline = true)
+        private val input = SpeechInput(Document(editor, field, 0, 0), field, "", false, { true }) {}
+        private val edits get() = editor.speechWrites.size + editor.replacements.size
+        private val start = System.nanoTime()
+        private fun elapsed() = (System.nanoTime() - start) / 1_000_000
+        private var index = 0
+        val done = CountDownLatch(1)
+        val changes = mutableListOf<Long>()
+        var text = ""
+        var problem: String? = null
+        @Volatile var end = 0L
+        var beforeStop = ""
+        var finish = 0L
+
+        override fun read(frame: ShortArray): Boolean {
+            if (index >= samples.size) {
+                end = elapsed()
+                return false
+            }
+            for (i in frame.indices) frame[i] = ((samples.getOrNull(index++) ?: 0f) * 32767).toInt().toShort()
+            if (paced) {
+                val deadline = start + index * 1_000_000_000L / 16_000
+                while (System.nanoTime() < deadline) LockSupport.parkNanos(deadline - System.nanoTime())
+            }
+            return true
+        }
+        override fun segment(text: String, final: Boolean, following: String) {
+            if (final) this.text += text
+            if (!paced) return
+            val before = editor.text
+            check(input.segment(text, final, following))
+            if (end == 0L) beforeStop = editor.text
+            if (editor.text != before && editor.text.isNotBlank()) changes.add(elapsed())
+        }
+        fun checkEditor(clip: Int) {
+            val before = edits
+            check(input.finish() && edits == before && editor.text == text) {
+                "Editor diverged or Stop repeated a write on clip $clip"
+            }
+        }
+        override fun complete() {
+            finish = elapsed()
+            done.countDown()
+        }
+        override fun problem(message: String) {
+            problem = message
+            done.countDown()
+        }
+        override fun stop() = Unit
+        override fun close() = Unit
+        override fun listening() = Unit
+        override fun transcribing() = Unit
+        override fun level(volume: Float) = Unit
     }
 
     private fun windows(decoder: Decoder, clips: List<List<String>>) {

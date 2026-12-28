@@ -37,44 +37,95 @@ can prompt the next window. Native code checks an atomic cancellation
 flag and suppresses progress and text diagnostics. Text uses UTF-8
 byte arrays across JNI. No user-supplied library is loaded.
 
-## Text and model lifespan
+## From sound to the editor
 
-Preview text does not advance saved state. A pause resets all engines.
-Since 0.1.1, a continuous cut also resets Parakeet v3. The same model
-state failed on several disjoint windows in the [cut trials][cuts].
-Ultra and Whisper still carry context over these cuts. The transcript
-survives a decoder reset. Stop drains all final windows.
+A preview uses a copy of the recurrent state. A pause resets all
+engines. Since 0.1.1, a continuous cut also resets Parakeet v3.
+Carrying state failed on several disjoint windows in the [cut trials][cuts].
+Ultra and Whisper retain context over these cuts.
 
-SpeechInput receives the current window and its leading space, if any.
-A final window advances the confirmed prefix. Revisions replace the
-unfinished window via Android's [composing span][compose]. Before an
-edit, verify the session, cursor, text around it and the exact previous
-draft. Restore the verified composing region if its mark was lost.
-Limit previews to 480 UTF-16 units. At a final window boundary with
-at least 256 units, commit that prefix and advance a transcript offset.
-Stop commits only the remainder. Back discards the current span when
-it still matches. Previously committed prefixes are preserved.
+Parakeet can reuse a completed preview at a pause or Stop when the
+final samples are identical. Within a window, capture only appends
+samples. Compare lengths and discard the cached result at every
+boundary. Never reuse across a continuous cut where the decoder may
+need to advance its state. If Stop has newer audio, interrupt the
+obsolete Parakeet preview. Separate ONNX run options let final
+inference continue. Only cancellation can interrupt both.
 
-An unsupported first composition falls back to one final write. A
-remote connection can acknowledge a draft that its view ignores.
-If a read still matches the entire original window after dispatch,
-keep the old cursor and switch to one final write. TypingTest covers
-ignored first drafts, later revisions and changes during fallback.
-If the editor refuses to revise a later preview, stop sending partial
-results.
-On completion, finish the previous span and verify the entire suffix
-again before replacing it. Abort if the editor moved or changed the
-draft. A pending spelling fix can extend the first confirmed commit
-over a verified typed word. It never extends a provisional span.
+The worker delivers one window at a time, with a leading space
+when needed. A partial can change the current window. A final closes
+it immediately. The completion callback carries no transcript. It
+only follows the last window, including any still queued at Stop.
 
-Search bars, URLs, private and key-only fields, Termux, selections
-and missing context use one final write from the outset. No draft appears
-on the keyboard. Movement, app switch and cancellation invalidate the
-destination. A receiving app can change the text between checking and
-committing. Android does not offer a conditional atomic commit.
+A low-energy cut can land earlier than the last preview. If the
+confirmed words match its beginning, the remaining words can stay
+visible. Compare the words in order, allowing case and punctuation
+changes. The next result revises those remaining words. This does
+not send the same audio into two final windows.
 
-[compose]:
+### Live editing
+
+SpeechInput tracks the text actually sent for the open window.
+Document checks the session, cursor, selection and previous text
+before editing. Find the longest shared prefix ending at a character
+cluster boundary. For example, when "Good" grows to "Good morning",
+send only " morning" with Android's [commitText][connection]. If
+"Good mourning" becomes "Good morning", replace "urning" with "rning".
+On Android 14 or later, use [replaceText][connection] when the
+pre-edit read supplies an absolute cursor offset. Otherwise delete
+and insert relative to the cursor in one batch. Both paths work in
+editors that ignore composing spans.
+
+A second read checks what arrived. If the editor still reports the
+original text, read it once more before deciding it ignored the edit.
+When a revision shortens the text, retain any newly visible context.
+A partial can occupy up to 480 UTF-16 units including spacing. This
+reserves 32 units of the 512-unit lookback for a pending spelling fix.
+Longer results wait for a final window and are never truncated. A
+correction to a typed word can only accompany the first confirmed
+boundary.
+
+Use normal word spacing on both sides of an insertion, including
+when the selection itself contains the spaces. If a letter or digit
+follows the cursor, keep one separating space at the end of the
+live window. Leave the cursor before that space on completion.
+This also applies to a single finished write between existing words.
+Check the insertion before moving and verify the move before releasing
+queued keys or swipes. If the app ignores the move, discard waiting
+edits to avoid typing into the next word.
+
+Cancel restores the current window's original text and any complete
+selection it replaced. It checks the same destination first. A
+confirmed phrase stays in the editor. A recognition error also leaves
+unconfirmed words in place without using them for learning. Leaving
+the field or moving the cursor invalidates the recording and leaves
+the visible words alone.
+Android cannot make a write conditional on an earlier read. An app
+can still change text between those calls.
+
+### One final write
+
+Private fields, search queries, addresses, auto-complete and key-only
+editors, Termux and fields without readable context skip previews.
+This also applies when the full original selection cannot be read.
+Only these sessions need to collect finished windows before insertion.
+Turning off suggestions alone still allows live speech and word
+spacing. Suggestions and learning stay disabled.
+
+A remote connection can accept a call and ignore the edit. If the
+original destination is unchanged, switch to the single-write path
+and turn off previews for the rest of the recording. At completion
+replace any previous live text only if it still matches. A changed
+destination stops dictation. Check the final write too if the editor
+previously ignored an edit. A repeated phrase can look like an ignored
+edit if the app only reports a short, identical suffix and no cursor
+offset. Stop in this case to avoid inserting the words twice.
+See [editor sessions](input-method.md).
+
+[connection]:
 https://developer.android.com/reference/android/view/inputmethod/InputConnection
+
+## Model lifespan
 
 Before processing any window, try the preferred model, then other
 installed speech packs. Discard a failed handle before trying another.
@@ -94,8 +145,8 @@ See [capture](audio-processing.md) and [measurements](../benchmarks.md).
 [cuts]: ../benchmarks.md#segment-boundaries
 
 A load failure can coincide with a microphone error. A per-recording
-atomic flag selects a single error, suppresses waiting drafts and
-prevents a successful commit from the same recording. On cancellation
+atomic flag selects a single error, suppresses queued edits and
+prevents further writes from the failed recording. On cancellation
 during model loading, serial disposal closes a decoder that finishes
 opening late. VoiceTest covers a blocking audio read, simultaneous
 failure paths and cancellation during load and decoding.

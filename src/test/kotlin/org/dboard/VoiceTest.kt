@@ -56,16 +56,63 @@ class VoiceTest {
         assertTrue("Unexpected preview count $previews", previews in 25..41)
     }
 
-    @Test fun fastPreviewsStartWithinASecondWithoutChangingFinalAudio() {
+    @Test fun parakeetKeepsOfferingFreshWordsThroughoutContinuousSpeech() {
         val windows = Segments(0)
         val sizes = mutableListOf<Int>()
         repeat(420) {
             windows.append(frame, true)
             windows.preview(fast = true)?.let { sizes.add(it.size / Segments.FRAME) }
         }
-        assertTrue(sizes.first() in 35..50)
-        assertTrue(sizes.size in 4..8)
+        assertEquals(36, sizes.first())
+        assertTrue(sizes.size >= 19)
+        assertTrue(sizes.zipWithNext().all { (a, b) -> b - a == 20 })
         assertEquals(420 * Segments.FRAME, windows.finish()!!.size)
+    }
+
+    @Test fun anEmptyParakeetResultGetsMoreAudioSooner() {
+        val windows = Segments(0)
+        repeat(36) { windows.append(frame, true) }
+        assertNotNull(windows.preview(fast = true))
+        repeat(13) {
+            windows.append(frame, true)
+            assertNull(windows.preview(fast = true, retryBlank = true))
+        }
+        windows.append(frame, true)
+        assertEquals(50 * Segments.FRAME, windows.preview(fast = true, retryBlank = true)!!.size)
+        repeat(19) {
+            windows.append(frame, true)
+            assertNull(windows.preview(fast = true))
+        }
+        windows.append(frame, true)
+        assertEquals(70 * Segments.FRAME, windows.preview(fast = true)!!.size)
+    }
+
+    @Test fun anIdleWorkerGetsTheLatestAudioAndOneTrimmedPause() {
+        val windows = Segments(0)
+        repeat(200) { windows.append(frame, true) }
+        assertEquals(200 * Segments.FRAME, windows.preview(true)!!.size)
+        repeat(7) { windows.append(quiet, false); assertNull(windows.preview(true)) }
+        repeat(5) { windows.append(quiet, false) }
+        val last = windows.preview(true)!!
+        assertEquals(212 * Segments.FRAME, last.size)
+        repeat(22) { windows.append(quiet, false); assertNull(windows.preview(true)) }
+        assertArrayEquals(last, windows.append(quiet, false), 0f)
+        repeat(36) { windows.append(frame, true) }
+        assertEquals(36 * Segments.FRAME, windows.preview(true)!!.size)
+    }
+
+    @Test fun aContinuousCutKeepsOnlyWordsBeyondAnAgreedPrefix() {
+        assertEquals(" just now", afterCut("Good morning, just now", "Good, morning."))
+        assertEquals(" go home", afterCut("go go home", "Go"))
+        assertEquals(" home", afterCut("go go home", "Go go"))
+        assertEquals("", afterCut("we were here yesterday", "They were here"))
+        assertEquals("", afterCut("he'll go tomorrow", "He"))
+        assertEquals("", afterCut("ice-cream for two", "Ice"))
+        assertEquals(" for two", afterCut("ice-cream for two", "Ice cream"))
+        assertEquals("", afterCut("cafe\u0301 next door", "Cafe"))
+        assertEquals(" next door", afterCut("cafe\u0301 next door", "Cafe\u0301"))
+        assertEquals("", afterCut("the next word", "The next word."))
+        assertEquals("", afterCut("no words", ""))
     }
 
     @Test fun fadingPauseStraddlingMaximumWindowEmitsOnce() {
@@ -100,23 +147,30 @@ class VoiceTest {
     private class Events : VoiceEvents {
         val terminal = CountDownLatch(1)
         val ready = CountDownLatch(1)
+        val loaded = CountDownLatch(1)
         var complete = 0
         var result = ""
         var failures = 0
         var drafts = 0
         var selected: Pack? = null
-        val interim = CountDownLatch(1)
+        val changes = CountDownLatch(2)
+        private val partials = mutableSetOf<String>()
         val stable = StringBuilder()
-        override fun using(pack: Pack) { selected = pack }
+        override fun using(pack: Pack) {
+            selected = pack
+            loaded.countDown()
+        }
         override fun listening() = ready.countDown()
         override fun level(volume: Float) = Unit
         override fun transcribing() = Unit
-        override fun draft(text: String, final: Boolean) {
-            drafts++
-            if (final) stable.append(text) else if (text.isNotBlank()) interim.countDown()
+        override fun segment(text: String, final: Boolean, following: String) {
+            if (final) stable.append(text) else {
+                drafts++
+                if (text.isNotBlank() && partials.add(text)) changes.countDown()
+            }
         }
-        override fun complete(text: String) {
-            result = text
+        override fun complete() {
+            result = stable.toString()
             complete++
             terminal.countDown()
         }
@@ -145,6 +199,7 @@ class VoiceTest {
     private class ReferenceAudio(copies: Int) : AudioStream {
         private val file = File("src/androidTest/assets/4446-2275-0004.f32")
         private val data = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        val fullFrames = data.remaining() / Segments.FRAME
         private var remaining = copies
         override fun read(frame: ShortArray): Boolean {
             for (i in frame.indices) {
@@ -158,6 +213,101 @@ class VoiceTest {
         }
         override fun stop() = Unit
         override fun close() = Unit
+    }
+
+    private fun firstPreviewFrame(): Int {
+        val reference = ReferenceAudio(1)
+        val segments = Segments(0)
+        val pcm = ShortArray(Segments.FRAME)
+        VoiceDetector().use { vad ->
+            for (index in 1..100) {
+                reference.read(pcm)
+                segments.append(pcm, vad.speech(pcm))
+                if (segments.preview(true) != null) return index
+            }
+        }
+        error("Expected speech in reference audio")
+    }
+
+    @Test fun stopOnlyReusesAPreviewOfExactlyTheFinalSamples() {
+        requireNative()
+        val first = firstPreviewFrame()
+        for (extra in listOf(0, 1)) {
+            val events = Events()
+            val decoding = CountDownLatch(1)
+            val interrupted = CountDownLatch(1)
+            val reference = ReferenceAudio(1)
+            val microphone = object : AudioStream by reference {
+                var frames = 0
+                override fun read(frame: ShortArray): Boolean {
+                    if (frames == 0) check(events.loaded.await(4, TimeUnit.SECONDS))
+                    if (frames == first) check(decoding.await(4, TimeUnit.SECONDS))
+                    return frames++ < first + extra && reference.read(frame)
+                }
+            }
+            val decoder = object : Decoder {
+                override val reusablePreview = true
+                var finals = 0
+                override fun reset() = Unit
+                override fun decode(audio: FloatArray, finalSegment: Boolean): String {
+                    if (finalSegment) {
+                        finals++
+                        return "complete"
+                    }
+                    decoding.countDown()
+                    if (extra == 0) return "identical"
+                    check(interrupted.await(4, TimeUnit.SECONDS))
+                    error("Obsolete preview interrupted")
+                }
+                override fun interruptPreview() = interrupted.countDown()
+                override fun cancel() = Unit
+                override fun close() = Unit
+            }
+            Dictation({ decoder }, { microphone }, { it() }).use { session ->
+                session.start(Pack.ULTRA, 0, 0, events)
+                assertTrue(events.terminal.await(6, TimeUnit.SECONDS))
+                assertEquals(1, events.complete)
+                assertEquals(if (extra == 0) "identical" else "complete", events.result)
+                assertEquals(extra, decoder.finals)
+                assertEquals(1L - extra, interrupted.count)
+            }
+        }
+    }
+
+    @Test fun stoppingBeforeSpeechReleasesTypingEvenDuringModelLoad() {
+        requireNative()
+        val opening = CountDownLatch(1)
+        val load = CountDownLatch(1)
+        val stop = CountDownLatch(1)
+        val events = Events()
+        val decoder = DelayedDecoder()
+        val source = object : AudioStream {
+            override fun read(frame: ShortArray): Boolean {
+                check(stop.await(5, TimeUnit.SECONDS))
+                return false
+            }
+            override fun stop() = stop.countDown()
+            override fun close() = Unit
+        }
+        Dictation({
+            opening.countDown()
+            check(load.await(5, TimeUnit.SECONDS))
+            decoder
+        }, { source }, { it() }).use { session ->
+            try {
+                session.start(Pack.ULTRA, 0, 0, events)
+                assertTrue(opening.await(2, TimeUnit.SECONDS))
+                assertTrue(events.ready.await(2, TimeUnit.SECONDS))
+                session.stop()
+                assertTrue(events.terminal.await(2, TimeUnit.SECONDS))
+                assertFalse(session.active)
+                assertEquals(1, events.failures)
+                assertEquals(0, events.complete)
+            } finally {
+                load.countDown()
+            }
+            assertTrue(decoder.closed.await(2, TimeUnit.SECONDS))
+        }
     }
 
     @Test fun continuousWindowsRespectEngineContextAndDeliverOnce() {
@@ -211,27 +361,41 @@ class VoiceTest {
         assumeTrue(root.isNotEmpty())
         for (pack in listOf(Pack.PARAKEET, Pack.ULTRA)) {
             val events = Events()
-            val loaded = CountDownLatch(1)
+            val decoded = LinkedBlockingQueue<Int>()
             val reference = ReferenceAudio(1)
             val microphone = object : AudioStream by reference {
                 var frameNumber = 0
                 override fun read(frame: ShortArray): Boolean {
-                    if (frameNumber == 0) check(loaded.await(60, TimeUnit.SECONDS))
-                    // A gated microphone ensures capture hasn't reached the
-                    // final pause when the worker returns its first preview.
-                    if (frameNumber == 90) check(events.interim.await(30, TimeUnit.SECONDS))
+                    if (frameNumber == 0) check(events.loaded.await(60, TimeUnit.SECONDS))
+                    // Let the worker catch up before the next update even
+                    // when v3 returns no text for the shortest window.
+                    if (frameNumber == 56 || frameNumber == 76 || frameNumber == 96) {
+                        checkNotNull(decoded.poll(30, TimeUnit.SECONDS)) { "$pack at frame $frameNumber" }
+                    }
+                    // v3 can repeat one guess. Keep capture open through
+                    // the last full frame, until two distinct edits land.
+                    if (frameNumber == reference.fullFrames) check(events.changes.await(30, TimeUnit.SECONDS))
+                    // The decoder returns before the worker publishes its
+                    // result. Feed the next frames at microphone speed.
+                    if (frameNumber in 56 until reference.fullFrames) Thread.sleep(20)
                     frameNumber++
                     return reference.read(frame)
                 }
             }
             Dictation({
-                loadDecoder(pack, File(root, pack.name.lowercase())).also { loaded.countDown() }
+                val real = loadDecoder(pack, File(root, pack.name.lowercase()))
+                object : Decoder by real {
+                    override fun decode(audio: FloatArray, finalSegment: Boolean): String {
+                        val result = real.decode(audio, finalSegment)
+                        if (!finalSegment) decoded.add(audio.size)
+                        return result
+                    }
+                }
             }, { microphone }, { it() }).use { session ->
                 session.start(pack, 2, 0, events)
                 assertTrue(events.terminal.await(100, TimeUnit.SECONDS))
-                assertEquals(0L, events.interim.count)
+                assertEquals("Expected successive words with $pack", 0L, events.changes.count)
                 assertEquals(1, events.complete)
-                assertEquals(events.result, events.stable.toString())
                 assertTrue(events.result.contains("sit", ignoreCase = true))
             }
         }

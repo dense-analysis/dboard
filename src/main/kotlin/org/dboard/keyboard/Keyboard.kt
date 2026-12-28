@@ -26,10 +26,11 @@ interface BoardActions : KeyActions {
     fun clipboard()
 }
 
-/** The grid always determines the height, even under the three transient panels. */
+/** The grid determines the height, including while the voice controls replace suggestions. */
 @android.annotation.SuppressLint("ViewConstructor") // Constructed in code with required event handlers.
 class Keyboard(context: Context, private val events: BoardActions) : FrameLayout(context) {
     val keys = KeyGrid(context, events)
+    private val toolbar = FrameLayout(context)
     private val strip = LinearLayout(context)
     private val centre = FrameLayout(context)
     private val suggestions = LinearLayout(context)
@@ -53,7 +54,8 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
-            addView(strip, -1, dp(44))
+            toolbar.addView(strip, -1, -1)
+            addView(toolbar, -1, dp(44))
             addView(keys, -1, -2)
         }
         addView(body, -1, -2)
@@ -87,7 +89,7 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         body.measure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(room, MeasureSpec.getMode(heightMeasureSpec)))
         val w = body.measuredWidth
         val h = body.measuredHeight
-        panel?.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+        panel?.takeIf { it.parent === this }?.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
         setMeasuredDimension(w, resolveSize(h + paddingBottom, heightMeasureSpec))
     }
@@ -318,20 +320,26 @@ class Keyboard(context: Context, private val events: BoardActions) : FrameLayout
         clearPreview()
     }
 
-    fun show(view: View) {
+    fun show(view: View, inStrip: Boolean = false) {
         cancelDrag()
         clearNotice()
         closePanel()
         keys.cancelTouch()
         panel = view
-        getChildAt(0).visibility = INVISIBLE
-        addView(view, -1, -1)
+        if (inStrip) {
+            strip.visibility = INVISIBLE
+            toolbar.addView(view, -1, -1)
+        } else {
+            getChildAt(0).visibility = INVISIBLE
+            addView(view, -1, -1)
+        }
     }
 
     fun backInEmoji() = (panel as? EmojiPanel)?.goBack() == true
 
     fun closePanel() {
-        panel?.let { removeView(it) }
+        panel?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        strip.visibility = VISIBLE
         getChildAt(0).visibility = VISIBLE
         panel = null
     }

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package org.dboard.editor
 
+internal const val BEFORE_LIMIT = 512
+internal const val AFTER_LIMIT = 128
+
 /** Read and write only through the InputConnection belonging to this session. */
 interface Editor {
     fun read(): Window?
     fun write(value: String): Boolean
-    fun compose(value: String): Boolean = false
-    fun composingRegion(start: Int, end: Int): Boolean = false
-    fun writeSpeech(value: String): Boolean = write(value)
-    fun finishComposition() {}
+    fun writeSpeech(value: String, suffix: String, cursor: Int): Boolean =
+        if (suffix.isEmpty()) write(value) else replace(suffix, value)
     fun replace(suffix: String, value: String, tail: String = ""): Boolean
     fun backspace(): Boolean
     fun enter(action: Int): Boolean
@@ -21,6 +22,7 @@ data class Window(
 )
 
 internal data class SpellingChange(val typed: String, val replacement: String)
+internal data class SpeechTarget(val start: Int, val end: Int, val text: String)
 
 class Document(
     private val editor: Editor,
@@ -82,11 +84,19 @@ class Document(
 
     // Explicit input can replace the original selection. A write-only editor
     // has only the session and selection callbacks to guard a delayed result.
-    fun matchesInput() = !hasContext || matches(96, 24, allowSelection = true)
+    fun matchesInput(previous: String = "") = matchesInput(previous, readWindow())
 
-    private fun matches(behind: Int, ahead: Int, allowSelection: Boolean = false): Boolean {
+    private fun readWindow() = if (hasContext) editor.read() else null
+
+    private fun matchesInput(previous: String, current: Window?) = before.endsWith(previous) &&
+        (!hasContext || matches(maxOf(96, previous.length), 24, previous.isEmpty(), current))
+
+    private fun matches(
+        behind: Int, ahead: Int, allowSelection: Boolean = false,
+        current: Window? = readWindow(),
+    ): Boolean {
         val old = window ?: return false
-        val current = editor.read() ?: return false
+        if (current == null) return false
         if (current.cursor >= 0 && right >= 0 && current.cursor != right) return false
         if (selection && !allowSelection) return false
         // Some address bars expose both sides of a selection but do
@@ -113,53 +123,75 @@ class Document(
         return true
     }
 
-    /** Preview updates use Android composition. Any replacement of a
-     * previously displayed draft must still match the entire draft. */
-    internal fun speech(
-        value: String, previous: String, final: Boolean, fix: SpellingChange? = null,
-    ): Boolean {
-        val extended = if (final && fix != null) (fix.typed + previous).takeIf(before::endsWith) else null
-        val suffix = extended ?: previous
-        if (!before.endsWith(suffix) || (hasContext &&
-                !matches(maxOf(96, suffix.length), 24, allowSelection = previous.isEmpty()))) return false
-        // A dictated word can supply the missing space after a typo.
-        // Extend the span only for the first confirmed commit so cancelling
-        // an interim result leaves the preceding word exactly as typed.
-        if (extended != null && fix != null && !selection && right >= suffix.length &&
-            editor.composingRegion(right - suffix.length, right)) {
-            val corrected = fix.replacement + value
-            if (!editor.writeSpeech(corrected)) return false
-            applied(corrected, suffix, "")
-            return true
-        }
-        // Some views finish the span between updates. Reclaim only the
-        // verified text we just supplied, so that the next commit cannot
-        // append a second copy when the composing mark has gone away.
-        if (previous.isNotEmpty() && (right < previous.length ||
-                !editor.composingRegion(right - previous.length, right))) {
-            if (!final) return false
-            // Some editors accept a first preview but refuse to mark it
-            // again. Finish that span and recheck the exact suffix before
-            // replacing it once, just as for a selected suggestion.
-            editor.finishComposition()
-            return put(value, previous)
-        }
-        val written = if (final) editor.writeSpeech(value) else editor.compose(value)
-        // A remote InputConnection can acknowledge dispatch even when
-        // its view ignores setComposingText. Keep the old cursor and
-        // draft if a read still sees the exact pre-edit window. The
-        // caller checks it again before falling back to a final commit.
-        if (written && !final && previous != value && matches(512, 128)) return false
-        if (written) applied(value, previous, "")
-        return written
+    /** Only replace a selection live if Cancel can restore it in full. */
+    internal fun speechTarget(): SpeechTarget? {
+        val original = window ?: return null
+        val start = minOf(left, right)
+        if (start < before.length || maxOf(left, right) - start != original.selected.length) return null
+        if (start > 0 && before.isEmpty()) return null
+        if (selection && !original.selectionKnown) return null
+        return SpeechTarget(left, right, original.selected)
     }
 
-    internal fun finishComposition() = editor.finishComposition()
+    internal fun reselect(target: SpeechTarget): Boolean {
+        if (!editor.select(target.start, target.end)) return false
+        moved(target.start, target.end)
+        refresh()
+        return selection && window?.selected == target.text
+    }
+
+    /** Commit the changed suffix of this window. Even a pure append must
+     * still belong to the same field, cursor and preceding hypothesis. */
+    internal fun speech(value: String, previous: String, verify: Boolean): Boolean {
+        val current = readWindow()
+        if (!matchesInput(previous, current)) return false
+        if (previous == value) return true
+        var shared = 0
+        while (shared < previous.length && shared < value.length) {
+            val end = previous.nextCluster(shared)
+            if (value.nextCluster(shared) != end || !previous.regionMatches(shared, value, shared, end - shared)) break
+            shared = end
+        }
+        val remove = previous.substring(shared)
+        val add = value.substring(shared)
+        if (!editor.writeSpeech(add, remove, current?.cursor ?: -1)) return false
+        // A remote editor can acknowledge dispatch before a read sees
+        // the edit. Recheck a stale snapshot once, without writing again.
+        fun unchanged(read: Window?) =
+            matches(BEFORE_LIMIT, AFTER_LIMIT, allowSelection = true, current = read)
+        var result = if (verify) editor.read() else null
+        if (verify && unchanged(result)) {
+            result = editor.read()
+            if (unchanged(result)) {
+                // With a bounded read and no absolute cursor, inserting a
+                // repeated phrase can look identical to an ignored edit.
+                // Invalidate the destination instead of trying it twice.
+                if (result?.cursor == -1 && !selection && (right > before.length || before.length == BEFORE_LIMIT)) {
+                    val expected = (before.dropLast(remove.length) + add).takeLast(before.length)
+                    if (before.endsWith(expected)) refresh()
+                }
+                return false
+            }
+        }
+        applied(add, remove, "")
+        if (verify) {
+            // Shortening a long guess can reveal older text that had
+            // fallen outside our read. Verify the part we know, then
+            // retain the newly visible context for the next revision.
+            val known = if (right > before.length) before.length else BEFORE_LIMIT
+            if (!matches(known, 24, current = result)) {
+                refresh()
+                return false
+            }
+            window = result
+        }
+        return true
+    }
 
     private fun applied(value: String, remove: String, tail: String) {
         val position = minOf(left, right)
         window = window?.let {
-            Window((it.before.dropLast(remove.length) + value).takeLast(512), it.after.drop(tail.length))
+            Window((it.before.dropLast(remove.length) + value).takeLast(BEFORE_LIMIT), it.after.drop(tail.length))
         }
         selected = ""
         moved(if (position < 0) -1 else (position + value.length - remove.length).coerceAtLeast(0))
@@ -201,7 +233,7 @@ class Document(
         if (!editor.select(base + anchor, base + next)) return false
         moved(base + anchor, base + next)
         selected = combined.substring(minOf(next, anchor), maxOf(next, anchor))
-        window = Window(combined.take(minOf(next, anchor)), combined.drop(maxOf(next, anchor)), selected.take(512))
+        window = Window(combined.take(minOf(next, anchor)), combined.drop(maxOf(next, anchor)), selected.take(BEFORE_LIMIT))
         if (!extend && (before.length < 24 || after.length < 16)) refresh()
         return true
     }

@@ -20,21 +20,21 @@ class AndroidEditor(
 
     override fun read() = attempt<Window?>(null) {
         if (Build.VERSION.SDK_INT >= 31) {
-            val around = getSurroundingText(512, 128, 0)
+            val around = getSurroundingText(BEFORE_LIMIT, AFTER_LIMIT, 0)
             if (around != null) {
                 val start = minOf(around.selectionStart, around.selectionEnd)
                 val end = maxOf(around.selectionStart, around.selectionEnd)
                 val value = around.text
                 val offset = around.offset
                 val position = if (offset >= 0) offset + around.selectionEnd else -1
-                val selected = value.substring(start, minOf(start + 512, end))
+                val selected = value.substring(start, minOf(start + BEFORE_LIMIT, end))
                 return@attempt Window(value.substring(0, start), value.substring(end), selected, position)
             }
         }
-        val before = getTextBeforeCursor(512, 0) ?: return@attempt null
-        val after = getTextAfterCursor(128, 0) ?: return@attempt null
+        val before = getTextBeforeCursor(BEFORE_LIMIT, 0) ?: return@attempt null
+        val after = getTextAfterCursor(AFTER_LIMIT, 0) ?: return@attempt null
         val selected = getSelectedText(0)
-        Window(before.toString(), after.toString(), selected?.take(512)?.toString().orEmpty(),
+        Window(before.toString(), after.toString(), selected?.take(BEFORE_LIMIT)?.toString().orEmpty(),
             selectionKnown = selected != null)
     }
 
@@ -47,19 +47,17 @@ class AndroidEditor(
         else sendKeyEvent(KeyEvent(SystemClock.uptimeMillis(), value, virtual, KeyEvent.FLAG_SOFT_KEYBOARD))
     }
 
-    override fun compose(value: String) = attempt(false) { setComposingText(value, 1) }
-
-    override fun composingRegion(start: Int, end: Int) = attempt(false) { setComposingRegion(start, end) }
-
-    override fun finishComposition() = attempt(Unit) {
-        finishComposingText()
-        Unit
-    }
-
-    // Termux accepts commitText even in TYPE_NULL mode. A single commit
-    // preserves Unicode and avoids ACTION_MULTIPLE for long transcripts.
-    // Only retry through keys on an explicit rejection by a raw editor.
-    override fun writeSpeech(value: String) = attempt(false) {
+    override fun writeSpeech(value: String, suffix: String, cursor: Int) = attempt(false) {
+        if (suffix.isNotEmpty()) {
+            // Only use an absolute range from the just-verified editor
+            // snapshot. Otherwise replace relative to the cursor in a batch.
+            if (Build.VERSION.SDK_INT >= 34 && cursor >= suffix.length) {
+                return@attempt replaceText(cursor - suffix.length, cursor, value, 1, null)
+            }
+            return@attempt replace(suffix, value)
+        }
+        // Termux accepts commitText even in TYPE_NULL mode. Only retry
+        // through keys on an explicit rejection by a raw editor.
         commitText(value, 1) || (keyEvents && value.isNotEmpty() && write(value))
     }
 
