@@ -1,5 +1,13 @@
 # Testing
 
+## 0.4.0 alpha, 28 December 2026
+
+The debug build and APK audit passed. The packaged manifest and Gradle
+metadata report DBoard 0.4.0 with Android version code 10,
+up from 9 in 0.3.0. The package ID remains `org.dboard`. All 35 asset
+hashes matched, including the updated `licenses/Components.txt`.
+No device tests were run for this version bump.
+
 ## Live dictation, 28 December 2026
 
 ### Host checks
