@@ -1,5 +1,24 @@
 # Testing
 
+## 0.3.0 alpha, 28 December 2026
+
+DBoard 0.3.0 uses Android version code 9, up from 8 in 0.2.2.
+All three variants keep the package ID `org.dboard`. Use the same
+signing key for an [in-place update](installation.md#keep-models-when-updating).
+
+The debug, offline and release builds passed the APK audits. The
+packaged manifests and Gradle metadata reported 0.3.0 and code 9.
+All 35 asset hashes matched in each APK, including Components.txt.
+The native test and Gradle checks passed. Debug and release each
+passed 227 JVM tests with 16 skips. Offline passed 223 with 15 skips.
+We did not repeat device or optional model tests for this version bump.
+
+The debug signature verified and matched the earlier 0.1.3 test APK.
+The 0.2.2 debug APK present before this build used a different key.
+Check both APKs with `apksigner verify --print-certs` before installing.
+If the certificate digests differ, rebuild with the original key to
+keep installed models and learning. Release and offline remain unsigned.
+
 ## Integrated keyboard checks, 27 December 2026
 
 The debug, release and offline APKs built and passed their permission,
